@@ -1,0 +1,60 @@
+{
+  "role": "database-engineer",
+  "phase": "work",
+  "prerequisites": [
+    "DBE-04"
+  ],
+  "id": "DBE-09",
+  "title": "論理削除と VIEW",
+  "instructions": [
+    "退会した会員の貸出履歴を残すため、会員の行を消さずに「退会した」と記録する方式（論理削除）に変えてください。",
+    "",
+    "1. members に deleted_at（文字列、空欄可）を追加する。利用中の会員は NULL のままにする。",
+    "2. メールアドレスが ueda@example.test の会員を、2026-12-25 付けで退会にする。",
+    "3. 利用中の会員だけを見せる VIEW active_members を作る。列は member_id、email、name。",
+    "4. 退会した人が、同じメールアドレスでもう一度登録できるようにする。利用中の会員どうしの重複は、今までどおり防ぐ。",
+    "",
+    "・loans は変更しません。会員の行も消しません。"
+  ],
+  "starter": {
+    "engine": "sqlite",
+    "setup": [
+      "CREATE TABLE members (member_id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL);",
+      "CREATE UNIQUE INDEX members_email ON members (email);",
+      "CREATE TABLE loans (loan_id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL REFERENCES members (member_id), title TEXT NOT NULL);",
+      "INSERT INTO members VALUES (1, 'aoki@example.test', '青木'), (2, 'inoue@example.test', '井上'), (3, 'ueda@example.test', '上田');",
+      "INSERT INTO loans VALUES (1, 1, 'SQL 入門'), (2, 3, '統計の基礎'), (3, 3, '設計の本');"
+    ],
+    "editor": [
+      "BEGIN;",
+      "-- ここに書く",
+      "COMMIT;"
+    ]
+  },
+  "guidance": [
+    "行を消すと、その会員を参照する貸出履歴が残せません。ALTER TABLE ... ADD COLUMN で印を付ける列を足します。",
+    "VIEW は検索に名前を付けたものです。アプリが active_members を読めば、条件の書き忘れを防げます。",
+    "今の索引 members_email は、退会した人のメールアドレスも重複とみなします。DROP INDEX で外し、条件付きの索引に替えます。",
+    "CREATE UNIQUE INDEX ... ON members (email) WHERE deleted_at IS NULL とすれば、利用中の会員だけで重複を調べます。PostgreSQL でも同じ書き方です。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:librarian",
+      "name": "図書室の担当者",
+      "text": "退会した方の情報を消したら、貸出の記録まで見られなくなって困っています。"
+    },
+    {
+      "speaker": "npc:senior-dbe",
+      "name": "先輩エンジニア",
+      "text": "消さない方式は、読む側が条件を忘れやすい。だから VIEW を用意しよう。個人情報は、保存期間が過ぎたら本当に消す決まりも要るよ。"
+    }
+  ],
+  "review": {
+    "reviewer": "npc:senior-dbe",
+    "approved": "履歴を残したまま、利用中の会員だけを見せられています。再登録もできますね。"
+  },
+  "evaluator": {
+    "id": "virtual.sql",
+    "cases": "DBE-09"
+  }
+}

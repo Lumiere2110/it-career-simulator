@@ -220,9 +220,48 @@ const HELP = {
   uniq: 'uniq [-c] [path]  連続する同じ行をまとめる',
   wc: 'wc [-l] [-w] [-m] [path...]  行数・単語数・文字数を数える',
   history: 'history  入力したコマンドを表示する（保存はされない）',
-  help: 'help [command]  使い方を表示する',
+  help: 'help [command]  使い方を表示する。help differences で、実物との違いを読める',
   git: 'git <status|diff|add|commit|log|branch|switch|checkout|restore|merge|fetch|push|pull>',
 };
+
+// 実物との違い。ゲーム内の資料として、help differences と画面の両方から読める。
+export const DIFFERENCES = {
+  shell: {
+    title: 'ターミナル',
+    items: [
+      '使えるのは help に出るコマンドとオプションだけです。変数、;、&&、スクリプトの実行はありません。',
+      '1行のどこかで失敗すると、その行の変更をすべて取り消します。実際のシェルでは、失敗する前の変更が残ります。',
+      '利用者は1人だけです。日時と所有者はなく、ls -l にも出ません。',
+      '実際のターミナルでは rm で消したファイルを簡単には戻せません。ここでは業務を初期化すると、最初の状態に戻ります。',
+    ],
+  },
+  git: {
+    title: 'Git',
+    items: [
+      'コミットの番号は16桁です。実際は40桁の SHA で、日時も記録されます。',
+      'stash、rebase、reset、tag、clone、init はありません。リモートは origin だけです。',
+      'PR、レビュー、ブランチの保護は Git の機能ではなく、GitHub などのサービスの機能です。',
+      '.gitignore はありません。実際の仕事では、パスワードなどのファイルをコミットしないように必ず使います。',
+      'ファイル名の変更は、削除と追加として表示します。',
+    ],
+  },
+  sql: {
+    title: 'データベース',
+    items: [
+      '中身は SQLite です。型の検査がゆるく、日付や文字数の誤りも保存できることがあります。PostgreSQL は拒否します。',
+      '利用者、権限、同時に動く取引はありません。',
+      '1回の実行は約1秒、結果は 1000 行までです。',
+      'PostgreSQL と書き方や結果が変わる SQL を実行すると、注意を表示します。ただし、すべての違いは知らせません。',
+    ],
+  },
+  network: {
+    title: 'ネットワーク',
+    items: ['resolve と tcp-check は教材用のコマンドです。ゲームの中の仮想の相手だけを調べ、実際の通信はしません。実務では nslookup や dig、nc などを使います。'],
+  },
+};
+
+const differencesText = () => Object.values(DIFFERENCES)
+  .map(({ title, items }) => `${title}\n${items.map(item => '- ' + item).join('\n')}\n`).join('\n');
 
 export const commands = {
   pwd: ({ state }, args) => args.length ? usage(args[0]) : ok({ stdout: state.cwd + '\n', data: { cwd: state.cwd } }),
@@ -307,6 +346,7 @@ export const commands = {
   history: ({ history }, args) => args.length ? usage(args[0])
     : ok({ stdout: lines(history.map((line, i) => String(i + 1).padStart(5) + '  ' + line)) }),
   help({ network }, args) {
+    if (args.length === 1 && args[0] === 'differences') return ok({ stdout: differencesText() });
     const all = { ...HELP, ...network.commands };
     if (args.length > 1 || (args.length && !Object.hasOwn(all, args[0]))) return usage(args[0]);
     return ok({ stdout: lines(args.length ? [all[args[0]]] : Object.values(all)) });

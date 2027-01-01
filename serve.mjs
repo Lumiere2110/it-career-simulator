@@ -15,20 +15,24 @@ const routes = new Map([
 ]);
 
 const modules = [
-  'src/core/virtual-pack.mjs', 'src/core/dbe-plans.mjs', 'src/virtual/adapter.mjs', 'src/virtual/runtime.mjs',
+  'src/core/virtual-pack.mjs', 'src/core/ct-practice.mjs', 'src/core/dbe-plans.mjs', 'src/virtual/adapter.mjs', 'src/virtual/runtime.mjs',
   'src/virtual/commands.mjs', 'src/virtual/conditions.mjs', 'src/virtual/fs.mjs',
   'src/virtual/git.mjs', 'src/virtual/lexer.mjs', 'src/virtual/pattern.mjs',
   'src/virtual/save.mjs', 'src/virtual/textdiff.mjs', 'src/virtual/training/evaluate.mjs',
   'src/virtual/db/compare.mjs', 'src/virtual/db/database.mjs',
+  'src/virtual/db/er.mjs', 'src/virtual/db/locks.mjs', 'src/virtual/db/engine-wasm.mjs',
+  'src/virtual/db/vendor/sqlite3.mjs', 'src/virtual/training/evaluate-database.mjs', 'src/virtual/training/lesson.mjs', 'src/virtual/training/advice.mjs',
   'src/virtual/db/engine-sqljs.mjs', 'src/virtual/db/statements.mjs',
 ];
 for (const file of modules) routes.set('/' + file, [file, 'text/javascript; charset=utf-8']);
-for (const id of ['CT-01', 'CT-02', 'CT-06', 'CT-08', 'DBE-01', 'DBE-05', 'DBE-07']) {
+for (const id of ['CT-01', 'CT-02', 'CT-06', 'CT-08', 'DBE-01', 'DBE-02', 'DBE-03', 'DBE-04', 'DBE-05', 'DBE-06', 'DBE-07', 'DBE-09', 'DBE-10', 'DBE-12', 'DBE-14', 'DBE-15']) {
   for (const kind of ['tasks', 'cases']) {
     const file = 'src/virtual/training/' + kind + '/' + id + '.json';
     routes.set('/' + file, [file, 'application/json; charset=utf-8']);
   }
 }
+routes.set('/fixtures/dbe-variants.json', ['fixtures/dbe-variants.json', 'application/json; charset=utf-8']);
+routes.set('/src/virtual/db/vendor/sqlite3.wasm', ['src/virtual/db/vendor/sqlite3.wasm', 'application/wasm']);
 routes.set('/sqlite/sql-wasm.js', ['node_modules/sql.js/dist/sql-wasm.js', 'text/javascript; charset=utf-8']);
 routes.set('/sqlite/sql-wasm.wasm', ['node_modules/sql.js/dist/sql-wasm.wasm', 'application/wasm']);
 

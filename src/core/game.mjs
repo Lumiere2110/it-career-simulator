@@ -25,7 +25,7 @@ export function scopedTasks(state, pack) {
 
 export function available(state, task, pack) {
   return scopedTasks(state, pack).includes(task) &&
-    (state.mode === 'technical' || ((state.trainingTrack === 'integrated' && task.integratedPrerequisites) ||
+    (state.mode === 'technical' || Object.hasOwn(state.attempts, task.id) || ((state.trainingTrack === 'integrated' && task.integratedPrerequisites) ||
       (state.trainingTrack === 'legacy' && task.legacyPrerequisites) || task.prerequisites).every(id => state.attempts[id]?.status === 'approved'));
 }
 
@@ -77,6 +77,12 @@ export function dispatch(state, action, pack) {
       attempt.status = attempt.report.passed ? 'approved' : 'revision';
     } else if (attempt && !terminal.has(attempt.status) && attempt.status !== 'paused') {
       switch (action.type) {
+        case 'updatePractice': {
+          const practice = pack.practice?.get(task.id);
+          if (!practice?.valid(action.practice)) return error('INVALID_PRACTICE');
+          attempt.practice = action.practice;
+          break;
+        }
         case 'writeVirtualFile':
         case 'openVirtualPull':
         case 'requestVirtualReview':
@@ -220,7 +226,7 @@ export function restore(json, pack) {
   const roles = pack.roles.map(item => item.id);
   const tasksById = new Map(pack.tasks.map(item => [item.id, item]));
   // Additive training packs preserve existing task IDs and do not rewind completed phases.
-  const previousVersions = pack.version === 5 ? [1, 2, 3, 4] : pack.version === 4 ? [1, 2, 3] : pack.version === 3 ? [1, 2] : pack.version === 2 ? [1] : [];
+  const previousVersions = pack.version === 6 ? [1, 2, 3, 4, 5] : pack.version === 5 ? [1, 2, 3, 4] : pack.version === 4 ? [1, 2, 3] : pack.version === 3 ? [1, 2] : pack.version === 2 ? [1] : [];
   if (pack.id === 'foundation' && previousVersions.includes(save.packVersion) &&
     save.packId === pack.id && state?.packVersion === save.packVersion) {
     save.packVersion = pack.version;
@@ -243,6 +249,7 @@ export function restore(json, pack) {
       (workspace && (!workspace.valid(attempt.virtualState) ||
         !Array.isArray(attempt.snapshots) || !attempt.snapshots.every(snapshot => workspace.valid(snapshot)))) ||
       (!workspace && attempt.virtualState !== undefined) ||
+      (attempt.practice !== undefined && !pack.practice?.get(id)?.valid(attempt.practice)) ||
       (attempt.terminal !== undefined && !validTerminal(attempt.terminal)) ||
       (attempt.networkObservations !== undefined &&
         (!tasksById.get(id).networkConditions || !validNetworkObservations(attempt.networkObservations, pack.network))) ||

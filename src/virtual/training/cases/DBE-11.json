@@ -1,0 +1,176 @@
+{
+  "taskId": "DBE-11",
+  "cases": [
+    {
+      "id": "a-then-b",
+      "visible": true,
+      "sessions": [
+        "a",
+        "b"
+      ],
+      "order": [
+        "a",
+        "b"
+      ],
+      "invariant": {
+        "sql": "SELECT sum(balance) AS total FROM accounts",
+        "columns": [
+          "total"
+        ],
+        "rows": [
+          [
+            23000
+          ]
+        ]
+      },
+      "feedback": {
+        "deadlock": "2つの取引が互いを待ち続ける順が、まだあります。口座をロックする順を、両方の取引でそろえてください。",
+        "invariant": "取引の途中で確定しています。引き出しと預け入れは、1つの取引の中で行ってください。"
+      },
+      "setup": [
+        "CREATE TABLE accounts (account_id INTEGER PRIMARY KEY, balance INTEGER NOT NULL CHECK (balance >= 0));",
+        "INSERT INTO accounts VALUES (1, 10000), (2, 8000), (3, 5000);"
+      ],
+      "checks": [
+        {
+          "type": "state",
+          "sql": "SELECT account_id, balance FROM accounts",
+          "columns": [
+            "account_id",
+            "balance"
+          ],
+          "rows": [
+            [
+              1,
+              7500
+            ],
+            [
+              2,
+              10500
+            ],
+            [
+              3,
+              5000
+            ]
+          ],
+          "options": {},
+          "feedback": "送金後の残高が合いません。金額と送り先を確かめてください。"
+        }
+      ]
+    },
+    {
+      "id": "other-balance",
+      "visible": false,
+      "sessions": [
+        "a",
+        "b"
+      ],
+      "order": [
+        "a",
+        "b"
+      ],
+      "invariant": {
+        "sql": "SELECT sum(balance) AS total FROM accounts",
+        "columns": [
+          "total"
+        ],
+        "rows": [
+          [
+            8500
+          ]
+        ]
+      },
+      "feedback": {
+        "deadlock": "2つの取引が互いを待ち続ける順が、まだあります。口座をロックする順を、両方の取引でそろえてください。",
+        "invariant": "取引の途中で確定しています。引き出しと預け入れは、1つの取引の中で行ってください。"
+      },
+      "setup": [
+        "CREATE TABLE accounts (account_id INTEGER PRIMARY KEY, balance INTEGER NOT NULL CHECK (balance >= 0));",
+        "INSERT INTO accounts VALUES (1, 3000), (2, 500), (3, 5000);"
+      ],
+      "checks": [
+        {
+          "type": "state",
+          "sql": "SELECT account_id, balance FROM accounts",
+          "columns": [
+            "account_id",
+            "balance"
+          ],
+          "rows": [
+            [
+              1,
+              500
+            ],
+            [
+              2,
+              3000
+            ],
+            [
+              3,
+              5000
+            ]
+          ],
+          "options": {},
+          "feedback": "別の残高では、送金後の金額が合いません。"
+        }
+      ]
+    },
+    {
+      "id": "b-then-a",
+      "visible": false,
+      "sessions": [
+        "a",
+        "b"
+      ],
+      "order": [
+        "b",
+        "a"
+      ],
+      "invariant": {
+        "sql": "SELECT sum(balance) AS total FROM accounts",
+        "columns": [
+          "total"
+        ],
+        "rows": [
+          [
+            23000
+          ]
+        ]
+      },
+      "feedback": {
+        "deadlock": "2つの取引が互いを待ち続ける順が、まだあります。口座をロックする順を、両方の取引でそろえてください。",
+        "invariant": "取引の途中で確定しています。引き出しと預け入れは、1つの取引の中で行ってください。"
+      },
+      "setup": [
+        "CREATE TABLE accounts (account_id INTEGER PRIMARY KEY, balance INTEGER NOT NULL CHECK (balance >= 0));",
+        "INSERT INTO accounts VALUES (1, 10000), (2, 8000), (3, 5000);"
+      ],
+      "checks": [
+        {
+          "type": "state",
+          "sql": "SELECT account_id, balance FROM accounts",
+          "columns": [
+            "account_id",
+            "balance"
+          ],
+          "rows": [
+            [
+              1,
+              7500
+            ],
+            [
+              2,
+              10500
+            ],
+            [
+              3,
+              5000
+            ]
+          ],
+          "options": {},
+          "feedback": "実行の順が変わると、残高が合いません。"
+        }
+      ]
+    }
+  ]
+}

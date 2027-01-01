@@ -41,6 +41,151 @@
       "text": "仕事のファイルは、誰が見ても場所が分かるように置くのが基本です。"
     }
   ],
+  "lesson": {
+    "practice": {
+      "cwd": "/home/trainee",
+      "directories": [
+        "/home/trainee/box"
+      ],
+      "files": {
+        "/home/trainee/desk/letter.txt": "お礼状の下書き\n",
+        "/home/trainee/desk/photo.txt": "記念写真の説明\n",
+        "/home/trainee/desk/junk.tmp": "temporary\n"
+      }
+    },
+    "demo": [
+      {
+        "say": "まず、今いる場所を確かめるよ。pwd と入力すると、今のフォルダーの場所が出る。",
+        "run": "pwd"
+      },
+      {
+        "say": "ls で、ここにあるものの一覧を見よう。",
+        "run": "ls"
+      },
+      {
+        "say": "フォルダーの名前を付けると、移動せずに中を見られる。",
+        "run": "ls desk"
+      },
+      {
+        "say": "mkdir でフォルダーを作る。box の中に 2026 を作ってみるね。",
+        "run": "mkdir box/2026"
+      },
+      {
+        "say": "cp はコピー。元のファイルは残る。",
+        "run": "cp desk/letter.txt box/2026"
+      },
+      {
+        "say": "操作した後は、もう一度見て確かめる。これが大事。",
+        "run": "ls desk box/2026"
+      }
+    ],
+    "guided": [
+      {
+        "id": "enter-desk",
+        "prompt": "cd を使って、desk フォルダーに移動してみて。",
+        "hint": "cd desk と入力します。",
+        "done": {
+          "kind": "cwd_equals",
+          "path": "/home/trainee/desk"
+        },
+        "praise": "いいね。pwd で確かめるくせを付けよう。"
+      },
+      {
+        "id": "copy-photo",
+        "prompt": "photo.txt を、1つ上の box フォルダーにコピーしてみよう。元のファイルは残すよ。",
+        "hint": "1つ上は .. と書きます。cp photo.txt ../box です。",
+        "done": {
+          "kind": "all",
+          "conditions": [
+            {
+              "kind": "file_exists",
+              "path": "/home/trainee/desk/photo.txt"
+            },
+            {
+              "kind": "file_text_equals",
+              "path": "/home/trainee/box/photo.txt",
+              "text": "記念写真の説明\n"
+            }
+          ]
+        },
+        "mistakes": [
+          {
+            "when": {
+              "kind": "all",
+              "conditions": [
+                {
+                  "kind": "path_absent",
+                  "path": "/home/trainee/desk/photo.txt"
+                },
+                {
+                  "kind": "file_exists",
+                  "path": "/home/trainee/box/photo.txt"
+                }
+              ]
+            },
+            "say": "元のファイルがなくなったね。mv は移動だよ。元を残すときは cp を使おう。box からもう一度コピーして戻せるよ。"
+          }
+        ],
+        "praise": "そう、コピーは元が残る。"
+      },
+      {
+        "id": "move-letter",
+        "prompt": "今度は letter.txt を box に移動してみよう。desk からはなくなるよ。",
+        "hint": "mv letter.txt ../box です。",
+        "done": {
+          "kind": "all",
+          "conditions": [
+            {
+              "kind": "path_absent",
+              "path": "/home/trainee/desk/letter.txt"
+            },
+            {
+              "kind": "file_exists",
+              "path": "/home/trainee/box/letter.txt"
+            }
+          ]
+        },
+        "mistakes": [
+          {
+            "when": {
+              "kind": "all",
+              "conditions": [
+                {
+                  "kind": "file_exists",
+                  "path": "/home/trainee/desk/letter.txt"
+                },
+                {
+                  "kind": "file_exists",
+                  "path": "/home/trainee/box/letter.txt"
+                }
+              ]
+            },
+            "say": "コピーになっているね。desk にも残っているよ。移動には mv を使おう。"
+          }
+        ],
+        "praise": "移動できたね。"
+      },
+      {
+        "id": "remove-junk",
+        "prompt": "いらなくなった junk.tmp を消そう。消す前に、ls で名前を確かめてね。",
+        "hint": "rm junk.tmp です。ごみ箱はないので、名前をよく見ましょう。",
+        "done": {
+          "kind": "all",
+          "conditions": [
+            {
+              "kind": "path_absent",
+              "path": "/home/trainee/desk/junk.tmp"
+            },
+            {
+              "kind": "file_exists",
+              "path": "/home/trainee/box/letter.txt"
+            }
+          ]
+        },
+        "praise": "消すときは、いつも名前を確かめてからね。"
+      }
+    ]
+  },
   "review": {
     "reviewer": "npc:trainer",
     "approved": "必要なファイルを残したまま、きれいに整理できています。"

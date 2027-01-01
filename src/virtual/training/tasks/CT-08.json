@@ -72,6 +72,169 @@
       "text": "さっき config.txt のサイト名を変えて main に入れました。同じファイルなので、競合するかもしれません。"
     }
   ],
+  "lesson": {
+    "practice": {
+      "cwd": "/work/memo",
+      "git": {
+        "root": "/work/memo",
+        "commits": [
+          {
+            "key": "base",
+            "author": "高橋",
+            "message": "最初のメモ",
+            "files": {
+              "/work/memo/menu.txt": "朝=パン\n昼=そば\n夜=魚\n"
+            }
+          },
+          {
+            "key": "lunch",
+            "parents": [
+              "base"
+            ],
+            "author": "高橋",
+            "message": "昼を変更",
+            "files": {
+              "/work/memo/menu.txt": "朝=パン\n昼=うどん\n夜=魚\n"
+            }
+          }
+        ],
+        "branches": {
+          "main": "base"
+        },
+        "remote": {
+          "main": "lunch"
+        },
+        "tracking": {
+          "main": "base"
+        },
+        "protected": [
+          "main"
+        ]
+      }
+    },
+    "demo": [
+      {
+        "say": "チームでは、main を直接変えずに、自分のブランチで作業する。まず状態を見るよ。",
+        "run": "git status"
+      },
+      {
+        "say": "ブランチを作って切り替える。",
+        "run": "git switch -c demo/breakfast"
+      },
+      {
+        "say": "エディターで menu.txt の朝を「ごはん」に変えたよ。",
+        "operate": {
+          "name": "writeFile",
+          "args": [
+            "menu.txt",
+            "朝=ごはん\n昼=そば\n夜=魚\n"
+          ]
+        }
+      },
+      {
+        "say": "何を変えたかは、コミットの前に必ず git diff で確かめる。",
+        "run": "git diff"
+      },
+      {
+        "say": "git add で、コミットに入れる変更を選ぶ。",
+        "run": "git add menu.txt"
+      },
+      {
+        "say": "コミットのメッセージには、何をしたかを短く書く。",
+        "run": "git commit -m \"朝をごはんに変更\""
+      },
+      {
+        "say": "push すると、ほかの人からも見えるようになる。",
+        "run": "git push"
+      }
+    ],
+    "guided": [
+      {
+        "id": "new-branch",
+        "prompt": "feature/dinner というブランチを作って、切り替えてみて。",
+        "hint": "git switch -c feature/dinner です。",
+        "done": {
+          "kind": "current_branch",
+          "branch": "feature/dinner"
+        },
+        "praise": "これで、main に影響を出さずに作業できるよ。"
+      },
+      {
+        "id": "edit-and-commit",
+        "prompt": "menu.txt の「昼」を「カレー」に変えて、コミットしよう。ほかの行は変えないでね。",
+        "hint": "エディターで menu.txt の昼の行を直し、git add menu.txt、git commit -m \"昼を変更\" の順に進めます。",
+        "done": {
+          "kind": "branch_text_equals",
+          "branch": "feature/dinner",
+          "path": "/work/memo/menu.txt",
+          "text": "朝=パン\n昼=カレー\n夜=魚\n"
+        },
+        "mistakes": [
+          {
+            "when": {
+              "kind": "all",
+              "conditions": [
+                {
+                  "kind": "index_clean"
+                },
+                {
+                  "kind": "file_contains",
+                  "path": "/work/memo/menu.txt",
+                  "text": "昼=カレー"
+                }
+              ]
+            },
+            "say": "ファイルは変わったけど、まだ選ばれていないよ。git add をしてからコミットしよう。"
+          }
+        ],
+        "praise": "変更を記録できたね。"
+      },
+      {
+        "id": "resolve-conflict",
+        "prompt": "高橋さんも、main の昼を「うどん」に変えたんだって。git pull origin main で取り込んで、競合を直そう。昼は「カレーうどん」にして、コミットまで進めて。",
+        "hint": "menu.txt の <<<<<<< から >>>>>>> までを「昼=カレーうどん」の1行に直します。その後、git add menu.txt と git commit をします。",
+        "done": {
+          "kind": "all",
+          "conditions": [
+            {
+              "kind": "head_includes_remote",
+              "branch": "main"
+            },
+            {
+              "kind": "branch_text_equals",
+              "branch": "feature/dinner",
+              "path": "/work/memo/menu.txt",
+              "text": "朝=パン\n昼=カレーうどん\n夜=魚\n"
+            }
+          ]
+        },
+        "mistakes": [
+          {
+            "when": {
+              "kind": "branch_contains",
+              "branch": "feature/dinner",
+              "path": "/work/memo/menu.txt",
+              "text": "<<<<<<<"
+            },
+            "say": "競合の印が残ったままコミットしたね。印の行を消して、もう一度コミットしよう。"
+          }
+        ],
+        "praise": "2人の変更を1つにできたね。競合は失敗じゃなくて、相談のきっかけだよ。"
+      },
+      {
+        "id": "push-and-pull-request",
+        "prompt": "push して、main に向けた PR を作ろう。",
+        "hint": "git push の後、PR の画面で feature/dinner から main への PR を作ります。",
+        "done": {
+          "kind": "pull_status",
+          "source": "feature/dinner",
+          "target": "main",
+          "status": "open"
+        },
+        "praise": "これでレビューを頼めるね。"
+      }
+    ]
+  },
   "review": {
     "reviewer": "npc:sato",
     "approved": "両方の変更が残っています。ありがとうございます！"

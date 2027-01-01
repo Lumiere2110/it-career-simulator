@@ -1,0 +1,241 @@
+{
+  "taskId": "DBE-09",
+  "cases": [
+    {
+      "id": "sample",
+      "visible": true,
+      "setup": [
+        "CREATE TABLE members (member_id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL);",
+        "CREATE UNIQUE INDEX members_email ON members (email);",
+        "CREATE TABLE loans (loan_id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL REFERENCES members (member_id), title TEXT NOT NULL);",
+        "INSERT INTO members VALUES (1, 'aoki@example.test', '青木'), (2, 'inoue@example.test', '井上'), (3, 'ueda@example.test', '上田');",
+        "INSERT INTO loans VALUES (1, 1, 'SQL 入門'), (2, 3, '統計の基礎'), (3, 3, '設計の本');"
+      ],
+      "checks": [
+        {
+          "type": "state",
+          "sql": "SELECT member_id, email, name, deleted_at FROM members",
+          "columns": [
+            "member_id",
+            "email",
+            "name",
+            "deleted_at"
+          ],
+          "rows": [
+            [
+              1,
+              "aoki@example.test",
+              "青木",
+              null
+            ],
+            [
+              2,
+              "inoue@example.test",
+              "井上",
+              null
+            ],
+            [
+              3,
+              "ueda@example.test",
+              "上田",
+              "2026-12-25"
+            ]
+          ],
+          "options": {},
+          "feedback": "members の内容が一致しません。行は消さず、上田さんの deleted_at だけに日付を入れてください。"
+        },
+        {
+          "type": "state",
+          "sql": "SELECT * FROM active_members",
+          "columns": [
+            "member_id",
+            "email",
+            "name"
+          ],
+          "rows": [
+            [
+              1,
+              "aoki@example.test",
+              "青木"
+            ],
+            [
+              2,
+              "inoue@example.test",
+              "井上"
+            ]
+          ],
+          "options": {},
+          "feedback": "active_members には、利用中の会員だけを member_id、email、name の順で出してください。"
+        },
+        {
+          "type": "state",
+          "sql": "SELECT * FROM loans",
+          "columns": [
+            "loan_id",
+            "member_id",
+            "title"
+          ],
+          "rows": [
+            [
+              1,
+              1,
+              "SQL 入門"
+            ],
+            [
+              2,
+              3,
+              "統計の基礎"
+            ],
+            [
+              3,
+              3,
+              "設計の本"
+            ]
+          ],
+          "options": {},
+          "feedback": "貸出履歴が変わっています。"
+        }
+      ]
+    },
+    {
+      "id": "register-again",
+      "visible": false,
+      "setup": [
+        "CREATE TABLE members (member_id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL);",
+        "CREATE UNIQUE INDEX members_email ON members (email);",
+        "CREATE TABLE loans (loan_id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL REFERENCES members (member_id), title TEXT NOT NULL);",
+        "INSERT INTO members VALUES (1, 'aoki@example.test', '青木'), (2, 'inoue@example.test', '井上'), (3, 'ueda@example.test', '上田');",
+        "INSERT INTO loans VALUES (1, 1, 'SQL 入門'), (2, 3, '統計の基礎'), (3, 3, '設計の本');"
+      ],
+      "checks": [
+        {
+          "type": "probes",
+          "feedback": "退会した人の再登録ができないか、利用中の会員どうしの重複を防げていません。",
+          "probes": [
+            {
+              "id": "again",
+              "sql": "INSERT INTO members (email, name) VALUES ('ueda@example.test', '上田')",
+              "expect": [
+                "OK"
+              ]
+            },
+            {
+              "id": "twice",
+              "given": "INSERT INTO members (email, name) VALUES ('ueda@example.test', '上田')",
+              "sql": "INSERT INTO members (email, name) VALUES ('ueda@example.test', '上田')",
+              "expect": [
+                "UNIQUE_VIOLATION"
+              ]
+            },
+            {
+              "id": "leave-twice",
+              "given": "INSERT INTO members (email, name) VALUES ('ueda@example.test', '上田'); UPDATE members SET deleted_at = '2026-12-25' WHERE email = 'ueda@example.test'",
+              "sql": "INSERT INTO members (email, name) VALUES ('ueda@example.test', '上田')",
+              "expect": [
+                "OK"
+              ]
+            },
+            {
+              "id": "active",
+              "sql": "INSERT INTO members (email, name) VALUES ('aoki@example.test', 'x')",
+              "expect": [
+                "UNIQUE_VIOLATION"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "other-data",
+      "visible": false,
+      "setup": [
+        "CREATE TABLE members (member_id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL);",
+        "CREATE UNIQUE INDEX members_email ON members (email);",
+        "CREATE TABLE loans (loan_id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL REFERENCES members (member_id), title TEXT NOT NULL);",
+        "INSERT INTO members VALUES (3, 'kato@example.test', '加藤'), (8, 'ueda@example.test', '上田'), (9, 'uedaa@example.test', '上田');",
+        "INSERT INTO loans VALUES (5, 8, 'A'), (6, 3, 'B');"
+      ],
+      "checks": [
+        {
+          "type": "state",
+          "sql": "SELECT member_id, email, name, deleted_at FROM members",
+          "columns": [
+            "member_id",
+            "email",
+            "name",
+            "deleted_at"
+          ],
+          "rows": [
+            [
+              3,
+              "kato@example.test",
+              "加藤",
+              null
+            ],
+            [
+              8,
+              "ueda@example.test",
+              "上田",
+              "2026-12-25"
+            ],
+            [
+              9,
+              "uedaa@example.test",
+              "上田",
+              null
+            ]
+          ],
+          "options": {},
+          "feedback": "会員番号ではなく、メールアドレスで対象を決めてください。"
+        },
+        {
+          "type": "state",
+          "sql": "SELECT * FROM active_members",
+          "columns": [
+            "member_id",
+            "email",
+            "name"
+          ],
+          "rows": [
+            [
+              3,
+              "kato@example.test",
+              "加藤"
+            ],
+            [
+              9,
+              "uedaa@example.test",
+              "上田"
+            ]
+          ],
+          "options": {},
+          "feedback": "active_members の内容が、退会の状態と合っていません。"
+        },
+        {
+          "type": "state",
+          "sql": "SELECT * FROM loans",
+          "columns": [
+            "loan_id",
+            "member_id",
+            "title"
+          ],
+          "rows": [
+            [
+              5,
+              8,
+              "A"
+            ],
+            [
+              6,
+              3,
+              "B"
+            ]
+          ],
+          "options": {},
+          "feedback": "貸出履歴が変わっています。"
+        }
+      ]
+    }
+  ]
+}

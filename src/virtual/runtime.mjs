@@ -6,7 +6,7 @@ import { createCommit, mergePull, openPull, reviewPull, runGit } from './git.mjs
 import { hasGlob, parseLine, splitV1, wordText } from './lexer.mjs';
 import { basicNetwork } from './network.mjs';
 import { matchGlob } from './pattern.mjs';
-import { LIMITS, deserialize, serialize, utf8Length, withinLimits } from './save.mjs';
+import { LIMITS, deserialize, serialize, userOf, utf8Length, withinLimits } from './save.mjs';
 
 const HISTORY = 200;
 const V1_COMMANDS = ['pwd', 'cd', 'cat', 'git', 'resolve', 'tcp-check'];
@@ -78,7 +78,7 @@ function buildState(scenario, network) {
   const files = { ...Object.fromEntries(git?.index ?? []), ...scenario.files };
   const directories = [...(scenario.directories ?? []), ...(git ? [git.root] : [])];
   return {
-    user: scenario.user ?? 'trainee', cwd: scenario.cwd, git,
+    user: userOf(scenario), cwd: scenario.cwd, git,
     nodes: buildNodes({ ...scenario, files, directories }),
     network: network.create(scenario.network ?? {}), observations: [],
   };

@@ -1,6 +1,6 @@
 # IT Career Simulator
 
-ゲーム基盤の技術検証版 0.5.0。Node.js が必要。リポジトリのルートで依存を導入し、 `node serve.mjs` を実行し、ブラウザーで <http://127.0.0.1:4173/> を開く。サーバーは起動用ファイルをループバックだけで配信する。業務の仮想コマンドと評価器は OS やネットワークを利用しない。
+ゲーム基盤の技術検証版 0.6.0。Node.js が必要。リポジトリのルートで依存を導入し、 `node serve.mjs` を実行し、ブラウザーで <http://127.0.0.1:4173/> を開く。サーバーは起動用ファイルをループバックだけで配信する。業務の仮想コマンドと評価器は OS やネットワークを利用しない。
 
 ```text
 npm ci --ignore-scripts
@@ -18,3 +18,5 @@ node --test phase0/phase0.mjs test/*.test.mjs test/virtual/*.test.mjs
 - [仮想ワークスペースと DB の統合](docs/VIRTUAL-INTEGRATION.md)
 
 - [データベースエンジニア業務](docs/DBE-TRAINING.md)
+
+- [DBE 12業務と SQL 実行環境の検証](docs/DBE-RELEASE.md)

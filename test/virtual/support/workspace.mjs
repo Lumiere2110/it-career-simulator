@@ -5,7 +5,7 @@ import { createRuntime } from '../../../src/virtual/runtime.mjs';
 export function openWorkspace(scenario, options = {}) {
   const runtime = createRuntime({ scenarios: [scenario], ...options });
   const created = runtime.createSession(scenario.id, scenario.version);
-  const id = created.data.sessionId;
+  let id = created.data.sessionId;
   let { revision } = created;
   const call = (name, ...args) => {
     const result = runtime[name](id, revision, ...args);
@@ -13,7 +13,16 @@ export function openWorkspace(scenario, options = {}) {
     return result;
   };
   const shell = {
-    runtime, id,
+    runtime,
+    get id() { return id; },
+    // 保存して閉じ、復元したセッションで続ける。
+    reopen() {
+      const saved = runtime.snapshot(id).data;
+      runtime.closeSession(id);
+      const restored = runtime.restore(saved);
+      assert.equal(restored.code, 'OK');
+      id = restored.data.sessionId;
+    },
     revision: () => revision,
     call,
     try: line => call('execute', line),

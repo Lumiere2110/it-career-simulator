@@ -1,10 +1,14 @@
 // 仮想データベース。SQLite エンジンは外から渡す（README の SqlEngine を参照）。
 import { classify, portabilityNotes, splitStatements } from './statements.mjs';
 
-export const DB_LIMITS = { sqlLength: 64 * 1024, rows: 1000, statements: 200, dumpLength: 4 * 1024 * 1024 };
+export const DB_LIMITS = { sqlLength: 64 * 1024, rows: 1000, statements: 200, dumpLength: 1024 * 1024 };
 const DUMP_VERSION = 1;
 
 const ERRORS = [
+  [/^interrupted()$/, 'TIME_LIMIT'],
+  [/out of memory()/, 'MEMORY_LIMIT'],
+  [/string or blob too big()/, 'LIMIT_EXCEEDED'],
+  [/not authorized()/, 'FORBIDDEN_SQL'],
   [/UNIQUE constraint failed: (.+)/, 'UNIQUE_VIOLATION'],
   [/FOREIGN KEY constraint failed()/, 'FOREIGN_KEY_VIOLATION'],
   [/CHECK constraint failed: (.+)/, 'CHECK_VIOLATION'],
@@ -48,11 +52,11 @@ export function createDatabase(engine) {
     if (checked.code !== 'OK') return { ...checked, sql: statement.text, message: '' };
     const inTransaction = connection.inTransaction();
     try {
-      const { columns, rows, truncated } = run(statement.text, params, DB_LIMITS.rows);
+      const { columns, rows, truncated, steps } = run(statement.text, params, DB_LIMITS.rows);
       const changes = checked.kind === 'change' ? Number(all('SELECT changes()')[0][0]) : null;
       events.push({ kind: checked.kind, changes, inTransaction, tables: tables().filter(name =>
         statement.tokens.some(token => token.text.replace(/^["`[]|["`\]]$/g, '').toLowerCase() === name.toLowerCase())) });
-      return { code: 'OK', kind: checked.kind, sql: statement.text, columns, rows, truncated, changes };
+      return { code: 'OK', kind: checked.kind, sql: statement.text, columns, rows, truncated, changes, steps };
     } catch (error) {
       return { ...describeSqlError(error), sql: statement.text };
     }
@@ -72,10 +76,12 @@ export function createDatabase(engine) {
         return { code: 'LIMIT_EXCEEDED', results: [], inTransaction: connection.inTransaction(), notes: [] };
       }
       const results = [];
+      connection.limitTime();
       for (const statement of statements) {
         results.push(runOne(statement, params));
         if (results.at(-1).code !== 'OK') break;
       }
+      connection.limitTime(null);
       return {
         code: results.at(-1).code, results, inTransaction: connection.inTransaction(), notes: portabilityNotes(sql),
       };
@@ -133,7 +139,7 @@ export function createDatabase(engine) {
           return rest.length === 0 && statement && classify(statement).code === 'OK' && statement.tokens[0].upper === 'CREATE'
             && statement.tokens.slice(1, 4).some(token => types.includes(token.upper));
         };
-        next.run('PRAGMA foreign_keys = OFF', [], 0);
+        next.foreignKeys(false);
         next.run('BEGIN', [], 0);
         for (const { name, sql, columns, rows } of dump.tables) {
           if (!allowed(sql, ['TABLE'])) throw new Error('schema');
@@ -152,7 +158,7 @@ export function createDatabase(engine) {
           next.run('INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)', [name, seq], 0);
         }
         next.run('COMMIT', [], 0);
-        next.run('PRAGMA foreign_keys = ON', [], 0);
+        next.foreignKeys(true);
         // もとの DB に外部キー違反はない。あれば、壊れたか書き換えられたデータ。
         if (next.run('PRAGMA foreign_key_check', [], 1).rows.length) throw new Error('foreign key');
       } catch {

@@ -1,0 +1,89 @@
+{
+  "status": "simulation",
+  "role": "database-engineer",
+  "phase": "work",
+  "prerequisites": [
+    "DBE-07",
+    "DBE-12"
+  ],
+  "id": "DBE-13",
+  "title": "バックアップと、時点を指定した復旧",
+  "instructions": [
+    "2026-12-25 の 14:05:00 に、誤った一括削除で orders の注文が消えました。控えと変更の記録を使って、削除の直前の状態を別の表に復旧してください。",
+    "",
+    "・orders_backup は、同じ日の 00:00 に取った控えです。",
+    "・change_log は、その後の変更の記録です。seq は変更の順、op は I（追加）・U（更新）・D（削除）です。I と U には、変更後の amount と status が入っています。",
+    "・14:05:00 の記録は、誤った削除です。その後の注文は正しい操作なので、今の orders は変えません。"
+  ],
+  "steps": [
+    {
+      "id": "restore",
+      "title": "復旧",
+      "prompt": "orders と同じ列の表 orders_restored を作り、14:05:00 の直前の状態を入れてください。"
+    },
+    {
+      "id": "lost",
+      "title": "失われた注文の確認",
+      "prompt": "orders_restored にあり、今の orders にない注文の order_id、amount、status を、order_id の順に出してください。"
+    }
+  ],
+  "starter": {
+    "engine": "sqlite",
+    "setup": [
+      "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL, status TEXT NOT NULL);",
+      "CREATE TABLE orders_backup (order_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL, status TEXT NOT NULL);",
+      "CREATE TABLE change_log (seq INTEGER PRIMARY KEY, changed_at TEXT NOT NULL, op TEXT NOT NULL, order_id INTEGER NOT NULL, amount INTEGER, status TEXT);",
+      "INSERT INTO orders_backup VALUES (1, 1000, 'open'), (2, 2000, 'open'), (3, 3000, 'open');",
+      "INSERT INTO change_log VALUES",
+      "  (1, '2026-12-25 09:10:00', 'U', 1, 1000, 'paid'), (2, '2026-12-25 10:00:00', 'I', 4, 4000, 'open'), (3, '2026-12-25 11:30:00', 'D', 3, NULL, NULL),",
+      "  (4, '2026-12-25 13:20:00', 'U', 4, 4500, 'open'), (5, '2026-12-25 13:20:00', 'U', 4, 4500, 'paid'),",
+      "  (6, '2026-12-25 14:05:00', 'D', 1, NULL, NULL), (7, '2026-12-25 14:05:00', 'D', 4, NULL, NULL), (8, '2026-12-25 14:30:00', 'I', 5, 500, 'open');",
+      "INSERT INTO orders VALUES (2, 2000, 'open'), (5, 500, 'open');"
+    ],
+    "editor": {
+      "restore": [
+        "BEGIN;",
+        "CREATE TABLE orders_restored (order_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL, status TEXT NOT NULL);",
+        "-- ここに書く",
+        "COMMIT;"
+      ],
+      "lost": [
+        "SELECT order_id, amount, status",
+        "FROM orders_restored;"
+      ]
+    }
+  },
+  "guidance": [
+    "控えだけに戻すと、00:00 から 14:05 までの正しい変更まで失われます。控えに変更の記録を順に重ねると、好きな時点を再現できます。",
+    "注文ごとに、14:05:00 より前の最後の記録（max(seq)）だけを見れば、最終の状態が分かります。それが D なら、その注文はありません。",
+    "記録が1件もない注文は、控えのままです。時刻が同じ記録もあるので、順番は seq で決めます。",
+    "本番の表をすぐ上書きせず、別の表に復旧して確かめます。事故の後に入った正しい注文を消さないためです。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:operations",
+      "name": "運用担当",
+      "text": "14時5分の作業で、条件を付け忘れて削除してしまいました。その後も注文は入り続けています。"
+    },
+    {
+      "speaker": "npc:senior-dbe",
+      "name": "先輩エンジニア",
+      "text": "まず落ち着いて、今の状態を変えないこと。どの時点に戻すかを決めてから手を動かそう。"
+    }
+  ],
+  "fidelity": {
+    "level": "simulated",
+    "notes": [
+      "PostgreSQL の PITR は、データベース全体の控えに WAL を適用します。この業務は同じ考え方を、表の控えと変更の記録で練習する模擬です。",
+      "控えの取得、WAL の保管、サーバーの復旧操作は再現しません。"
+    ]
+  },
+  "review": {
+    "reviewer": "npc:senior-dbe",
+    "approved": "事故の直前の状態を再現し、失われた注文も特定できました。戻す前に、担当者に一覧を確認してもらいましょう。"
+  },
+  "evaluator": {
+    "id": "virtual.sql",
+    "cases": "DBE-13"
+  }
+}

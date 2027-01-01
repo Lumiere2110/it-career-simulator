@@ -1,0 +1,85 @@
+{
+  "role": "database-engineer",
+  "phase": "work",
+  "prerequisites": [
+    "DBE-01"
+  ],
+  "id": "DBE-03",
+  "title": "データ品質チェック",
+  "instructions": [
+    "取引先から届いた会員データ entries を、本番に取り込む前に調べてください。問題のある行を見つける SQL を3つ書きます。データは直しません。",
+    "",
+    "空欄とは、NULL、または空白だけの値です。"
+  ],
+  "steps": [
+    {
+      "id": "duplicate",
+      "title": "重複",
+      "prompt": "同じメールアドレスが2行以上あるものを、email（前後の空白を除き、小文字にそろえた値）と row_count（行数）で、email の順に出してください。空欄のメールアドレスは数えません。"
+    },
+    {
+      "id": "missing",
+      "title": "欠損",
+      "prompt": "email か name が空欄の行の row_no を、小さい順に出してください。"
+    },
+    {
+      "id": "invalid",
+      "title": "異常値",
+      "prompt": "次のどれかに当てはまる行の row_no を、小さい順に出してください。points がマイナス。joined_on がデータの作成日 2026-12-31 より後。birth_on が joined_on より後（birth_on は空欄でもかまいません）。"
+    }
+  ],
+  "starter": {
+    "engine": "sqlite",
+    "setup": [
+      "CREATE TABLE entries (row_no INTEGER PRIMARY KEY, email TEXT, name TEXT, birth_on TEXT, joined_on TEXT NOT NULL, points INTEGER NOT NULL);",
+      "INSERT INTO entries VALUES",
+      "  (1, 'aoki@example.test', '青木', '1990-04-01', '2026-10-01', 100),",
+      "  (2, ' AOKI@example.test ', '青木', '1990-04-01', '2026-10-02', 50),",
+      "  (3, NULL, '井上', '1985-07-20', '2026-10-03', 0),",
+      "  (4, 'ueda@example.test', '  ', '1979-01-31', '2026-10-05', 0),",
+      "  (5, 'eguchi@example.test', '江口', '2026-12-01', '2026-10-06', 10),",
+      "  (6, 'ogawa@example.test', '小川', NULL, '2026-10-07', -5),",
+      "  (7, 'kato@example.test', '加藤', '2001-02-28', '2027-01-01', 20);"
+    ],
+    "editor": {
+      "duplicate": [
+        "SELECT email, count(*) AS row_count",
+        "FROM entries;"
+      ],
+      "missing": [
+        "SELECT row_no",
+        "FROM entries;"
+      ],
+      "invalid": [
+        "SELECT row_no",
+        "FROM entries;"
+      ]
+    }
+  },
+  "guidance": [
+    "見た目が同じでも、空白や大文字・小文字が違うと別の値になります。trim と lower でそろえてから GROUP BY します。",
+    "まとめた後の件数で絞るときは、WHERE ではなく HAVING を使います。",
+    "NULL は = '' では見つかりません。coalesce(trim(name), '') = '' とすれば、NULL・空文字・空白だけの値をまとめて調べられます。",
+    "条件どうしを OR でつなぐと、どれか1つに当てはまる行を出せます。NULL との比較は、当てはまらない扱いになります。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:partner",
+      "name": "取引先の担当者",
+      "text": "会員データをお送りします。手入力なので、おかしな行があれば教えてください。"
+    },
+    {
+      "speaker": "npc:senior-dbe",
+      "name": "先輩エンジニア",
+      "text": "取り込んでから直すのは大変。先に数えて、どの行か言えるようにしておこう。"
+    }
+  ],
+  "review": {
+    "reviewer": "npc:senior-dbe",
+    "approved": "直すべき行をもれなく見つけられました。行番号を添えて、作成元に確認を依頼しましょう。"
+  },
+  "evaluator": {
+    "id": "virtual.sql",
+    "cases": "DBE-03"
+  }
+}

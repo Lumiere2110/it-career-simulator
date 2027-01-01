@@ -5,7 +5,9 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../src/virtual');
-const sources = readdirSync(root, { recursive: true }).filter(name => name.endsWith('.mjs'));
+// browser/ は画面と Worker をつなぐ部分。tools/ は開発用。vendor/ は SQLite の配布物。
+const sources = readdirSync(root, { recursive: true }).map(name => name.replaceAll(sep, '/'))
+  .filter(name => name.endsWith('.mjs') && !/^(browser|tools|db\/vendor)\//.test(name));
 
 test('src/virtual は、ホストの機能を読み込まず、参照もしない', () => {
   assert.ok(sources.length > 10);
@@ -15,7 +17,7 @@ test('src/virtual は、ホストの機能を読み込まず、参照もしな�
     for (const [, target] of code.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
       assert.ok(target.startsWith('.') && resolve(dirname(file), target).startsWith(root + sep), `${name}: ${target}`);
     }
-    const plain = code.replace(/^\s*\/\/.*$/gm, '');
+    const plain = code.replace(/^\s*\/\/.*$/gm, '').replace('globalThis.sqlite3ApiConfig =', '');
     // git.mjs の fetch(state, …) は、模擬 Git のサブコマンドの定義。
     const host = /\b(process|require|globalThis|window|document|XMLHttpRequest|WebSocket|Worker|eval|Function|localStorage|indexedDB|setTimeout|Date|Math\.random|import\s*\()\b|(?<![.\w])fetch\((?!state)/;
     assert.equal(host.exec(plain)?.[0], undefined, name);

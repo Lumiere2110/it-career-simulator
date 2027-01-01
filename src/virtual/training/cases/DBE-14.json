@@ -1,0 +1,112 @@
+{
+  "taskId": "DBE-14",
+  "cases": [
+    {
+      "id": "sample",
+      "visible": true,
+      "setup": [
+        "CREATE TABLE customers (customer_id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT, phone TEXT, birth_on TEXT, city TEXT NOT NULL);",
+        "INSERT INTO customers VALUES (1, '青木 花', 'aoki@example.test', '090-0000-1234', '1990-04-01', '富山市'), (2, '井上 空', 'inoue.sora@mail.example.test', '076-000-5678', '1985-12-31', '高岡市'), (3, '上田 海', NULL, NULL, NULL, '射水市');"
+      ],
+      "checks": [
+        {
+          "type": "changes",
+          "allowNewTables": true,
+          "changes": [],
+          "feedback": "元の customers が変わっています。本番のデータは残してください。"
+        },
+        {
+          "type": "state",
+          "sql": "SELECT * FROM customers_masked",
+          "columns": [
+            "customer_id",
+            "email_masked",
+            "phone_masked",
+            "birth_year",
+            "city"
+          ],
+          "rows": [
+            [
+              1,
+              "a***@example.test",
+              "***1234",
+              "1990",
+              "富山市"
+            ],
+            [
+              2,
+              "i***@mail.example.test",
+              "***5678",
+              "1985",
+              "高岡市"
+            ],
+            [
+              3,
+              null,
+              null,
+              null,
+              "射水市"
+            ]
+          ],
+          "options": {},
+          "feedback": "VIEW の内容が一致しません。列の順番、伏せ方、NULL の扱いを確かめてください。"
+        }
+      ]
+    },
+    {
+      "id": "new-customer",
+      "visible": false,
+      "sequence": [
+        {
+          "step": "main"
+        },
+        {
+          "sql": "INSERT INTO customers VALUES (20, '新規', 'new@example.test', '090-0000-4321', '1999-09-09', '氷見市')",
+          "feedback": "元の表に顧客を追加できません。"
+        }
+      ],
+      "setup": [
+        "CREATE TABLE customers (customer_id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT, phone TEXT, birth_on TEXT, city TEXT NOT NULL);",
+        "INSERT INTO customers VALUES (8, 'x', 'z@a.example.test', '08000009999', '2001-01-01', 'A'), (9, 'y', NULL, '076-000-0001', NULL, 'B');"
+      ],
+      "checks": [
+        {
+          "type": "state",
+          "sql": "SELECT * FROM customers_masked",
+          "columns": [
+            "customer_id",
+            "email_masked",
+            "phone_masked",
+            "birth_year",
+            "city"
+          ],
+          "rows": [
+            [
+              8,
+              "z***@a.example.test",
+              "***9999",
+              "2001",
+              "A"
+            ],
+            [
+              9,
+              null,
+              "***0001",
+              null,
+              "B"
+            ],
+            [
+              20,
+              "n***@example.test",
+              "***4321",
+              "1999",
+              "氷見市"
+            ]
+          ],
+          "options": {},
+          "feedback": "後から増えた顧客や、別の形の電話番号で結果が変わります。表にコピーせず、元の表を読む VIEW にしてください。"
+        }
+      ]
+    }
+  ]
+}

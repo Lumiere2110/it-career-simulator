@@ -1,0 +1,104 @@
+{
+  "taskId": "DBE-10",
+  "cases": [
+    {
+      "id": "screen",
+      "visible": true,
+      "step": "index",
+      "setup": [
+        "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, ordered_on TEXT NOT NULL, amount INTEGER NOT NULL, memo TEXT NOT NULL);",
+        "INSERT INTO orders WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 6000)",
+        "SELECT x, x % 60, date('2026-01-01', '+' || (x * 7 % 365) || ' days'), 100 + x % 900, 'memo ' || x FROM n;"
+      ],
+      "checks": [
+        {
+          "type": "unchanged",
+          "feedback": "注文のデータが変わっています。"
+        },
+        {
+          "type": "plan",
+          "sql": "SELECT order_id, ordered_on, amount FROM orders WHERE customer_id = 42 ORDER BY ordered_on DESC LIMIT 20",
+          "feedback": "A の画面が、まだ全件を読むか、並べ替えをしています。customer_id で絞り、ordered_on の順に読める索引にしてください。"
+        },
+        {
+          "type": "indexes",
+          "maxPerTable": 2,
+          "feedback": "索引が多すぎるか、ほかの索引で代用できるものがあります。orders の索引は2つまでです。"
+        }
+      ]
+    },
+    {
+      "id": "report",
+      "visible": true,
+      "sequence": [
+        {
+          "step": "index"
+        },
+        {
+          "step": "query"
+        }
+      ],
+      "setup": [
+        "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, ordered_on TEXT NOT NULL, amount INTEGER NOT NULL, memo TEXT NOT NULL);",
+        "INSERT INTO orders WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 6000)",
+        "SELECT x, x % 60, date('2026-01-01', '+' || (x * 7 % 365) || ' days'), 100 + x % 900, 'memo ' || x FROM n;"
+      ],
+      "checks": [
+        {
+          "type": "result",
+          "columns": [
+            "order_count",
+            "total"
+          ],
+          "rows": [
+            [
+              509,
+              270545
+            ]
+          ],
+          "options": {},
+          "feedback": "B の結果が元の SQL と違います。10月1日から31日までの注文を集計してください。"
+        },
+        {
+          "type": "cost",
+          "maxSteps": 14305,
+          "feedback": "B がまだ全件を読んでいます。ordered_on を関数に入れずに比べ、ordered_on から始まる索引を用意してください。"
+        }
+      ]
+    },
+    {
+      "id": "month-edge",
+      "visible": false,
+      "sequence": [
+        {
+          "step": "index"
+        },
+        {
+          "step": "query"
+        }
+      ],
+      "setup": [
+        "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, ordered_on TEXT NOT NULL, amount INTEGER NOT NULL, memo TEXT NOT NULL);",
+        "INSERT INTO orders WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 6000)",
+        "SELECT x, x % 60, CASE WHEN x = 1 THEN '2026-10-01' WHEN x = 2 THEN '2026-10-31' WHEN x = 3 THEN '2026-11-01' WHEN x = 4 THEN '2026-09-30' ELSE '2025-10-15' END, 100 + x % 900, 'memo ' || x FROM n;"
+      ],
+      "checks": [
+        {
+          "type": "result",
+          "columns": [
+            "order_count",
+            "total"
+          ],
+          "rows": [
+            [
+              2,
+              203
+            ]
+          ],
+          "options": {},
+          "feedback": "月の最初の日と最後の日、別の年の10月を確かめてください。"
+        }
+      ]
+    }
+  ]
+}

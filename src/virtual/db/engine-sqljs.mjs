@@ -1,6 +1,6 @@
 // sql.js（SQLite の WASM 版、MIT）用のアダプター。初期化済みの SQL を受け取る。
 //   const SQL = await initSqlJs({ locateFile }); const engine = createSqlJsEngine(SQL);
-// sql.js の公開 API に沿って書いた未検証の実装。採用と検証は ADR 001 の判断を待つ。
+// 固定した検索だけを動かす CT-06 用。時間・メモリの制限がないので、自由に書いた SQL には engine-wasm.mjs を使う。
 
 export function createSqlJsEngine(SQL) {
   return {
@@ -8,6 +8,8 @@ export function createSqlJsEngine(SQL) {
       const db = new SQL.Database();
       db.run('PRAGMA foreign_keys = ON');
       const connection = {
+        foreignKeys: on => db.run('PRAGMA foreign_keys = ' + (on ? 'ON' : 'OFF')),
+        limitTime: () => {},
         run(sql, params, maxRows) {
           const statement = db.prepare(sql);
           try {

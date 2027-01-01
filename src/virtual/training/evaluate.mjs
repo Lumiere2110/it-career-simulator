@@ -5,8 +5,8 @@ import { compareResults, diffContents } from '../db/compare.mjs';
 // JSON では複数行の文字列を行の配列で書ける。
 export const text = value => Array.isArray(value) ? value.join('\n') : value;
 
-const pass = { passed: true, reason: null };
-const reject = reason => ({ passed: false, reason });
+export const pass = { passed: true, reason: null };
+export const reject = reason => ({ passed: false, reason });
 const expectedRows = check => ({ columns: check.columns, rows: check.rows });
 
 const checks = {
@@ -75,13 +75,45 @@ const checks = {
     if (details.some(line => line.startsWith('SCAN'))) return reject('FULL_SCAN');
     return details.some(line => line.includes('TEMP B-TREE')) ? reject('TEMP_SORT') : pass;
   },
+
+  // 提出した検索の処理量。書き方を問わず、全件を読む方法だけを見分けられる上限にする。
+  cost({ run }, check) {
+    const steps = run.results.filter(item => item.kind === 'query').reduce((sum, item) => sum + item.steps, 0);
+    return steps <= check.maxSteps ? pass : reject(`COST:${steps}`);
+  },
+
+  // 手で作った索引の数と、ほかの索引で代用できる重複。
+  indexes({ database }, check) {
+    for (const { indexes } of database.schema().tables) {
+      const made = indexes.filter(index => index.origin === 'c');
+      if (made.length > check.maxPerTable) return reject('TOO_MANY_INDEXES');
+      const covered = made.some(index => !index.unique && made.some(other => other !== index
+        && index.columns.every((name, i) => name !== null && name === other.columns[i])));
+      if (covered) return reject('REDUNDANT_INDEX');
+    }
+    return pass;
+  },
 };
 
+// 1ケースの操作を順に行う。sequence は { step }（提出した SQL）と { sql, feedback }（ほかのアプリの操作）の並び。
+function runSequence(item, pick, database) {
+  let run;
+  for (const part of item.sequence ?? [{ step: item.step ?? 'main' }]) {
+    const current = database.execute(part.step ? pick(part.step) : text(part.sql));
+    if (current.code !== 'OK') return { ...current, step: part.step, ...(part.sql && { code: 'APP_BROKEN', feedback: part.feedback }) };
+    if (current.inTransaction) return { ...current, step: part.step };
+    if (part.step) run = current;
+  }
+  return run;
+}
+
 // submission は SQL の文字列、または { 手順 ID: SQL }。
+// extension は、追加の評価（evaluate-database.mjs）。
 // 非公開ケースは合否と feedback だけを返し、入力と期待値は返さない。
-export function evaluateSql({ cases, submission, engine }) {
+export function evaluateSql({ cases, submission, engine, extension = {} }) {
+  const available = { ...checks, ...extension.checks };
   const results = cases.cases.map(item => {
-    const sql = typeof submission === 'string' ? submission : submission?.[item.step ?? 'main'] ?? '';
+    const pick = step => typeof submission === 'string' ? submission : submission?.[step] ?? '';
     const report = (passed, reason, feedback) => ({
       caseId: item.id, step: item.step ?? 'main', visible: item.visible, passed,
       ...(passed ? {} : { feedback }), ...(item.visible && !passed ? { reason } : {}),
@@ -92,16 +124,16 @@ export function evaluateSql({ cases, submission, engine }) {
       if (setup.code !== 'OK') throw new Error(`invalid case ${item.id}: ${setup.results.at(-1)?.message}`);
       const before = database.contents();
       database.clearEvents();
-      const run = database.execute(sql);
+      const run = item.sessions ? extension.runSessions(item, submission, database) : runSequence(item, pick, database);
       if (run.code !== 'OK') {
-        return report(false, run.code, item.visible
-          ? `SQL を最後まで実行できませんでした（${run.code}）。${run.results.at(-1)?.message ?? ''}`.trim()
-          : `別のデータでは、SQL を最後まで実行できませんでした（${run.code}）。`);
+        return report(false, run.code, run.feedback ? run.feedback : item.visible
+          ? `SQL を最後まで実行できませんでした（${run.code}）。${run.results?.at(-1)?.message ?? ''}`.trim()
+          : `別のデータでは、SQL を最後まで実行できませんでした（${run.code}）。${item.errorHint ?? ''}`);
       }
       if (run.inTransaction) return report(false, 'TRANSACTION_OPEN', '取引が開いたままです。COMMIT か ROLLBACK で終えてください。');
       const context = { database, before, run, events: database.events() };
       for (const check of item.checks) {
-        const { passed, reason } = checks[check.type](context, check);
+        const { passed, reason } = available[check.type](context, check);
         if (!passed) return report(false, reason, check.feedback);
       }
       return report(true);
