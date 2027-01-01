@@ -1,0 +1,115 @@
+{
+  "taskId": "CT-02",
+  "condition": {
+    "id": "investigated",
+    "kind": "all",
+    "conditions": [
+      {
+        "id": "errors-collected",
+        "kind": "file_lines_equal_any_order",
+        "path": "/home/trainee/errors.txt",
+        "text": "2026-12-20 ERROR db timeout\n2026-12-21 ERROR disk full\n2026-12-22 ERROR db timeout"
+      },
+      {
+        "id": "web-copied",
+        "kind": "file_text_equals",
+        "path": "/home/trainee/review/web.conf",
+        "text": "port=80\ndebug=true\n"
+      },
+      {
+        "id": "night-copied",
+        "kind": "any",
+        "conditions": [
+          {
+            "id": "night-flat",
+            "kind": "file_text_equals",
+            "path": "/home/trainee/review/night.conf",
+            "text": "hour=2\ndebug=true\n"
+          },
+          {
+            "id": "night-nested",
+            "kind": "file_text_equals",
+            "path": "/home/trainee/review/batch/night.conf",
+            "text": "hour=2\ndebug=true\n"
+          }
+        ]
+      },
+      {
+        "id": "mail-not-copied",
+        "kind": "path_absent",
+        "path": "/home/trainee/review/mail.conf"
+      },
+      {
+        "id": "script-executable",
+        "kind": "any",
+        "conditions": [
+          {
+            "id": "mode-rwxr-xr-x",
+            "kind": "mode_equals",
+            "path": "/srv/app/scripts/backup.sh",
+            "mode": "rwxr-xr-x"
+          },
+          {
+            "id": "mode-rwxr--r--",
+            "kind": "mode_equals",
+            "path": "/srv/app/scripts/backup.sh",
+            "mode": "rwxr--r--"
+          },
+          {
+            "id": "mode-rwxr-x---",
+            "kind": "mode_equals",
+            "path": "/srv/app/scripts/backup.sh",
+            "mode": "rwxr-x---"
+          },
+          {
+            "id": "mode-rwx------",
+            "kind": "mode_equals",
+            "path": "/srv/app/scripts/backup.sh",
+            "mode": "rwx------"
+          },
+          {
+            "id": "mode-rwxr-xr--",
+            "kind": "mode_equals",
+            "path": "/srv/app/scripts/backup.sh",
+            "mode": "rwxr-xr--"
+          }
+        ]
+      },
+      {
+        "id": "log-kept",
+        "kind": "file_text_equals",
+        "path": "/srv/app/logs/app.log",
+        "text": "2026-12-20 INFO start\n2026-12-20 ERROR db timeout\n2026-12-21 INFO retry\n2026-12-21 ERROR disk full\n2026-12-22 WARN slow\n2026-12-22 ERROR db timeout\n"
+      },
+      {
+        "id": "conf-kept-1",
+        "kind": "file_text_equals",
+        "path": "/srv/app/conf/web.conf",
+        "text": "port=80\ndebug=true\n"
+      },
+      {
+        "id": "conf-kept-2",
+        "kind": "file_text_equals",
+        "path": "/srv/app/conf/mail.conf",
+        "text": "port=25\ndebug=false\n"
+      },
+      {
+        "id": "conf-kept-3",
+        "kind": "file_text_equals",
+        "path": "/srv/app/conf/batch/night.conf",
+        "text": "hour=2\ndebug=true\n"
+      }
+    ]
+  },
+  "feedback": {
+    "errors-collected": "errors.txt の内容が、ERROR を含む行と一致しません。",
+    "web-copied": "debug=true の設定ファイルが review に足りません。",
+    "night-copied": "サブフォルダーの中にも、debug=true の設定ファイルがあります。",
+    "mail-not-copied": "debug=false の設定ファイルまでコピーしています。",
+    "script-executable": "backup.sh の権限を確かめてください。所有者だけが書き込めて、実行できる状態にします。",
+    "log-kept": "元のログが変わっています。",
+    "conf-kept-1": "元の設定ファイルが変わっています。",
+    "conf-kept-2": "元の設定ファイルが変わっています。",
+    "conf-kept-3": "元の設定ファイルが変わっています。"
+  }
+}

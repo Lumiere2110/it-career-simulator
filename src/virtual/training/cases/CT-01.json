@@ -1,0 +1,64 @@
+{
+  "taskId": "CT-01",
+  "condition": {
+    "id": "organized",
+    "kind": "all",
+    "conditions": [
+      {
+        "id": "report-moved",
+        "kind": "file_text_equals",
+        "path": "/home/trainee/documents/2026/report.txt",
+        "text": "12月の作業報告\n"
+      },
+      {
+        "id": "minutes-moved",
+        "kind": "file_text_equals",
+        "path": "/home/trainee/documents/2026/minutes.txt",
+        "text": "定例会議の議事録\n"
+      },
+      {
+        "id": "report-gone",
+        "kind": "path_absent",
+        "path": "/home/trainee/inbox/report.txt"
+      },
+      {
+        "id": "minutes-gone",
+        "kind": "path_absent",
+        "path": "/home/trainee/inbox/minutes.txt"
+      },
+      {
+        "id": "budget-kept",
+        "kind": "file_text_equals",
+        "path": "/home/trainee/inbox/budget.csv",
+        "text": "item,amount\n備品,12000\n"
+      },
+      {
+        "id": "budget-copied",
+        "kind": "file_text_equals",
+        "path": "/home/trainee/backup/budget.csv",
+        "text": "item,amount\n備品,12000\n"
+      },
+      {
+        "id": "temporary-removed",
+        "kind": "path_absent",
+        "path": "/home/trainee/inbox/old.tmp"
+      },
+      {
+        "id": "memo-kept",
+        "kind": "file_text_equals",
+        "path": "/home/trainee/inbox/memo.txt",
+        "text": "来週までに確認\n"
+      }
+    ]
+  },
+  "feedback": {
+    "report-moved": "report.txt が documents/2026 にありません。",
+    "minutes-moved": "minutes.txt が documents/2026 にありません。",
+    "report-gone": "report.txt が inbox にも残っています。コピーではなく移動します。",
+    "minutes-gone": "minutes.txt が inbox にも残っています。コピーではなく移動します。",
+    "budget-kept": "budget.csv が inbox からなくなったか、内容が変わっています。",
+    "budget-copied": "budget.csv の控えが backup にありません。",
+    "temporary-removed": "old.tmp が残っています。",
+    "memo-kept": "memo.txt は残す指示でした。"
+  }
+}

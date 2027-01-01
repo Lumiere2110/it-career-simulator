@@ -1,0 +1,48 @@
+{
+  "status": "draft",
+  "role": "database-engineer",
+  "phase": "work",
+  "prerequisites": [
+    "DBE-01"
+  ],
+  "id": "DBE-DRAFT-INDEX",
+  "title": "遅い検索の診断と索引",
+  "instructions": [
+    "次の検索が遅いという報告がありました。全件走査と並べ替えをなくす索引を作ってください。",
+    "",
+    "SELECT order_id, ordered_on, amount FROM orders WHERE customer_id = 10 ORDER BY ordered_on;",
+    "",
+    "元のデータは変更しません。"
+  ],
+  "starter": {
+    "engine": "sqlite",
+    "setup": [
+      "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, ordered_on TEXT NOT NULL, amount INTEGER NOT NULL);",
+      "INSERT INTO orders VALUES (1, 10, '2026-12-01', 100), (2, 11, '2026-12-02', 200), (3, 10, '2026-12-03', 300);"
+    ],
+    "editor": [
+      "EXPLAIN QUERY PLAN",
+      "SELECT order_id, ordered_on, amount FROM orders WHERE customer_id = 10 ORDER BY ordered_on;"
+    ]
+  },
+  "guidance": [
+    "EXPLAIN QUERY PLAN の SCAN は全件走査、USE TEMP B-TREE は並べ替えの発生を表します。",
+    "絞り込む列、並べ替える列の順に、複数の列をまとめた索引を作れます。",
+    "実行計画の表示は SQLite のものです。PostgreSQL の EXPLAIN とは形も、計画の選び方も違います。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:app-engineer",
+      "name": "アプリ担当",
+      "text": "注文履歴の画面が、注文の増加とともに遅くなっています。"
+    }
+  ],
+  "review": {
+    "reviewer": "npc:senior-dbe",
+    "approved": "走査と並べ替えの両方をなくせました。索引は更新を遅くするため、必要な分だけにしましょう。"
+  },
+  "evaluator": {
+    "id": "virtual.sql",
+    "cases": "DBE-DRAFT-INDEX"
+  }
+}

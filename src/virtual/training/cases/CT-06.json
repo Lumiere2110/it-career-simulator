@@ -1,0 +1,229 @@
+{
+  "taskId": "CT-06",
+  "cases": [
+    {
+      "id": "filter-sample",
+      "step": "filter",
+      "visible": true,
+      "setup": [
+        "CREATE TABLE departments (department_id INTEGER PRIMARY KEY, name TEXT NOT NULL);",
+        "CREATE TABLE employees (employee_id INTEGER PRIMARY KEY, name TEXT NOT NULL, department_id INTEGER REFERENCES departments (department_id), hired_on TEXT NOT NULL);",
+        "INSERT INTO departments VALUES (1, '開発'), (2, '営業'), (3, '総務');",
+        "INSERT INTO employees VALUES (1, '青木', 1, '2024-04-01'), (2, '井上', 2, '2025-04-01'), (3, '上田', 1, '2026-04-01'), (4, '江口', NULL, '2026-10-01');"
+      ],
+      "checks": [
+        {
+          "type": "unchanged",
+          "feedback": "集計だけの業務ですが、元のデータが変わっています。"
+        },
+        {
+          "type": "result",
+          "columns": [
+            "name",
+            "hired_on"
+          ],
+          "rows": [
+            [
+              "上田",
+              "2026-04-01"
+            ],
+            [
+              "江口",
+              "2026-10-01"
+            ]
+          ],
+          "options": {
+            "rowOrder": true
+          },
+          "feedback": "絞り込みの日付（当日を含む）と、並び順を確かめてください。"
+        }
+      ]
+    },
+    {
+      "id": "filter-boundary",
+      "step": "filter",
+      "visible": false,
+      "setup": [
+        "CREATE TABLE departments (department_id INTEGER PRIMARY KEY, name TEXT NOT NULL);",
+        "CREATE TABLE employees (employee_id INTEGER PRIMARY KEY, name TEXT NOT NULL, department_id INTEGER REFERENCES departments (department_id), hired_on TEXT NOT NULL);",
+        "INSERT INTO departments VALUES (5, '企画'), (6, '広報');",
+        "INSERT INTO employees VALUES (9, '加藤', 5, '2025-12-31'), (8, '木村', 5, '2026-01-01');"
+      ],
+      "checks": [
+        {
+          "type": "unchanged",
+          "feedback": "集計だけの業務ですが、元のデータが変わっています。"
+        },
+        {
+          "type": "result",
+          "columns": [
+            "name",
+            "hired_on"
+          ],
+          "rows": [
+            [
+              "木村",
+              "2026-01-01"
+            ]
+          ],
+          "options": {
+            "rowOrder": true
+          },
+          "feedback": "絞り込みの日付（当日を含む）と、並び順を確かめてください。"
+        }
+      ]
+    },
+    {
+      "id": "join-sample",
+      "step": "join",
+      "visible": true,
+      "setup": [
+        "CREATE TABLE departments (department_id INTEGER PRIMARY KEY, name TEXT NOT NULL);",
+        "CREATE TABLE employees (employee_id INTEGER PRIMARY KEY, name TEXT NOT NULL, department_id INTEGER REFERENCES departments (department_id), hired_on TEXT NOT NULL);",
+        "INSERT INTO departments VALUES (1, '開発'), (2, '営業'), (3, '総務');",
+        "INSERT INTO employees VALUES (1, '青木', 1, '2024-04-01'), (2, '井上', 2, '2025-04-01'), (3, '上田', 1, '2026-04-01'), (4, '江口', NULL, '2026-10-01');"
+      ],
+      "checks": [
+        {
+          "type": "unchanged",
+          "feedback": "集計だけの業務ですが、元のデータが変わっています。"
+        },
+        {
+          "type": "result",
+          "columns": [
+            "name",
+            "department"
+          ],
+          "rows": [
+            [
+              "青木",
+              "開発"
+            ],
+            [
+              "井上",
+              "営業"
+            ],
+            [
+              "上田",
+              "開発"
+            ]
+          ],
+          "options": {},
+          "feedback": "部署のない社員を除き、社員ごとに正しい部署名を表示してください。"
+        }
+      ]
+    },
+    {
+      "id": "join-other",
+      "step": "join",
+      "visible": false,
+      "setup": [
+        "CREATE TABLE departments (department_id INTEGER PRIMARY KEY, name TEXT NOT NULL);",
+        "CREATE TABLE employees (employee_id INTEGER PRIMARY KEY, name TEXT NOT NULL, department_id INTEGER REFERENCES departments (department_id), hired_on TEXT NOT NULL);",
+        "INSERT INTO departments VALUES (5, '企画'), (6, '広報');",
+        "INSERT INTO employees VALUES (9, '加藤', 5, '2025-12-31'), (8, '木村', 5, '2026-01-01');"
+      ],
+      "checks": [
+        {
+          "type": "unchanged",
+          "feedback": "集計だけの業務ですが、元のデータが変わっています。"
+        },
+        {
+          "type": "result",
+          "columns": [
+            "name",
+            "department"
+          ],
+          "rows": [
+            [
+              "加藤",
+              "企画"
+            ],
+            [
+              "木村",
+              "企画"
+            ]
+          ],
+          "options": {},
+          "feedback": "部署のない社員を除き、社員ごとに正しい部署名を表示してください。"
+        }
+      ]
+    },
+    {
+      "id": "aggregate-sample",
+      "step": "aggregate",
+      "visible": true,
+      "setup": [
+        "CREATE TABLE departments (department_id INTEGER PRIMARY KEY, name TEXT NOT NULL);",
+        "CREATE TABLE employees (employee_id INTEGER PRIMARY KEY, name TEXT NOT NULL, department_id INTEGER REFERENCES departments (department_id), hired_on TEXT NOT NULL);",
+        "INSERT INTO departments VALUES (1, '開発'), (2, '営業'), (3, '総務');",
+        "INSERT INTO employees VALUES (1, '青木', 1, '2024-04-01'), (2, '井上', 2, '2025-04-01'), (3, '上田', 1, '2026-04-01'), (4, '江口', NULL, '2026-10-01');"
+      ],
+      "checks": [
+        {
+          "type": "unchanged",
+          "feedback": "集計だけの業務ですが、元のデータが変わっています。"
+        },
+        {
+          "type": "result",
+          "columns": [
+            "department",
+            "member_count"
+          ],
+          "rows": [
+            [
+              "開発",
+              2
+            ],
+            [
+              "営業",
+              1
+            ],
+            [
+              "総務",
+              0
+            ]
+          ],
+          "options": {},
+          "feedback": "社員のいない部署も、0 人として表示してください。"
+        }
+      ]
+    },
+    {
+      "id": "aggregate-other",
+      "step": "aggregate",
+      "visible": false,
+      "setup": [
+        "CREATE TABLE departments (department_id INTEGER PRIMARY KEY, name TEXT NOT NULL);",
+        "CREATE TABLE employees (employee_id INTEGER PRIMARY KEY, name TEXT NOT NULL, department_id INTEGER REFERENCES departments (department_id), hired_on TEXT NOT NULL);",
+        "INSERT INTO departments VALUES (5, '企画'), (6, '広報');",
+        "INSERT INTO employees VALUES (9, '加藤', 5, '2025-12-31'), (8, '木村', 5, '2026-01-01');"
+      ],
+      "checks": [
+        {
+          "type": "unchanged",
+          "feedback": "集計だけの業務ですが、元のデータが変わっています。"
+        },
+        {
+          "type": "result",
+          "columns": [
+            "department",
+            "member_count"
+          ],
+          "rows": [
+            [
+              "企画",
+              2
+            ],
+            [
+              "広報",
+              0
+            ]
+          ],
+          "options": {},
+          "feedback": "社員のいない部署も、0 人として表示してください。"
+        }
+      ]
+    }
+  ]
+}

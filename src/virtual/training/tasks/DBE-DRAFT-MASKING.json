@@ -1,0 +1,48 @@
+{
+  "status": "draft",
+  "role": "database-engineer",
+  "phase": "work",
+  "prerequisites": [
+    "DBE-01"
+  ],
+  "id": "DBE-DRAFT-MASKING",
+  "title": "個人情報を隠した VIEW",
+  "instructions": [
+    "分析チーム向けに、個人情報を隠した VIEW customers_masked を作ってください。",
+    "",
+    "列は左から customer_id、city、email_masked です。",
+    "email_masked は、先頭の1文字、***、@ 以降をつなげます（例: aoki@example.test → a***@example.test）。",
+    "元の表は変更しません。"
+  ],
+  "starter": {
+    "engine": "sqlite",
+    "setup": [
+      "CREATE TABLE customers (customer_id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, city TEXT NOT NULL);",
+      "INSERT INTO customers VALUES (1, '青木', 'aoki@example.test', '富山'), (2, '井上', 'i@mail.example.test', '高岡');"
+    ],
+    "editor": [
+      "CREATE VIEW customers_masked AS",
+      "SELECT customer_id, city",
+      "FROM customers;"
+    ]
+  },
+  "guidance": [
+    "substr と instr（PostgreSQL では position）で、@ の位置から後ろを取り出せます。",
+    "SQLite には利用者の権限がありません。実際の DB では、VIEW だけを見られる権限（GRANT）と組み合わせて初めて、元の表を隠せます。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:security",
+      "name": "セキュリティ担当",
+      "text": "分析に氏名は不要です。メールアドレスは、ドメインだけ分かれば足ります。"
+    }
+  ],
+  "review": {
+    "reviewer": "npc:security",
+    "approved": "必要な列だけを見せられています。本番では権限の設定も忘れずに。"
+  },
+  "evaluator": {
+    "id": "virtual.sql",
+    "cases": "DBE-DRAFT-MASKING"
+  }
+}

@@ -14,6 +14,24 @@ const routes = new Map([
   ['/fixtures/foundation-pack.json', ['fixtures/foundation-pack.json', 'application/json; charset=utf-8']],
 ]);
 
+const modules = [
+  'src/core/virtual-pack.mjs', 'src/virtual/adapter.mjs', 'src/virtual/runtime.mjs',
+  'src/virtual/commands.mjs', 'src/virtual/conditions.mjs', 'src/virtual/fs.mjs',
+  'src/virtual/git.mjs', 'src/virtual/lexer.mjs', 'src/virtual/pattern.mjs',
+  'src/virtual/save.mjs', 'src/virtual/textdiff.mjs', 'src/virtual/training/evaluate.mjs',
+  'src/virtual/db/compare.mjs', 'src/virtual/db/database.mjs',
+  'src/virtual/db/engine-sqljs.mjs', 'src/virtual/db/statements.mjs',
+];
+for (const file of modules) routes.set('/' + file, [file, 'text/javascript; charset=utf-8']);
+for (const id of ['CT-01', 'CT-02', 'CT-06', 'CT-08']) {
+  for (const kind of ['tasks', 'cases']) {
+    const file = 'src/virtual/training/' + kind + '/' + id + '.json';
+    routes.set('/' + file, [file, 'application/json; charset=utf-8']);
+  }
+}
+routes.set('/sqlite/sql-wasm.js', ['node_modules/sql.js/dist/sql-wasm.js', 'text/javascript; charset=utf-8']);
+routes.set('/sqlite/sql-wasm.wasm', ['node_modules/sql.js/dist/sql-wasm.wasm', 'application/wasm']);
+
 createServer(async (request, response) => {
   const entry = request.method === 'GET' && routes.get(request.url);
   if (!entry) { response.writeHead(404).end(); return; }
@@ -22,7 +40,7 @@ createServer(async (request, response) => {
     response.writeHead(200, {
       'Content-Type': entry[1],
       'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+      'Content-Security-Policy': "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
     }).end(bytes);
   } catch {
     response.writeHead(500).end();

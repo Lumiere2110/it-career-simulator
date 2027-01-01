@@ -1,0 +1,122 @@
+{
+  "taskId": "CT-08",
+  "condition": {
+    "id": "delivered",
+    "kind": "all",
+    "conditions": [
+      {
+        "id": "color-merged",
+        "kind": "branch_contains",
+        "branch": "main",
+        "remote": true,
+        "path": "/work/site/config.txt",
+        "text": "color=green\n"
+      },
+      {
+        "id": "title-kept",
+        "kind": "branch_contains",
+        "branch": "main",
+        "remote": true,
+        "path": "/work/site/config.txt",
+        "text": "title=社内研修サイト\n"
+      },
+      {
+        "id": "old-color-removed",
+        "kind": "branch_lacks",
+        "branch": "main",
+        "remote": true,
+        "path": "/work/site/config.txt",
+        "text": "color=blue"
+      },
+      {
+        "id": "no-markers",
+        "kind": "branch_lacks",
+        "branch": "main",
+        "remote": true,
+        "path": "/work/site/config.txt",
+        "text": "<<<<<<<"
+      },
+      {
+        "id": "changelog",
+        "kind": "branch_contains",
+        "branch": "main",
+        "remote": true,
+        "path": "/work/site/CHANGELOG.md",
+        "text": "green"
+      },
+      {
+        "id": "history-kept",
+        "kind": "branch_contains",
+        "branch": "main",
+        "remote": true,
+        "path": "/work/site/CHANGELOG.md",
+        "text": "- 公開\n"
+      },
+      {
+        "id": "pull-merged",
+        "kind": "pull_status",
+        "source": "feature/color",
+        "target": "main",
+        "status": "merged"
+      }
+    ]
+  },
+  "review": {
+    "reviewer": "npc:sato",
+    "rules": [
+      {
+        "condition": {
+          "id": "review-color",
+          "kind": "branch_contains",
+          "branch": "feature/color",
+          "remote": true,
+          "path": "/work/site/config.txt",
+          "text": "color=green\n"
+        },
+        "comment": "config.txt の color が green になっていません。"
+      },
+      {
+        "condition": {
+          "id": "review-title",
+          "kind": "branch_contains",
+          "branch": "feature/color",
+          "remote": true,
+          "path": "/work/site/config.txt",
+          "text": "title=社内研修サイト\n"
+        },
+        "comment": "main に入れたサイト名の変更が見当たりません。main を取り込んでもらえますか。"
+      },
+      {
+        "condition": {
+          "id": "review-markers",
+          "kind": "branch_lacks",
+          "branch": "feature/color",
+          "remote": true,
+          "path": "/work/site/config.txt",
+          "text": "<<<<<<<"
+        },
+        "comment": "競合の印が残っています。"
+      },
+      {
+        "condition": {
+          "id": "review-changelog",
+          "kind": "branch_contains",
+          "branch": "feature/color",
+          "remote": true,
+          "path": "/work/site/CHANGELOG.md",
+          "text": "green"
+        },
+        "comment": "CHANGELOG.md に、今回の変更を書き足してください。"
+      }
+    ]
+  },
+  "feedback": {
+    "color-merged": "main の color がまだ green になっていません。",
+    "title-kept": "佐藤さんの変更（title）が main から失われています。",
+    "old-color-removed": "古い color の行が残っています。",
+    "no-markers": "競合の印が残っています。",
+    "changelog": "CHANGELOG.md に今回の変更がありません。",
+    "history-kept": "CHANGELOG.md の以前の記録が消えています。",
+    "pull-merged": "feature/color から main への PR が、まだ統合されていません。"
+  }
+}

@@ -1,0 +1,208 @@
+import { isIPv4, normalizeHost } from './network.mjs';
+import { isBranchName } from './git.mjs';
+import { isWithin, parentOf } from './fs.mjs';
+
+export const SCHEMA_VERSION = 2;
+export const LIMITS = { saveBytes: 1024 * 1024, entries: 512, textBytes: 64 * 1024, observations: 128 };
+
+export function utf8Length(text) {
+  let bytes = 0;
+  for (const char of text) {
+    const code = char.codePointAt(0);
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+
+const sorted = map => [...map].sort(([a], [b]) => (a < b ? -1 : 1));
+
+// 同じ内容のファイルは texts に1度だけ書く。コミットが増えても保存データが膨らみにくい。
+export function serialize({ scenario, revision, state }, network) {
+  const texts = [];
+  const numbers = new Map();
+  const ref = text => {
+    if (!numbers.has(text)) { numbers.set(text, texts.length); texts.push(text); }
+    return numbers.get(text);
+  };
+  const tree = map => sorted(map).map(([path, text]) => [path, ref(text)]);
+  const { git } = state;
+  const body = {
+    cwd: state.cwd,
+    nodes: sorted(state.nodes).map(([path, node]) => node.type === 'directory'
+      ? { path, type: node.type, mode: node.mode } : { path, type: node.type, mode: node.mode, text: ref(node.text) }),
+    git: git && {
+      head: git.head, commitNumber: git.commitNumber, branches: sorted(git.branches), index: tree(git.index),
+      merge: git.merge, conflicts: [...git.conflicts].sort(),
+      commits: [...git.commits.values()].map(commit => ({ ...commit, tree: tree(commit.tree) })),
+      remote: git.remote && {
+        branches: sorted(git.remote.branches), tracking: sorted(git.remote.tracking), pulls: git.remote.pulls,
+      },
+    },
+    network: { provider: network.id, state: state.network },
+    observations: state.observations,
+  };
+  return JSON.stringify({
+    schemaVersion: SCHEMA_VERSION, scenarioId: scenario.id, scenarioVersion: scenario.version, revision,
+    state: { ...body, texts },
+  });
+}
+
+export function withinLimits(state, json) {
+  if (state.nodes.size > LIMITS.entries || state.observations.length > LIMITS.observations) return false;
+  for (const node of state.nodes.values()) {
+    if (node.type === 'file' && utf8Length(node.text) > LIMITS.textBytes) return false;
+  }
+  return utf8Length(json) <= LIMITS.saveBytes;
+}
+
+// JSON.parse は重複キーを黙って後勝ちにするため、構文が正しいと分かった後に別途調べる。
+function hasDuplicateKeys(json) {
+  const scopes = [];
+  for (const [token, colon] of json.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
+    if (token === '{') scopes.push(new Set());
+    else if (token === '}') scopes.pop();
+    else if (colon) {
+      const key = JSON.parse(token.slice(0, -colon.length));
+      if (scopes.at(-1).has(key)) return true;
+      scopes.at(-1).add(key);
+    }
+  }
+  return false;
+}
+
+const need = condition => { if (!condition) throw new Error('INVALID_SAVE'); };
+const isCount = value => Number.isSafeInteger(value) && value >= 0;
+const isText = value => typeof value === 'string' && value.isWellFormed();
+const isPath = value => typeof value === 'string'
+  && (value === '/' || /^(\/[^/\p{Cc}]+)+$/u.test(value)) && !/\/\.{1,2}(\/|$)/.test(value);
+
+function shape(value, keys) {
+  need(value !== null && typeof value === 'object' && !Array.isArray(value));
+  need(Object.keys(value).sort().join() === [...keys].sort().join());
+}
+
+function readMap(list, checkKey, readValue) {
+  need(Array.isArray(list));
+  const map = new Map();
+  for (const pair of list) {
+    need(Array.isArray(pair) && pair.length === 2 && checkKey(pair[0]) && !map.has(pair[0]));
+    map.set(pair[0], readValue(pair[1]));
+  }
+  return map;
+}
+
+function readGit(raw, scenario, readText) {
+  const { root } = scenario.git;
+  shape(raw, ['head', 'commitNumber', 'branches', 'index', 'merge', 'conflicts', 'commits', 'remote']);
+  need(isCount(raw.commitNumber) && Array.isArray(raw.commits) && Array.isArray(raw.conflicts));
+  const isTracked = path => isPath(path) && path !== root && isWithin(root, path);
+  const readTree = list => readMap(list, isTracked, readText);
+  const commits = new Map();
+  for (const item of raw.commits) {
+    shape(item, ['id', 'parents', 'author', 'message', 'tree']);
+    need(/^[0-9a-f]{16}$/.test(item.id) && !commits.has(item.id) && isText(item.author) && isText(item.message));
+    // 親は必ず先に保存される。循環した履歴はここで拒否される。
+    need(Array.isArray(item.parents) && item.parents.length <= 2 && item.parents.every(id => commits.has(id)));
+    commits.set(item.id, { ...item, tree: readTree(item.tree) });
+  }
+  const readId = id => { need(commits.has(id)); return id; };
+  const readBranches = list => readMap(list, isBranchName, readId);
+  const branches = readBranches(raw.branches);
+  if (Object.hasOwn(raw.head ?? {}, 'branch')) { shape(raw.head, ['branch']); need(isBranchName(raw.head.branch)); }
+  else { shape(raw.head, ['detached']); readId(raw.head.detached); }
+  if (raw.merge) { shape(raw.merge, ['id', 'label']); readId(raw.merge.id); need(isText(raw.merge.label)); }
+  else need(raw.merge === null && raw.conflicts.length === 0);
+  need(raw.conflicts.every(isTracked) && new Set(raw.conflicts).size === raw.conflicts.length);
+
+  need((raw.remote === null) === !scenario.git.remote);
+  let remote = null;
+  if (raw.remote) {
+    shape(raw.remote, ['branches', 'tracking', 'pulls']);
+    remote = {
+      branches: readBranches(raw.remote.branches), tracking: readBranches(raw.remote.tracking),
+      pulls: raw.remote.pulls, protected: scenario.git.protected ?? [],
+    };
+    need(Array.isArray(remote.pulls));
+    remote.pulls.forEach((pull, i) => {
+      shape(pull, ['number', 'title', 'body', 'source', 'target', 'status', 'reviews']);
+      need(pull.number === i + 1 && isText(pull.title) && isText(pull.body) && ['open', 'merged'].includes(pull.status));
+      need(remote.branches.has(pull.source) && remote.branches.has(pull.target) && Array.isArray(pull.reviews));
+      for (const review of pull.reviews) {
+        shape(review, ['reviewer', 'head', 'verdict', 'comments']);
+        readId(review.head);
+        need(isText(review.reviewer) && Array.isArray(review.comments));
+        need(review.verdict === (review.comments.length ? 'changes_requested' : 'approved'));
+        for (const comment of review.comments) {
+          shape(comment, ['id', 'comment']);
+          need(isText(comment.id) && isText(comment.comment));
+        }
+      }
+    });
+  }
+  return {
+    root, commits, branches, head: raw.head, index: readTree(raw.index), merge: raw.merge,
+    conflicts: new Set(raw.conflicts), commitNumber: raw.commitNumber, remote,
+  };
+}
+
+function checkObservation(item, seen) {
+  shape(item, ['kind', 'target', 'port', 'outcome']);
+  const { kind, target, port, outcome } = item;
+  need(typeof target === 'string');
+  const isName = normalizeHost(target) === target;
+  if (kind === 'resolve') need(isName && port === null && ['resolved', 'unknown_host'].includes(outcome));
+  else if (kind === 'tcp-check') {
+    need(isCount(port) && port >= 1 && port <= 65535);
+    need(outcome === 'unknown_host' ? isName : isIPv4(target) && ['open', 'refused', 'unreachable'].includes(outcome));
+  } else need(isText(kind) && isText(outcome) && (port === null || isCount(port)));
+  const key = JSON.stringify([kind, target, port, outcome]);
+  need(!seen.has(key));
+  seen.add(key);
+}
+
+function readState(raw, scenario, network) {
+  shape(raw, ['cwd', 'nodes', 'git', 'network', 'observations', 'texts']);
+  need(Array.isArray(raw.texts) && raw.texts.every(isText) && Array.isArray(raw.nodes));
+  const readText = number => { need(isCount(number) && number < raw.texts.length); return raw.texts[number]; };
+  const nodes = new Map();
+  for (const item of raw.nodes) {
+    const isFile = item?.type === 'file';
+    shape(item, isFile ? ['path', 'type', 'mode', 'text'] : ['path', 'type', 'mode']);
+    need(isPath(item.path) && !nodes.has(item.path) && isCount(item.mode) && item.mode <= 0o777);
+    need(isFile || item.type === 'directory');
+    nodes.set(item.path, isFile
+      ? { type: 'file', mode: item.mode, text: readText(item.text) } : { type: 'directory', mode: item.mode });
+  }
+  for (const path of ['/', raw.cwd, ...[...nodes.keys()].map(parentOf)]) need(nodes.get(path)?.type === 'directory');
+  need((raw.git === null) === !scenario.git);
+  shape(raw.network, ['provider', 'state']);
+  need(raw.network.provider === network.id && network.validate(raw.network.state, scenario.network));
+  need(Array.isArray(raw.observations));
+  const seen = new Set();
+  raw.observations.forEach(item => checkObservation(item, seen));
+  return {
+    user: scenario.user ?? 'trainee', cwd: raw.cwd, nodes, git: raw.git && readGit(raw.git, scenario, readText),
+    network: raw.network.state, observations: raw.observations,
+  };
+}
+
+export function deserialize(json, findScenario, network) {
+  if (typeof json !== 'string' || json.length > LIMITS.saveBytes || utf8Length(json) > LIMITS.saveBytes) {
+    return { code: 'INVALID_SAVE' };
+  }
+  try {
+    const raw = JSON.parse(json);
+    need(raw !== null && typeof raw === 'object' && Number.isInteger(raw.schemaVersion));
+    if (raw.schemaVersion !== SCHEMA_VERSION) return { code: 'UNSUPPORTED_SAVE_VERSION' };
+    need(!hasDuplicateKeys(json));
+    shape(raw, ['schemaVersion', 'scenarioId', 'scenarioVersion', 'revision', 'state']);
+    need(typeof raw.scenarioId === 'string' && isCount(raw.scenarioVersion) && isCount(raw.revision));
+    const scenario = findScenario(raw.scenarioId, raw.scenarioVersion);
+    if (!scenario) return { code: 'SCENARIO_MISMATCH' };
+    const state = readState(raw.state, scenario, network);
+    need(withinLimits(state, json));
+    return { code: 'OK', session: { scenario, revision: raw.revision, state } };
+  } catch {
+    return { code: 'INVALID_SAVE' };
+  }
+}

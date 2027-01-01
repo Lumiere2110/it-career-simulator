@@ -1,0 +1,153 @@
+{
+  "taskId": "DBE-07",
+  "cases": [
+    {
+      "id": "sample",
+      "visible": true,
+      "setup": [
+        "CREATE TABLE orders (",
+        "  order_id INTEGER PRIMARY KEY,",
+        "  ordered_on TEXT NOT NULL,",
+        "  status TEXT NOT NULL CHECK (status IN ('open', 'closed')),",
+        "  coupon TEXT,",
+        "  subtotal INTEGER NOT NULL,",
+        "  discount INTEGER NOT NULL",
+        ");",
+        "INSERT INTO orders VALUES",
+        "  (1, '2026-12-01', 'open', 'WINTER10', 10000, 2000),",
+        "  (2, '2026-12-02', 'closed', 'WINTER10', 5000, 1000),",
+        "  (3, '2026-12-03', 'open', NULL, 8000, 0),",
+        "  (4, '2026-12-07', 'open', 'WINTER10', 3000, 600),",
+        "  (5, '2026-12-08', 'open', 'WINTER10', 4000, 400);"
+      ],
+      "checks": [
+        {
+          "type": "changes",
+          "allowNewTables": true,
+          "changes": [
+            {
+              "table": "orders",
+              "type": "updated",
+              "key": {
+                "order_id": 1
+              },
+              "set": {
+                "discount": 1000
+              }
+            },
+            {
+              "table": "orders",
+              "type": "updated",
+              "key": {
+                "order_id": 4
+              },
+              "set": {
+                "discount": 300
+              }
+            }
+          ],
+          "feedback": "直すべき注文が残っているか、対象外のデータが変わっています。期間・クーポン・状態の条件と、計算式を確かめてください。"
+        }
+      ]
+    },
+    {
+      "id": "procedure",
+      "visible": true,
+      "setup": [
+        "CREATE TABLE orders (",
+        "  order_id INTEGER PRIMARY KEY,",
+        "  ordered_on TEXT NOT NULL,",
+        "  status TEXT NOT NULL CHECK (status IN ('open', 'closed')),",
+        "  coupon TEXT,",
+        "  subtotal INTEGER NOT NULL,",
+        "  discount INTEGER NOT NULL",
+        ");",
+        "INSERT INTO orders VALUES",
+        "  (1, '2026-12-01', 'open', 'WINTER10', 10000, 2000),",
+        "  (2, '2026-12-02', 'closed', 'WINTER10', 5000, 1000),",
+        "  (3, '2026-12-03', 'open', NULL, 8000, 0),",
+        "  (4, '2026-12-07', 'open', 'WINTER10', 3000, 600),",
+        "  (5, '2026-12-08', 'open', 'WINTER10', 4000, 400);"
+      ],
+      "checks": [
+        {
+          "type": "careful_change",
+          "table": "orders",
+          "feedback": "BEGIN で取引を始め、UPDATE の後に orders を SELECT で見直してから COMMIT してください。"
+        }
+      ]
+    },
+    {
+      "id": "boundaries",
+      "visible": false,
+      "setup": [
+        "CREATE TABLE orders (",
+        "  order_id INTEGER PRIMARY KEY,",
+        "  ordered_on TEXT NOT NULL,",
+        "  status TEXT NOT NULL CHECK (status IN ('open', 'closed')),",
+        "  coupon TEXT,",
+        "  subtotal INTEGER NOT NULL,",
+        "  discount INTEGER NOT NULL",
+        ");",
+        "INSERT INTO orders VALUES",
+        "  (101, '2026-11-30', 'open', 'WINTER10', 1000, 200),",
+        "  (102, '2026-12-07', 'open', 'WINTER10', 2500, 500),",
+        "  (103, '2026-12-05', 'open', 'SUMMER20', 1000, 200),",
+        "  (104, '2026-12-05', 'closed', 'WINTER10', 1000, 200),",
+        "  (105, '2026-12-01', 'open', 'WINTER10', 1000, 200);"
+      ],
+      "checks": [
+        {
+          "type": "changes",
+          "allowNewTables": true,
+          "changes": [
+            {
+              "table": "orders",
+              "type": "updated",
+              "key": {
+                "order_id": 102
+              },
+              "set": {
+                "discount": 250
+              }
+            },
+            {
+              "table": "orders",
+              "type": "updated",
+              "key": {
+                "order_id": 105
+              },
+              "set": {
+                "discount": 100
+              }
+            }
+          ],
+          "feedback": "直すべき注文が残っているか、対象外のデータが変わっています。期間・クーポン・状態の条件と、計算式を確かめてください。"
+        }
+      ]
+    },
+    {
+      "id": "no-target",
+      "visible": false,
+      "setup": [
+        "CREATE TABLE orders (",
+        "  order_id INTEGER PRIMARY KEY,",
+        "  ordered_on TEXT NOT NULL,",
+        "  status TEXT NOT NULL CHECK (status IN ('open', 'closed')),",
+        "  coupon TEXT,",
+        "  subtotal INTEGER NOT NULL,",
+        "  discount INTEGER NOT NULL",
+        ");",
+        "INSERT INTO orders VALUES (201, '2026-12-08', 'open', 'WINTER10', 1000, 100);"
+      ],
+      "checks": [
+        {
+          "type": "changes",
+          "allowNewTables": true,
+          "changes": [],
+          "feedback": "直すべき注文が残っているか、対象外のデータが変わっています。期間・クーポン・状態の条件と、計算式を確かめてください。"
+        }
+      ]
+    }
+  ]
+}

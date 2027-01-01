@@ -1,0 +1,257 @@
+{
+  "taskId": "DBE-05",
+  "cases": [
+    {
+      "id": "accept-valid",
+      "visible": true,
+      "checks": [
+        {
+          "type": "probes",
+          "probes": [
+            {
+              "id": "loan-open",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO loans (loan_id, member_id, book_id, loaned_on, returned_on) VALUES (1, 1, 1, '2026-12-01', NULL)",
+              "expect": [
+                "OK"
+              ]
+            },
+            {
+              "id": "loan-same-day",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO loans (loan_id, member_id, book_id, loaned_on, returned_on) VALUES (1, 1, 1, '2026-12-01', '2026-12-01')",
+              "expect": [
+                "OK"
+              ]
+            },
+            {
+              "id": "loan-returned",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO loans (loan_id, member_id, book_id, loaned_on, returned_on) VALUES (1, 1, 1, '2026-12-01', '2027-01-05')",
+              "expect": [
+                "OK"
+              ]
+            },
+            {
+              "id": "stock-zero",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO books (book_id, title, stock) VALUES (2, '設計', 0)",
+              "expect": [
+                "OK"
+              ]
+            },
+            {
+              "id": "same-name",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO members (member_id, name, email) VALUES (2, '青木', 'aoki2@example.test')",
+              "expect": [
+                "OK"
+              ]
+            },
+            {
+              "id": "same-title",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO books (book_id, title, stock) VALUES (2, 'SQL入門', 1)",
+              "expect": [
+                "OK"
+              ]
+            },
+            {
+              "id": "borrow-twice",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO loans (loan_id, member_id, book_id, loaned_on, returned_on) VALUES (1, 1, 1, '2026-12-01', NULL); INSERT INTO loans (loan_id, member_id, book_id, loaned_on, returned_on) VALUES (2, 1, 1, '2026-12-02', NULL)",
+              "expect": [
+                "OK"
+              ]
+            }
+          ],
+          "feedback": "正しいデータが登録できません。表名・列名と、制約が厳しすぎないかを確かめてください。"
+        }
+      ]
+    },
+    {
+      "id": "keys",
+      "visible": true,
+      "checks": [
+        {
+          "type": "probes",
+          "probes": [
+            {
+              "id": "duplicate-member",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO members (member_id, name, email) VALUES (1, '井上', 'inoue@example.test')",
+              "expect": [
+                "UNIQUE_VIOLATION"
+              ]
+            },
+            {
+              "id": "duplicate-book",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO books (book_id, title, stock) VALUES (1, '別の本', 1)",
+              "expect": [
+                "UNIQUE_VIOLATION"
+              ]
+            },
+            {
+              "id": "duplicate-loan",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO loans (loan_id, member_id, book_id, loaned_on, returned_on) VALUES (1, 1, 1, '2026-12-01', NULL); INSERT INTO loans (loan_id, member_id, book_id, loaned_on, returned_on) VALUES (1, 1, 1, '2026-12-02', NULL)",
+              "expect": [
+                "UNIQUE_VIOLATION"
+              ]
+            },
+            {
+              "id": "duplicate-email",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO members (member_id, name, email) VALUES (2, '井上', 'aoki@example.test')",
+              "expect": [
+                "UNIQUE_VIOLATION"
+              ]
+            }
+          ],
+          "feedback": "主キーか UNIQUE が足りません。番号と email の重複を拒否してください。"
+        }
+      ]
+    },
+    {
+      "id": "required",
+      "visible": false,
+      "checks": [
+        {
+          "type": "probes",
+          "probes": [
+            {
+              "id": "name",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO members (member_id, name, email) VALUES (2, NULL, 'x@example.test')",
+              "expect": [
+                "NOT_NULL_VIOLATION"
+              ]
+            },
+            {
+              "id": "email",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO members (member_id, name, email) VALUES (2, '井上', NULL)",
+              "expect": [
+                "NOT_NULL_VIOLATION"
+              ]
+            },
+            {
+              "id": "title",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO books (book_id, title, stock) VALUES (2, NULL, 1)",
+              "expect": [
+                "NOT_NULL_VIOLATION"
+              ]
+            },
+            {
+              "id": "stock",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO books (book_id, title, stock) VALUES (2, '設計', NULL)",
+              "expect": [
+                "NOT_NULL_VIOLATION"
+              ]
+            },
+            {
+              "id": "loan-member",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO loans (loan_id, member_id, book_id, loaned_on, returned_on) VALUES (1, NULL, 1, '2026-12-01', NULL)",
+              "expect": [
+                "NOT_NULL_VIOLATION"
+              ]
+            },
+            {
+              "id": "loan-book",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO loans (loan_id, member_id, book_id, loaned_on, returned_on) VALUES (1, 1, NULL, '2026-12-01', NULL)",
+              "expect": [
+                "NOT_NULL_VIOLATION"
+              ]
+            },
+            {
+              "id": "loaned-on",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO loans (loan_id, member_id, book_id, loaned_on, returned_on) VALUES (1, 1, 1, NULL, NULL)",
+              "expect": [
+                "NOT_NULL_VIOLATION"
+              ]
+            }
+          ],
+          "feedback": "必須の列に NULL が入ります。NOT NULL を確かめてください。"
+        }
+      ]
+    },
+    {
+      "id": "ranges",
+      "visible": false,
+      "checks": [
+        {
+          "type": "probes",
+          "probes": [
+            {
+              "id": "negative-stock",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO books (book_id, title, stock) VALUES (2, '設計', -1)",
+              "expect": [
+                "CHECK_VIOLATION"
+              ]
+            },
+            {
+              "id": "returned-before",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO loans (loan_id, member_id, book_id, loaned_on, returned_on) VALUES (1, 1, 1, '2026-12-02', '2026-12-01')",
+              "expect": [
+                "CHECK_VIOLATION"
+              ]
+            }
+          ],
+          "feedback": "ありえない値が登録できます。在庫数と返却日の CHECK を確かめてください。"
+        }
+      ]
+    },
+    {
+      "id": "references",
+      "visible": false,
+      "checks": [
+        {
+          "type": "probes",
+          "probes": [
+            {
+              "id": "unknown-member",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO loans (loan_id, member_id, book_id, loaned_on, returned_on) VALUES (1, 9, 1, '2026-12-01', NULL)",
+              "expect": [
+                "FOREIGN_KEY_VIOLATION"
+              ]
+            },
+            {
+              "id": "unknown-book",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2);",
+              "sql": "INSERT INTO loans (loan_id, member_id, book_id, loaned_on, returned_on) VALUES (1, 1, 9, '2026-12-01', NULL)",
+              "expect": [
+                "FOREIGN_KEY_VIOLATION"
+              ]
+            },
+            {
+              "id": "delete-member",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2); INSERT INTO loans (loan_id, member_id, book_id, loaned_on, returned_on) VALUES (1, 1, 1, '2026-12-01', NULL)",
+              "sql": "DELETE FROM members WHERE member_id = 1",
+              "expect": [
+                "FOREIGN_KEY_VIOLATION"
+              ]
+            },
+            {
+              "id": "delete-book",
+              "given": "INSERT INTO members (member_id, name, email) VALUES (1, '青木', 'aoki@example.test'); INSERT INTO books (book_id, title, stock) VALUES (1, 'SQL入門', 2); INSERT INTO loans (loan_id, member_id, book_id, loaned_on, returned_on) VALUES (1, 1, 1, '2026-12-01', NULL)",
+              "sql": "DELETE FROM books WHERE book_id = 1",
+              "expect": [
+                "FOREIGN_KEY_VIOLATION"
+              ]
+            }
+          ],
+          "feedback": "存在しない会員や本の貸出が作れるか、貸出中の会員や本を削除できてしまいます。外部キーと削除時の動作を確かめてください。"
+        }
+      ]
+    }
+  ]
+}

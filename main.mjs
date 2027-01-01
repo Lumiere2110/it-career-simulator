@@ -1,4 +1,6 @@
-import { available, checkWorkspace, createGame, dispatch, restore, serialize } from './src/core/game.mjs';
+import { createIntegratedPack, integratedIds } from './src/core/virtual-pack.mjs';
+import { createSqlJsEngine } from './src/virtual/db/engine-sqljs.mjs';
+import { available, checkWorkspace, createGame, dispatch, restore, scopedTasks, serialize } from './src/core/game.mjs';
 
 const root = document.querySelector('#app');
 const status = document.querySelector('#status');
@@ -94,8 +96,7 @@ function render() {
   if (state.phase !== 'work') button(flow, '次の段階へ', () => {
     selectedTask = undefined; update('advance');
   });
-  const tasks = pack.tasks.filter(task => task.phase === state.phase &&
-    (task.role === null || task.role === state.role));
+  const tasks = scopedTasks(state, pack);
   if (tasks.length) {
     const list = node(root, 'section');
     node(list, 'h2', '業務一覧');
@@ -141,13 +142,46 @@ function render() {
   if (attempt.status === 'paused') { button(area, '再開', () => act('resume')); return; }
   if (attempt.status === 'submitted') { button(area, '上司のレビューを受ける', () => act('review')); return; }
   if (attempt.status === 'approved') return;
-  if (!task.networkConditions) {
+  const workspace = pack.workspace.get(task.id);
+  if (workspace) {
+    const files = node(area, 'section');
+    const path = node(node(files, 'label', '仮想ファイルのパス '), 'input');
+    const text = node(files, 'textarea');
+    text.setAttribute('aria-label', '仮想ファイルの内容');
+    button(files, 'ファイルを開く', () => {
+      const result = workspace.readFile(state.attempts[task.id].virtualState, path.value);
+      if (result.code === 'OK') text.value = result.data.text;
+      status.textContent = result.code;
+    });
+    button(files, 'ファイルへ書き込む', () => update('writeVirtualFile', {
+      taskId: task.id, path: path.value, text: text.value,
+    }, false));
+    if (task.id === 'CT-08') {
+      const pulls = node(area, 'section');
+      node(pulls, 'h3', '模擬 Pull Request');
+      const number = node(node(pulls, 'label', 'PR 番号 '), 'input');
+      number.type = 'number';
+      number.value = '1';
+      const results = node(pulls, 'pre');
+      results.setAttribute('aria-live', 'polite');
+      const pull = (type, extra) => {
+        const result = update(type, { taskId: task.id, ...extra }, false);
+        results.textContent = result.data ? JSON.stringify(result.data, null, 2) : result.code;
+      };
+      button(pulls, '模擬 PR を作成', () => pull('openVirtualPull', {
+        pull: { source: 'feature/color', target: 'main', title: 'サイトの色を変更' },
+      }));
+      button(pulls, '模擬レビューを依頼', () => pull('requestVirtualReview', { number: Number(number.value) }));
+      button(pulls, '模擬 PR を統合', () => pull('mergeVirtualPull', { number: Number(number.value) }));
+    }
+  }
+  if (!task.networkConditions && !workspace) {
     const editor = node(area, 'textarea');
     editor.setAttribute('aria-label', '作業領域');
     editor.value = attempt.workspace;
     editor.oninput = () => update('edit', { taskId: task.id, text: editor.value }, false);
   }
-  if (task.terminalConditions || task.networkConditions || task.role === 'programmer') {
+  if (workspace || task.terminalConditions || task.networkConditions || task.role === 'programmer') {
     const form = node(area, 'form');
     const label = node(form, 'label', '仮想端末 ');
     const input = node(label, 'input');
@@ -173,6 +207,9 @@ function render() {
   button(area, '公開テスト', () => {
     const report = checkWorkspace(task, state.attempts[task.id], pack, true);
     status.textContent = '公開テスト ' + (report.passed ? '合格' : '要修正') + '・' + report.code;
+    if (!report.passed && report.cases.length) {
+      status.textContent += '・' + report.cases.filter(item => !item.passed).map(item => item.id).join(', ');
+    }
   });
   if (!task.networkConditions) button(area, 'スナップショット', () => act('snapshot'));
   attempt.snapshots.forEach((_, index) => button(area, '復元 ' + (index + 1), () => act('restoreSnapshot', { index })));
@@ -189,11 +226,17 @@ try {
   if (!lessonsResponse.ok) throw new Error('共通研修の教材を読み込めませんでした。');
   const networkResponse = await fetch('./fixtures/network-lessons.json');
   if (!networkResponse.ok) throw new Error('仮想ネットワークの教材を読み込めませんでした。');
-  const network = await networkResponse.json();
-  pack = {
-    ...base, version: 3, network: network.network,
-    tasks: [...base.tasks, ...await lessonsResponse.json(), ...network.tasks],
-  };
+  async function loadRecord(id, type) {
+    const response = await fetch('/src/virtual/training/' + type + '/' + id + '.json');
+    if (!response.ok) throw new Error(id + ' の教材を読み込めませんでした。');
+    return response.json();
+  }
+  const records = new Map(await Promise.all(integratedIds.map(async id => [id, {
+    task: await loadRecord(id, 'tasks'), cases: await loadRecord(id, 'cases'),
+  }])));
+  const sql = await globalThis.initSqlJs({ locateFile: () => '/sqlite/sql-wasm.wasm' });
+  pack = createIntegratedPack(base, await lessonsResponse.json(), await networkResponse.json(),
+    records, createSqlJsEngine(sql));
   render();
 } catch (error) {
   status.textContent = error.message;
