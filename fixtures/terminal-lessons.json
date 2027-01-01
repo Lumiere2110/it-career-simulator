@@ -1,0 +1,241 @@
+[
+  {
+    "id": "TR-LAB-01",
+    "title": "現在地を確認",
+    "role": null,
+    "phase": "common",
+    "instructions": "pwd で仮想作業ディレクトリを確認します。",
+    "prerequisites": [
+      "TR-DEMO"
+    ],
+    "starter": "draft\n",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "端末は仮想ディレクトリ /lab から始まります。編集欄は workspace.json です。"
+      },
+      {
+        "mode": "pair",
+        "text": "pwd で仮想作業ディレクトリを確認します。"
+      }
+    ],
+    "dialogue": [],
+    "evaluator": "terminal",
+    "terminalConditions": {
+      "observed": "pwd:/lab"
+    }
+  },
+  {
+    "id": "TR-LAB-02",
+    "title": "ディレクトリを移動",
+    "role": null,
+    "phase": "common",
+    "instructions": "cd で仮想ルートに移動します。",
+    "prerequisites": [
+      "TR-LAB-01"
+    ],
+    "starter": "draft\n",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "端末は仮想ディレクトリ /lab から始まります。編集欄は workspace.json です。"
+      },
+      {
+        "mode": "pair",
+        "text": "cd で仮想ルートに移動します。"
+      }
+    ],
+    "dialogue": [],
+    "evaluator": "terminal",
+    "terminalConditions": {
+      "cwd": "/"
+    }
+  },
+  {
+    "id": "TR-LAB-03",
+    "title": "作業ファイルを読む",
+    "role": null,
+    "phase": "common",
+    "instructions": "cat で workspace.json の内容を確認します。絶対パスと相対パスのどちらも使えます。",
+    "prerequisites": [
+      "TR-LAB-02"
+    ],
+    "starter": "draft\n",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "端末は仮想ディレクトリ /lab から始まります。編集欄は workspace.json です。"
+      },
+      {
+        "mode": "pair",
+        "text": "cat で workspace.json の内容を確認します。絶対パスと相対パスのどちらも使えます。"
+      }
+    ],
+    "dialogue": [],
+    "evaluator": "terminal",
+    "terminalConditions": {
+      "observed": "cat:/lab/workspace.json"
+    }
+  },
+  {
+    "id": "TR-LAB-04",
+    "title": "Git の状態を調べる",
+    "role": null,
+    "phase": "common",
+    "instructions": "git status で作業ツリーの状態を確認します。",
+    "prerequisites": [
+      "TR-LAB-03"
+    ],
+    "starter": "draft\n",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "端末は仮想ディレクトリ /lab から始まります。編集欄は workspace.json です。"
+      },
+      {
+        "mode": "pair",
+        "text": "git status で作業ツリーの状態を確認します。"
+      }
+    ],
+    "dialogue": [],
+    "evaluator": "terminal",
+    "terminalConditions": {
+      "observed": "git:status"
+    }
+  },
+  {
+    "id": "TR-LAB-05",
+    "title": "ファイルをステージ",
+    "role": null,
+    "phase": "common",
+    "instructions": "git add で workspace.json をステージします。",
+    "prerequisites": [
+      "TR-LAB-04"
+    ],
+    "starter": "draft\n",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "端末は仮想ディレクトリ /lab から始まります。編集欄は workspace.json です。"
+      },
+      {
+        "mode": "pair",
+        "text": "git add で workspace.json をステージします。"
+      }
+    ],
+    "dialogue": [],
+    "evaluator": "terminal",
+    "terminalConditions": {
+      "staged": true
+    }
+  },
+  {
+    "id": "TR-LAB-06",
+    "title": "最初のコミット",
+    "role": null,
+    "phase": "common",
+    "instructions": "作業ファイルをステージし、git commit -m save の形式でコミットします。",
+    "prerequisites": [
+      "TR-LAB-05"
+    ],
+    "starter": "draft\n",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "端末は仮想ディレクトリ /lab から始まります。編集欄は workspace.json です。"
+      },
+      {
+        "mode": "pair",
+        "text": "作業ファイルをステージし、git commit -m save の形式でコミットします。"
+      }
+    ],
+    "dialogue": [],
+    "evaluator": "terminal",
+    "terminalConditions": {
+      "head": "draft\n"
+    }
+  },
+  {
+    "id": "TR-LAB-07",
+    "title": "ステージ後に編集",
+    "role": null,
+    "phase": "common",
+    "instructions": "初期内容をステージした後、エディターを approved に改行を追加した内容へ変更し、再ステージせずコミットします。",
+    "prerequisites": [
+      "TR-LAB-06"
+    ],
+    "starter": "draft\n",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "端末は仮想ディレクトリ /lab から始まります。編集欄は workspace.json です。"
+      },
+      {
+        "mode": "pair",
+        "text": "初期内容をステージした後、エディターを approved に改行を追加した内容へ変更し、再ステージせずコミットします。"
+      }
+    ],
+    "dialogue": [],
+    "evaluator": "terminal",
+    "terminalConditions": {
+      "head": "draft\n",
+      "workspace": "approved\n",
+      "clean": false
+    }
+  },
+  {
+    "id": "TR-LAB-08",
+    "title": "変更を再ステージ",
+    "role": null,
+    "phase": "common",
+    "instructions": "エディター内容を approved に改行を追加した内容へ変更し、ステージし直してコミットします。",
+    "prerequisites": [
+      "TR-LAB-07"
+    ],
+    "starter": "draft\n",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "端末は仮想ディレクトリ /lab から始まります。編集欄は workspace.json です。"
+      },
+      {
+        "mode": "pair",
+        "text": "エディター内容を approved に改行を追加した内容へ変更し、ステージし直してコミットします。"
+      }
+    ],
+    "dialogue": [],
+    "evaluator": "terminal",
+    "terminalConditions": {
+      "head": "approved\n",
+      "clean": true
+    }
+  },
+  {
+    "id": "TR-LAB-09",
+    "title": "ルートを経由して成果物を提出",
+    "role": null,
+    "phase": "common",
+    "instructions": "仮想ルートで pwd を実行し、作業ファイルを読み、リポジトリで初期内容をコミットして提出します。",
+    "prerequisites": [
+      "TR-LAB-08"
+    ],
+    "starter": "draft\n",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "端末は仮想ディレクトリ /lab から始まります。編集欄は workspace.json です。"
+      },
+      {
+        "mode": "pair",
+        "text": "仮想ルートで pwd を実行し、作業ファイルを読み、リポジトリで初期内容をコミットして提出します。"
+      }
+    ],
+    "dialogue": [],
+    "evaluator": "terminal",
+    "terminalConditions": {
+      "observed": "pwd:/",
+      "head": "draft\n",
+      "clean": true
+    }
+  }
+]

@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises';
 const routes = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/main.mjs', ['main.mjs', 'text/javascript; charset=utf-8']],
+  ['/src/core/terminal.mjs', ['src/core/terminal.mjs', 'text/javascript; charset=utf-8']],
+  ['/fixtures/terminal-lessons.json', ['fixtures/terminal-lessons.json', 'application/json; charset=utf-8']],
   ['/src/core/game.mjs', ['src/core/game.mjs', 'text/javascript; charset=utf-8']],
   ['/src/programmer/evaluate.mjs', ['src/programmer/evaluate.mjs', 'text/javascript; charset=utf-8']],
   ['/fixtures/foundation-pack.json', ['fixtures/foundation-pack.json', 'application/json; charset=utf-8']],
