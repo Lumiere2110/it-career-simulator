@@ -1,0 +1,143 @@
+{
+  "network": {
+    "hosts": {
+      "web.lab.test": "192.0.2.10",
+      "offline.lab.test": "192.0.2.20"
+    },
+    "reachable": [
+      "192.0.2.10"
+    ],
+    "services": [
+      {
+        "address": "192.0.2.10",
+        "port": 80
+      }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "TR-NET-01",
+      "title": "仮想 DNS の名前解決",
+      "role": null,
+      "phase": "common",
+      "instructions": "resolve で web.lab.test と missing.lab.test を調べ、名前が引ける場合と引けない場合を比較します。",
+      "starter": "",
+      "prerequisites": [
+        "TR-LAB-09"
+      ],
+      "guidance": [
+        {
+          "mode": "demonstration",
+          "text": "この研修は仮想名簿と仮想ポート表を使います。resolve <host> と tcp-check <hostまたはIPv4> <port> が使えます。"
+        },
+        {
+          "mode": "pair",
+          "text": "resolve で web.lab.test と missing.lab.test を調べ、名前が引ける場合と引けない場合を比較します。"
+        }
+      ],
+      "dialogue": [],
+      "evaluator": "network",
+      "networkConditions": [
+        {
+          "id": "known-host",
+          "kind": "resolve",
+          "target": "web.lab.test",
+          "port": null,
+          "outcome": "resolved"
+        },
+        {
+          "id": "missing-host",
+          "kind": "resolve",
+          "target": "missing.lab.test",
+          "port": null,
+          "outcome": "unknown_host"
+        }
+      ]
+    },
+    {
+      "id": "TR-NET-02",
+      "title": "TCP サービスと閉じたポート",
+      "role": null,
+      "phase": "common",
+      "instructions": "tcp-check で web.lab.test の80番と81番を調べます。名前または IP アドレスを使えます。",
+      "starter": "",
+      "prerequisites": [
+        "TR-NET-01"
+      ],
+      "guidance": [
+        {
+          "mode": "demonstration",
+          "text": "この研修は仮想名簿と仮想ポート表を使います。resolve <host> と tcp-check <hostまたはIPv4> <port> が使えます。"
+        },
+        {
+          "mode": "pair",
+          "text": "tcp-check で web.lab.test の80番と81番を調べます。名前または IP アドレスを使えます。"
+        }
+      ],
+      "dialogue": [],
+      "evaluator": "network",
+      "networkConditions": [
+        {
+          "id": "open-port",
+          "kind": "tcp-check",
+          "target": "192.0.2.10",
+          "port": 80,
+          "outcome": "open"
+        },
+        {
+          "id": "closed-port",
+          "kind": "tcp-check",
+          "target": "192.0.2.10",
+          "port": 81,
+          "outcome": "refused"
+        }
+      ]
+    },
+    {
+      "id": "TR-NET-03",
+      "title": "名前解決と到達性を切り分ける",
+      "role": null,
+      "phase": "common",
+      "instructions": "offline.lab.test を resolve し、その仮想サービスの80番を tcp-check で調べます。missing.lab.test の80番とも比較します。",
+      "starter": "",
+      "prerequisites": [
+        "TR-NET-02"
+      ],
+      "guidance": [
+        {
+          "mode": "demonstration",
+          "text": "この研修は仮想名簿と仮想ポート表を使います。resolve <host> と tcp-check <hostまたはIPv4> <port> が使えます。"
+        },
+        {
+          "mode": "pair",
+          "text": "offline.lab.test を resolve し、その仮想サービスの80番を tcp-check で調べます。missing.lab.test の80番とも比較します。"
+        }
+      ],
+      "dialogue": [],
+      "evaluator": "network",
+      "networkConditions": [
+        {
+          "id": "offline-resolution",
+          "kind": "resolve",
+          "target": "offline.lab.test",
+          "port": null,
+          "outcome": "resolved"
+        },
+        {
+          "id": "no-route",
+          "kind": "tcp-check",
+          "target": "192.0.2.20",
+          "port": 80,
+          "outcome": "unreachable"
+        },
+        {
+          "id": "unresolved-target",
+          "kind": "tcp-check",
+          "target": "missing.lab.test",
+          "port": 80,
+          "outcome": "unknown_host"
+        }
+      ]
+    }
+  ]
+}

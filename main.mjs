@@ -141,17 +141,19 @@ function render() {
   if (attempt.status === 'paused') { button(area, '再開', () => act('resume')); return; }
   if (attempt.status === 'submitted') { button(area, '上司のレビューを受ける', () => act('review')); return; }
   if (attempt.status === 'approved') return;
-  const editor = node(area, 'textarea');
-  editor.setAttribute('aria-label', '作業領域の JSON');
-  editor.value = attempt.workspace;
-  editor.oninput = () => update('edit', { taskId: task.id, text: editor.value }, false);
-  if (task.terminalConditions || task.role === 'programmer') {
+  if (!task.networkConditions) {
+    const editor = node(area, 'textarea');
+    editor.setAttribute('aria-label', '作業領域');
+    editor.value = attempt.workspace;
+    editor.oninput = () => update('edit', { taskId: task.id, text: editor.value }, false);
+  }
+  if (task.terminalConditions || task.networkConditions || task.role === 'programmer') {
     const form = node(area, 'form');
     const label = node(form, 'label', '仮想端末 ');
     const input = node(label, 'input');
     input.autocomplete = 'off';
     input.maxLength = 256;
-    input.placeholder = 'pwd';
+    input.placeholder = task.networkConditions ? 'resolve web.lab.test' : 'pwd';
     node(form, 'button', '実行').type = 'submit';
     const output = node(area, 'pre');
     output.setAttribute('aria-live', 'polite');
@@ -172,7 +174,7 @@ function render() {
     const report = checkWorkspace(task, state.attempts[task.id], pack, true);
     status.textContent = '公開テスト ' + (report.passed ? '合格' : '要修正') + '・' + report.code;
   });
-  button(area, 'スナップショット', () => act('snapshot'));
+  if (!task.networkConditions) button(area, 'スナップショット', () => act('snapshot'));
   attempt.snapshots.forEach((_, index) => button(area, '復元 ' + (index + 1), () => act('restoreSnapshot', { index })));
   button(area, '初期化', () => act('reset'));
   button(area, '中断', () => act('pause'));
@@ -185,7 +187,13 @@ try {
   const base = await response.json();
   const lessonsResponse = await fetch('./fixtures/terminal-lessons.json');
   if (!lessonsResponse.ok) throw new Error('共通研修の教材を読み込めませんでした。');
-  pack = { ...base, version: 2, tasks: [...base.tasks, ...await lessonsResponse.json()] };
+  const networkResponse = await fetch('./fixtures/network-lessons.json');
+  if (!networkResponse.ok) throw new Error('仮想ネットワークの教材を読み込めませんでした。');
+  const network = await networkResponse.json();
+  pack = {
+    ...base, version: 3, network: network.network,
+    tasks: [...base.tasks, ...await lessonsResponse.json(), ...network.tasks],
+  };
   render();
 } catch (error) {
   status.textContent = error.message;
