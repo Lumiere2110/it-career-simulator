@@ -26,7 +26,7 @@ export function validNetworkObservations(observations, definition) {
   if (!definition || !Array.isArray(observations) || observations.length > maxObservations) return false;
   return observations.every((item, index) => {
     if (!item || Object.keys(item).length !== 4 || typeof item.target !== 'string' ||
-      !Object.hasOwn(basicNetwork.commands, item.kind)) return false;
+      typeof item.kind !== 'string' || !Object.hasOwn(basicNetwork.commands, item.kind)) return false;
     const args = item.kind === 'resolve' ? [item.target] : [item.target, String(item.port)];
     if (!args.every(arg => arg.length > 0 && !invalidCharacter.test(arg) && !arg.includes(' '))) return false;
     const result = basicNetwork.execute({ name: item.kind, args, definition });
