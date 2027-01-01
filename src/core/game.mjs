@@ -25,7 +25,8 @@ export function scopedTasks(state, pack) {
 
 export function available(state, task, pack) {
   return scopedTasks(state, pack).includes(task) &&
-    (state.mode === 'technical' || ((state.trainingTrack === 'integrated' && task.integratedPrerequisites) || task.prerequisites).every(id => state.attempts[id]?.status === 'approved'));
+    (state.mode === 'technical' || ((state.trainingTrack === 'integrated' && task.integratedPrerequisites) ||
+      (state.trainingTrack === 'legacy' && task.legacyPrerequisites) || task.prerequisites).every(id => state.attempts[id]?.status === 'approved'));
 }
 
 export function dispatch(state, action, pack) {
@@ -219,17 +220,17 @@ export function restore(json, pack) {
   const roles = pack.roles.map(item => item.id);
   const tasksById = new Map(pack.tasks.map(item => [item.id, item]));
   // Additive training packs preserve existing task IDs and do not rewind completed phases.
-  const previousVersions = pack.version === 4 ? [1, 2, 3] : pack.version === 3 ? [1, 2] : pack.version === 2 ? [1] : [];
+  const previousVersions = pack.version === 5 ? [1, 2, 3, 4] : pack.version === 4 ? [1, 2, 3] : pack.version === 3 ? [1, 2] : pack.version === 2 ? [1] : [];
   if (pack.id === 'foundation' && previousVersions.includes(save.packVersion) &&
     save.packId === pack.id && state?.packVersion === save.packVersion) {
     save.packVersion = pack.version;
     state.packVersion = pack.version;
-    if (pack.version === 4) state.trainingTrack = 'legacy';
+    if (pack.version >= 4 && state.trainingTrack === undefined) state.trainingTrack = 'legacy';
   }
   if (save.packId !== pack.id || save.packVersion !== pack.version ||
     state?.packId !== pack.id || state?.packVersion !== pack.version) throw new Error('PACK_MISMATCH');
   if (!Number.isSafeInteger(state.revision) || state.revision < 0 || save.revision !== state.revision ||
-    (pack.version === 4 && !['legacy', 'integrated'].includes(state.trainingTrack)) ||
+    (pack.version >= 4 && !['legacy', 'integrated'].includes(state.trainingTrack)) ||
     !phases.includes(state.phase) || !['technical', 'player'].includes(state.mode) ||
     (state.role !== null && !roles.includes(state.role)) ||
     !state.attempts || typeof state.attempts !== 'object' || Array.isArray(state.attempts) ||

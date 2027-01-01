@@ -1,3 +1,4 @@
+import { dbeIds, planFields, plannedSql } from './src/core/dbe-plans.mjs';
 import { createIntegratedPack, integratedIds } from './src/core/virtual-pack.mjs';
 import { createSqlJsEngine } from './src/virtual/db/engine-sqljs.mjs';
 import { available, checkWorkspace, createGame, dispatch, restore, scopedTasks, serialize } from './src/core/game.mjs';
@@ -138,6 +139,7 @@ function render() {
   if (!attempt) { button(area, '開始', () => act('start')); return; }
   if (attempt.report) {
     node(area, 'p', '評価 ' + (attempt.report.passed ? '合格' : '要修正') + '・' + attempt.report.code);
+    for (const comment of attempt.report.comments ?? []) node(area, 'p', comment);
   }
   if (attempt.status === 'paused') { button(area, '再開', () => act('resume')); return; }
   if (attempt.status === 'submitted') { button(area, '上司のレビューを受ける', () => act('review')); return; }
@@ -175,7 +177,35 @@ function render() {
       button(pulls, '模擬 PR を統合', () => pull('mergeVirtualPull', { number: Number(number.value) }));
     }
   }
-  if (!task.networkConditions && !workspace) {
+  const fields = planFields(task.id);
+  if (fields.length) {
+    const controls = node(area, 'fieldset');
+    node(controls, 'legend', 'SQL 実行計画');
+    let selection;
+    try { selection = JSON.parse(attempt.workspace); } catch { selection = {}; }
+    const inputs = fields.map(field => {
+      const select = node(node(controls, 'label', field.label + ' '), 'select');
+      node(select, 'option', '選択してください').value = '';
+      for (const [value, label] of field.options) node(select, 'option', label).value = value;
+      select.value = selection?.[field.id] ?? '';
+      if (select.selectedIndex === -1) select.value = '';
+      return [field.id, select];
+    });
+    node(area, 'h3', '生成されたSQL');
+    const preview = node(area, 'pre');
+    const display = text => {
+      preview.textContent = plannedSql(task.id, text) ?? 'すべての項目を選ぶと表示されます。';
+    };
+    display(attempt.workspace);
+    for (const [, select] of inputs) {
+      select.onchange = () => {
+        const text = JSON.stringify(Object.fromEntries(inputs.map(([id, input]) => [id, input.value])));
+        const result = update('edit', { taskId: task.id, text }, false);
+        if (result.code === 'OK') display(text);
+      };
+    }
+  }
+  if (!fields.length && !task.networkConditions && !workspace) {
     const editor = node(area, 'textarea');
     editor.setAttribute('aria-label', '作業領域');
     editor.value = attempt.workspace;
@@ -231,7 +261,7 @@ try {
     if (!response.ok) throw new Error(id + ' の教材を読み込めませんでした。');
     return response.json();
   }
-  const records = new Map(await Promise.all(integratedIds.map(async id => [id, {
+  const records = new Map(await Promise.all([...integratedIds, ...dbeIds].map(async id => [id, {
     task: await loadRecord(id, 'tasks'), cases: await loadRecord(id, 'cases'),
   }])));
   const sql = await globalThis.initSqlJs({ locateFile: () => '/sqlite/sql-wasm.wasm' });

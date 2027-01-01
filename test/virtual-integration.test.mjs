@@ -1,3 +1,4 @@
+import { dbeIds } from '../src/core/dbe-plans.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
@@ -8,7 +9,7 @@ import { createSqlJsEngine } from '../src/virtual/db/engine-sqljs.mjs';
 
 const load = async file => JSON.parse(await readFile(new URL('../' + file, import.meta.url), 'utf8'));
 const base = await load('fixtures/foundation-pack.json');
-const records = new Map(await Promise.all(integratedIds.map(async id => [id, {
+const records = new Map(await Promise.all([...integratedIds, ...dbeIds].map(async id => [id, {
   task: await load('src/virtual/training/tasks/' + id + '.json'),
   cases: await load('src/virtual/training/cases/' + id + '.json'),
 }])));
@@ -69,4 +70,58 @@ test('CT-06 executes only mapped queries and supports alternate forms in real SQ
   const wrong = { ...input, filter: input.filter.replace('>=', '>') };
   assert.equal(evaluate(JSON.stringify(wrong), false).code, 'UNSUPPORTED_QUERY_FORM');
   assert.equal(evaluate(JSON.stringify({ ...input, filter: 'SELECT * FROM employees' }), false).passed, false);
+});
+
+const validPlans = {
+  'DBE-01': { scope: 'active', details: 'include', count: 'orders' },
+  'DBE-05': { email: 'unique', stock: 'nonnegative', references: 'restrict', date: 'ordered' },
+  'DBE-07': { scope: 'open', formula: 'subtotal', procedure: 'verify' },
+};
+
+test('DBE plans accept each complete selection and exercise the existing SQLite cases', () => {
+  const incorrect = {
+    'DBE-01': { scope: 'all', details: 'exclude', count: 'rows' },
+    'DBE-05': { email: 'required', stock: 'positive', references: 'cascade', date: 'unchecked' },
+    'DBE-07': { scope: 'all-status', formula: 'halve', procedure: 'no-check' },
+  };
+  for (const [id, plan] of Object.entries(validPlans)) {
+    assert.equal(pack.sql.get(id)(JSON.stringify(plan), false).passed, true, id);
+    for (const [key, value] of Object.entries(incorrect[id])) {
+      assert.equal(pack.sql.get(id)(JSON.stringify({ ...plan, [key]: value }), false).passed, false, id + '/' + key);
+    }
+    for (const text of ['SELECT 1', '{}', JSON.stringify({ ...plan, extra: 'SELECT 1' })]) {
+      assert.equal(pack.sql.get(id)(text, false).code, 'CHOOSE_PLAN_OPTIONS');
+    }
+  }
+});
+
+test('DB engineer sees all three work assignments, saves and resubmits an approved plan', () => {
+  let state = createGame({ mode: 'player', pack });
+  state.phase = 'placement';
+  const act = (type, args = {}, code = 'OK') => {
+    const result = dispatch(state, { type, ...args, expectedRevision: state.revision }, pack);
+    assert.equal(result.code, code);
+    state = restore(serialize(result.state), pack);
+  };
+  act('selectRole', { role: 'database-engineer' });
+  act('advance');
+  act('advance');
+  assert.deepEqual(scopedTasks(state, pack).map(task => task.id), dbeIds);
+  act('start', { taskId: 'DBE-01' }, 'TASK_LOCKED');
+  state.attempts['CT-06'] = {
+    status: 'approved', workspace: '', snapshots: [], dialogue: [], submissions: 1,
+    guidance: 0, report: { passed: true },
+  };
+  for (const [taskId, plan] of Object.entries(validPlans)) {
+    act('start', { taskId });
+    act('submit', { taskId });
+    act('review', { taskId });
+    assert.equal(state.attempts[taskId].status, 'revision');
+    act('edit', { taskId, text: JSON.stringify(plan) });
+    act('submit', { taskId });
+    act('review', { taskId });
+    assert.equal(state.attempts[taskId].status, 'approved');
+  }
+  const old = { ...state, packVersion: 4, role: 'programmer' };
+  assert.equal(restore(serialize(old), pack).trainingTrack, 'integrated');
 });

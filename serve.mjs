@@ -15,7 +15,7 @@ const routes = new Map([
 ]);
 
 const modules = [
-  'src/core/virtual-pack.mjs', 'src/virtual/adapter.mjs', 'src/virtual/runtime.mjs',
+  'src/core/virtual-pack.mjs', 'src/core/dbe-plans.mjs', 'src/virtual/adapter.mjs', 'src/virtual/runtime.mjs',
   'src/virtual/commands.mjs', 'src/virtual/conditions.mjs', 'src/virtual/fs.mjs',
   'src/virtual/git.mjs', 'src/virtual/lexer.mjs', 'src/virtual/pattern.mjs',
   'src/virtual/save.mjs', 'src/virtual/textdiff.mjs', 'src/virtual/training/evaluate.mjs',
@@ -23,7 +23,7 @@ const modules = [
   'src/virtual/db/engine-sqljs.mjs', 'src/virtual/db/statements.mjs',
 ];
 for (const file of modules) routes.set('/' + file, [file, 'text/javascript; charset=utf-8']);
-for (const id of ['CT-01', 'CT-02', 'CT-06', 'CT-08']) {
+for (const id of ['CT-01', 'CT-02', 'CT-06', 'CT-08', 'DBE-01', 'DBE-05', 'DBE-07']) {
   for (const kind of ['tasks', 'cases']) {
     const file = 'src/virtual/training/' + kind + '/' + id + '.json';
     routes.set('/' + file, [file, 'application/json; charset=utf-8']);
