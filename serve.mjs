@@ -15,6 +15,10 @@ const routes = new Map([
 ]);
 
 const modules = [
+  'src/core/network-career.mjs', 'src/network/cli-adapter.mjs', 'src/network/ipv4.mjs',
+  'src/network/model.mjs', 'src/network/simulator.mjs', 'src/network/jobs/index.mjs',
+  'src/network/jobs/advanced-jobs.mjs', 'src/network/jobs/common-training.mjs',
+  'src/network/jobs/pilot-jobs.mjs', 'src/network/jobs/project-network.mjs',
   'src/core/virtual-pack.mjs', 'src/core/ct-practice.mjs', 'src/core/dbe-plans.mjs', 'src/virtual/adapter.mjs', 'src/virtual/runtime.mjs',
   'src/virtual/commands.mjs', 'src/virtual/conditions.mjs', 'src/virtual/fs.mjs',
   'src/virtual/git.mjs', 'src/virtual/lexer.mjs', 'src/virtual/pattern.mjs',
