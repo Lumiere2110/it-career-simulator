@@ -1,3 +1,5 @@
+import { addTrialCurriculum } from './src/core/trial-curriculum.mjs';
+import { createOfficeShell } from './src/ui/career-shell.mjs';
 import { addNetworkCareer } from './src/core/network-career.mjs';
 import { createWasmEngine } from './src/virtual/db/engine-wasm.mjs';
 import { dbeIds, planFields, plannedSql } from './src/core/dbe-plans.mjs';
@@ -13,6 +15,18 @@ let state;
 let selectedTask;
 let practiceFeedback;
 let selectedSlot = '1';
+const shell = createOfficeShell({
+  root, getContext: () => ({
+    task: pack?.tasks.find(task => task.id === selectedTask), phase: stages[state?.phase],
+  }),
+});
+
+function panel(parent, id) {
+  const container = node(parent, 'section');
+  container.className = 'career-panel';
+  container.dataset.workApp = id;
+  return container;
+}
 const statusNames = {
   working: '作業中', paused: '中断', submitted: '提出済み', revision: '要修正', approved: '承認済み',
 };
@@ -51,8 +65,11 @@ async function slot(mode, value) {
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('slots', mode);
     const records = transaction.objectStore('slots');
-    const request = mode === 'readonly' ? records.get(key) : records.put(value, key);
-    transaction.oncomplete = () => resolve(request.result);
+    const layoutKey = 'career-layout:' + key;
+    const read = mode === 'readonly';
+    const request = read ? records.get(key) : records.put(value, key);
+    const metadata = read ? records.get(layoutKey) : records.put(shell.layout(), layoutKey);
+    transaction.oncomplete = () => resolve(read ? { data: request.result, layout: metadata.result } : undefined);
     transaction.onerror = () => reject(transaction.error);
     transaction.onabort = () => reject(transaction.error);
   });
@@ -126,6 +143,11 @@ function renderPractice(area, task, attempt) {
 }
 
 function render() {
+  shell.beforeRender();
+  try { renderWorkspace(); } finally { shell.afterRender(); }
+}
+
+function renderWorkspace() {
   root.replaceChildren();
   const saves = node(root, 'section');
   const label = node(saves, 'label', 'セーブスロット ');
@@ -134,15 +156,16 @@ function render() {
   slots.value = selectedSlot;
   slots.onchange = () => { selectedSlot = slots.value; };
   button(saves, '新規ゲーム', () => {
-    state = createGame({ mode: 'player', pack }); selectedTask = undefined; render();
+    state = createGame({ mode: 'player', pack }); selectedTask = undefined; shell.start(); render();
   });
   button(saves, '技術検証を開始', () => {
-    state = createGame({ mode: 'technical', pack }); selectedTask = undefined; render();
+    state = createGame({ mode: 'technical', pack }); selectedTask = undefined; shell.start(); render();
   });
   button(saves, '読み込む', withSave(async () => {
-    const data = await slot('readonly');
+    const { data, layout } = await slot('readonly');
     if (data === undefined) { status.textContent = '空のスロットです。'; return; }
     state = restore(data, pack);
+    shell.load(layout);
     selectedTask = undefined;
     status.textContent = '読み込みました。';
     render();
@@ -175,8 +198,9 @@ function render() {
     node(flow, 'p', 'この職種の実務教材は未収録です。');
   }
   if (state.phase === 'work') {
+    const mailbox = panel(root, 'mail');
     for (const project of pack.projects) {
-      const projectArea = node(root, 'section');
+      const projectArea = node(mailbox, 'section');
       node(projectArea, 'h2', project.id + ' ' + project.title);
       for (const deliverable of project.deliverables) {
         const id = project.id + ':' + deliverable.id;
@@ -196,35 +220,49 @@ function render() {
   if (!task) return;
   const area = node(root, 'section');
   node(area, 'h2', task.title);
-  node(area, 'p', task.instructions);
+  node(panel(area, 'docs'), 'p', task.instructions);
   const act = (type, extra) => update(type, { taskId: task.id, ...extra });
   const attempt = state.attempts[task.id];
   if (!available(state, task, pack)) { node(area, 'p', '前提業務の承認が必要です。'); return; }
   if (!attempt) { button(area, '開始', () => act('start')); return; }
+  const review = panel(area, 'review');
   if (attempt.report) {
-    node(area, 'p', '評価 ' + (attempt.report.passed ? '合格' : '要修正') + '・' + attempt.report.code);
-    for (const comment of attempt.report.comments ?? []) node(area, 'p', comment);
+    node(review, 'p', '評価 ' + (attempt.report.passed ? '合格' : '要修正') + '・' + attempt.report.code);
+    for (const comment of attempt.report.comments ?? []) node(review, 'p', comment);
   }
   if (attempt.status === 'paused') { button(area, '再開', () => act('resume')); return; }
-  if (attempt.status === 'submitted') { button(area, '上司のレビューを受ける', () => act('review')); return; }
+  if (attempt.status === 'submitted') { button(review, '上司のレビューを受ける', () => act('review')); return; }
   if (attempt.status === 'approved') return;
-  renderPractice(area, task, attempt);
+  const chat = panel(area, 'chat');
+  renderPractice(chat, task, attempt);
+  if (task.allowedOperations) {
+    const guide = node(chat, 'details');
+    node(guide, 'summary', '公開ケースを見る');
+    const examples = (pack.cases[task.id] ?? []).filter(item => item.public);
+    node(guide, 'pre', JSON.stringify(examples.map(({ input, expected }) => ({ input, expected })), null, 2));
+  }
   const workspace = pack.workspace.get(task.id);
   if (workspace) {
-    const files = node(area, 'section');
+    const files = panel(area, 'files');
     const path = node(node(files, 'label', '仮想ファイルのパス '), 'input');
-    const text = node(files, 'textarea');
+    const text = node(panel(area, 'editor'), 'textarea');
     text.setAttribute('aria-label', '仮想ファイルの内容');
     button(files, 'ファイルを開く', () => {
       const result = workspace.readFile(state.attempts[task.id].virtualState, path.value);
       if (result.code === 'OK') text.value = result.data.text;
       status.textContent = result.code;
     });
-    button(files, 'ファイルへ書き込む', () => update('writeVirtualFile', {
+    button(text.parentElement, 'ファイルへ書き込む', () => update('writeVirtualFile', {
       taskId: task.id, path: path.value, text: text.value,
     }, false));
+    button(files, 'コードエディターで開く', () => shell.reveal('editor'));
+    const pulls = panel(area, 'git');
+    button(pulls, '作業ツリーを確認', () => {
+      const result = update('command', { taskId: task.id, line: 'git status', }, false);
+      gitStatus.textContent = result.data?.stdout ?? result.code;
+    });
+    const gitStatus = node(pulls, 'pre');
     if (task.id === 'CT-08') {
-      const pulls = node(area, 'section');
       node(pulls, 'h3', '模擬 Pull Request');
       const number = node(node(pulls, 'label', 'PR 番号 '), 'input');
       number.type = 'number';
@@ -242,9 +280,10 @@ function render() {
       button(pulls, '模擬 PR を統合', () => pull('mergeVirtualPull', { number: Number(number.value) }));
     }
   }
-  const fields = planFields(task.id, pack.variants);
+  const fields = planFields(task.planId ?? task.id, pack.variants);
   if (fields.length) {
-    const controls = node(area, 'fieldset');
+    const sqlPanel = panel(area, 'sql');
+    const controls = node(sqlPanel, 'fieldset');
     node(controls, 'legend', 'SQL 実行計画');
     let selection;
     try { selection = JSON.parse(attempt.workspace); } catch { selection = {}; }
@@ -256,16 +295,16 @@ function render() {
       if (select.selectedIndex === -1) select.value = '';
       return [field.id, select];
     });
-    node(area, 'h3', '生成されたSQL');
-    const preview = node(area, 'pre');
+    node(sqlPanel, 'h3', '生成されたSQL');
+    const preview = node(sqlPanel, 'pre');
     const display = text => {
-      const sql = plannedSql(task.id, text, pack.variants);
+      const sql = plannedSql(task.planId ?? task.id, text, pack.variants);
       preview.textContent = typeof sql === 'string' ? sql : sql
         ? Object.entries(sql).map(([step, statement]) => '-- ' + step + '\n' + statement).join('\n\n')
         : '実行計画を選ぶと表示されます。';
     };
     display(attempt.workspace);
-    const output = node(area, 'div');
+    const output = node(sqlPanel, 'div');
     output.setAttribute('aria-live', 'polite');
     const run = inspectOnly => {
       const value = inspectOnly ? '{}' : state.attempts[task.id].workspace;
@@ -288,8 +327,8 @@ function render() {
         if (item.truncated) node(output, 'p', '結果の先頭部分を表示しています。');
       }
     };
-    button(area, 'スキーマを表示', () => run(true));
-    button(area, '選択したSQLを実行', () => run(false));
+    button(sqlPanel, 'スキーマを表示', () => run(true));
+    button(sqlPanel, '選択したSQLを実行', () => run(false));
     for (const [, select] of inputs) {
       select.onchange = () => {
         const text = JSON.stringify(Object.fromEntries(inputs.map(([id, input]) => [id, input.value])));
@@ -300,19 +339,36 @@ function render() {
   }
   const networkJob = pack.networkJobs.get(task.id);
   if (networkJob) {
-    const label = node(area, 'label', '仮想ネットワーク構成（JSON）');
+    const networkPanel = panel(area, 'network');
+    const label = node(networkPanel, 'label', '仮想ネットワーク構成（JSON）');
     const config = node(label, 'textarea');
     config.value = attempt.workspace;
-    const output = node(area, 'pre');
+    const output = node(networkPanel, 'pre');
     output.setAttribute('aria-live', 'polite');
     const display = result => {
       output.textContent = result.stdout ?? (result.data ? JSON.stringify(result.data, null, 2) : result.code);
     };
-    button(area, '構成を適用', () => display(update('edit', { taskId: task.id, text: config.value }, false)));
+    button(networkPanel, '構成を適用', () => display(update('edit', { taskId: task.id, text: config.value }, false)));
     if (networkJob.probe) {
-      button(area, '仮想パケットを追跡', () => display(networkJob.trace(state.attempts[task.id].workspace)));
+      const playback = node(networkPanel, 'div');
+      button(networkPanel, '仮想パケットを追跡', () => {
+        const trace = networkJob.trace(state.attempts[task.id].workspace);
+        display(trace);
+        playback.replaceChildren();
+        if (trace.code !== 'OK') return;
+        const hops = [...trace.data.forwardHops, ...trace.data.returnHops];
+        const caption = node(playback, 'p');
+        let index = 0;
+        const show = () => {
+          const hop = hops[index];
+          caption.textContent = hop ? (index + 1) + '/' + hops.length + ' ' + hop.deviceId + '・' + hop.action + '・' + hop.detail : '経路なし';
+        };
+        button(playback, '前のホップ', () => { index = Math.max(0, index - 1); show(); });
+        button(playback, '次のホップ', () => { index = Math.min(hops.length - 1, index + 1); show(); });
+        show();
+      });
     }
-    const form = node(area, 'form');
+    const form = node(networkPanel, 'form');
     const input = node(node(form, 'label', '仮想ネットワーク端末 '), 'input');
     input.maxLength = 256;
     input.placeholder = 'help';
@@ -324,20 +380,21 @@ function render() {
     };
   }
   if (!networkJob && !fields.length && !task.networkConditions && !workspace) {
-    const editor = node(area, 'textarea');
+    const editor = node(panel(area, task.id === 'CT-06' ? 'sql' : 'editor'), 'textarea');
     editor.setAttribute('aria-label', '作業領域');
     editor.value = attempt.workspace;
     editor.oninput = () => update('edit', { taskId: task.id, text: editor.value }, false);
   }
   if (workspace || task.terminalConditions || task.networkConditions || task.role === 'programmer') {
-    const form = node(area, 'form');
+    const terminal = panel(area, 'terminal');
+    const form = node(terminal, 'form');
     const label = node(form, 'label', '仮想端末 ');
     const input = node(label, 'input');
     input.autocomplete = 'off';
     input.maxLength = 256;
     input.placeholder = task.networkConditions ? 'resolve web.lab.test' : 'pwd';
     node(form, 'button', '実行').type = 'submit';
-    const output = node(area, 'pre');
+    const output = node(terminal, 'pre');
     output.setAttribute('aria-live', 'polite');
     form.addEventListener('submit', event => {
       event.preventDefault();
@@ -347,12 +404,12 @@ function render() {
     });
   }
   for (const choice of task.dialogue) {
-    button(area, choice.label, () => act('talk', { choice: choice.id }));
-    if (attempt.dialogue.includes(choice.id)) node(area, 'p', choice.reply);
+    button(chat, choice.label, () => act('talk', { choice: choice.id }));
+    if (attempt.dialogue.includes(choice.id)) node(chat, 'p', choice.reply);
   }
-  for (const item of task.guidance.slice(0, attempt.guidance)) node(area, 'p', item.text);
-  button(area, '指導を受ける', () => act('hint'));
-  button(area, '公開テスト', () => {
+  for (const item of task.guidance.slice(0, attempt.guidance)) node(chat, 'p', item.text);
+  button(chat, '指導を受ける', () => act('hint'));
+  button(review, '公開テスト', () => {
     const report = checkWorkspace(task, state.attempts[task.id], pack, true);
     status.textContent = '公開テスト ' + (report.passed ? '合格' : '要修正') + '・' + report.code;
     if (!report.passed && report.cases.length) {
@@ -363,7 +420,7 @@ function render() {
   attempt.snapshots.forEach((_, index) => button(area, '復元 ' + (index + 1), () => act('restoreSnapshot', { index })));
   button(area, '初期化', () => act('reset'));
   button(area, '中断', () => act('pause'));
-  button(area, attempt.submissions ? '再提出' : '提出', () => act('submit'));
+  button(review, attempt.submissions ? '再提出' : '提出', () => act('submit'));
 }
 
 try {
@@ -383,14 +440,18 @@ try {
     task: await loadRecord(id, 'tasks'), cases: await loadRecord(id, 'cases'),
   }])));
   const sql = await globalThis.initSqlJs({ locateFile: () => '/sqlite/sql-wasm.wasm' });
-  pack = addNetworkCareer(createIntegratedPack(base, await lessonsResponse.json(), await networkResponse.json(),
+  const dbeEngine = await createWasmEngine({
+    wasm: await (await fetch('/src/virtual/db/vendor/sqlite3.wasm')).arrayBuffer(),
+    now: () => performance.now(),
+  });
+  const integrated = addNetworkCareer(createIntegratedPack(base, await lessonsResponse.json(), await networkResponse.json(),
     records, createSqlJsEngine(sql), {
-      dbeEngine: await createWasmEngine({
-        wasm: await (await fetch('/src/virtual/db/vendor/sqlite3.wasm')).arrayBuffer(),
-        now: () => performance.now(),
-      }),
+      dbeEngine,
       variants: await (await fetch('/fixtures/dbe-variants.json')).json(),
     }));
+  const trial = await fetch('/fixtures/trial-lessons.json');
+  if (!trial.ok) throw new Error('試験版教材を読み込めませんでした。');
+  pack = addTrialCurriculum(integrated, await trial.json(), dbeEngine);
   render();
 } catch (error) {
   status.textContent = error.message;

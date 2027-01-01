@@ -1,3 +1,5 @@
+import { runCareerRule } from './career-rules.mjs';
+
 function executeRule(rule, input) {
   if (rule.kind === 'fee' && rule.rounding === 'floor' &&
     Number.isInteger(rule.ratePercent) && rule.ratePercent >= 0 && rule.ratePercent <= 100) {
@@ -36,7 +38,7 @@ export function evaluateWorkspace(task, text, cases) {
   }
   try {
     const results = cases.map(item => ({
-      id: item.id, public: item.public, passed: equalJson(executeRule(rule, item.input), item.expected),
+      id: item.id, public: item.public, passed: equalJson(rule.kind === 'career-rule' ? runCareerRule(rule, item.input, task.allowedOperations) : executeRule(rule, item.input), item.expected),
     }));
     return {
       passed: results.every(item => item.passed), code: 'EVALUATED',

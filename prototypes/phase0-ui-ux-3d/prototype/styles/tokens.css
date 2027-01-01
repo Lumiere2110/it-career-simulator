@@ -1,0 +1,281 @@
+/* 企業業務UIデザイントークン（落ち着いた実務トーン・非ゲーム装飾） */
+:root {
+  --bg-canvas: #e9eef3;
+  --bg-surface: #ffffff;
+  --bg-secondary: #f4f6f8;
+  --bg-tertiary: #edf1f6;
+  --border-subtle: #d7dfe7;
+  --border-strong: #bcc8d6;
+
+  --text-primary: #1b2430;
+  --text-secondary: #526071;
+  --text-muted: #728195;
+
+  --code-bg: #181e27;
+  --code-surface: #202835;
+  --code-border: #303b4d;
+  --code-text: #e6edf3;
+  --code-muted: #8b9bb0;
+
+  --brand-primary: #1f5fd6;
+  --brand-primary-hover: #184db0;
+  --brand-soft: #e8f0fe;
+
+  --status-ok: #1b7f4b;
+  --status-ok-bg: #e8f5ee;
+  --status-warn: #a66000;
+  --status-warn-bg: #fff5e5;
+  --status-err: #c9372c;
+  --status-err-bg: #fdeceb;
+  --status-info: #1f5fd6;
+  --status-info-bg: #eaf1fd;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  --shadow-sm: 0 1px 3px rgba(17, 24, 39, 0.08);
+  --shadow-md: 0 6px 20px rgba(17, 24, 39, 0.12);
+  --shadow-lg: 0 14px 36px rgba(15, 23, 42, 0.22);
+
+  --font-sans: "Yu Gothic UI", "Meiryo", "Hiragino Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Code", "Consolas", "BIZ UDゴシック", ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-primary);
+  background: #1d2530;
+}
+
+button, input, select, textarea {
+  font-family: inherit;
+  font-size: 13px;
+}
+
+code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  background: var(--bg-tertiary);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* 共通ボタン */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--brand-primary);
+  color: #ffffff;
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--brand-primary-hover);
+}
+
+.btn-secondary {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+.btn-secondary:hover:not(:disabled) {
+  background: var(--bg-secondary);
+}
+
+.btn-subtle {
+  background: transparent;
+  color: var(--text-primary);
+  border-color: var(--border-subtle);
+}
+.btn-subtle:hover:not(:disabled) {
+  background: var(--bg-tertiary);
+}
+
+.btn-link {
+  background: transparent;
+  color: var(--brand-primary);
+  padding: 2px 4px;
+}
+.btn-link:hover {
+  text-decoration: underline;
+}
+
+.btn-xs {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.btn-full {
+  width: 100%;
+}
+
+.btn-icon {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.btn-icon:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+/* ステータスバッジ */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.badge-info { background: var(--status-info-bg); color: var(--status-info); }
+.badge-ok { background: var(--status-ok-bg); color: var(--status-ok); }
+.badge-warn { background: var(--status-warn-bg); color: var(--status-warn); }
+.badge-err { background: var(--status-err-bg); color: var(--status-err); }
+.badge-neutral { background: var(--bg-tertiary); color: var(--text-secondary); }
+
+/* 用語解説トリガー（本文内の破線下線） */
+.glossary-term {
+  color: var(--brand-primary);
+  border-bottom: 1px dashed var(--brand-primary);
+  cursor: help;
+  font-weight: 500;
+  padding: 0 1px;
+  border-radius: 2px;
+}
+.glossary-term:hover {
+  background: var(--brand-soft);
+}
+
+/* アプリ内ディープリンク */
+.deep-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  border: 1px solid #c9dcfa;
+  font-weight: 600;
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: none;
+}
+.deep-link:hover {
+  background: #d9e7fd;
+}
+
+/* モーダル・トースト */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.48);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 950;
+}
+.modal-card {
+  width: min(520px, 92vw);
+  background: var(--bg-surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+}
+.modal-body {
+  padding: 16px 18px;
+}
+.modal-footer {
+  padding: 12px 18px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  justify-content: flex-end;
+}
+.guide-list {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--text-secondary);
+}
+.guide-list strong {
+  color: var(--text-primary);
+}
+
+#toast-container {
+  position: fixed;
+  top: 56px;
+  right: 16px;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.toast {
+  background: #1f2937;
+  color: #f9fafb;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  box-shadow: var(--shadow-md);
+  border-left: 4px solid var(--brand-primary);
+  animation: toastIn 0.2s ease;
+}
+.toast.ok { border-left-color: #27ae60; }
+.toast.warn { border-left-color: #e69c24; }
+
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}

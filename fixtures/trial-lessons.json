@@ -1,0 +1,1155 @@
+[
+  {
+    "id": "CT-03",
+    "title": "プログラミング基礎",
+    "instructions": "名前の前後の空白を取り除きます。",
+    "role": null,
+    "phase": "common",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "trim-name",
+      "keep-name"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"keep-name\"\n}",
+    "prerequisites": [],
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "公開ケースの入力と期待結果を比較します。自由なコードは実行せず、規則を選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "名前の前後の空白を取り除きます。"
+      },
+      {
+        "mode": "independent",
+        "text": "候補の操作 ID trim-name を使い、公開テストを実行します。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "名前の前後の空白を取り除きます。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "name": "  Aoi "
+        },
+        "expected": "Aoi"
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "name": "   "
+        },
+        "expected": ""
+      }
+    ]
+  },
+  {
+    "id": "CT-04",
+    "title": "アルゴリズム",
+    "instructions": "数値を小さい順に並べ、重複は残します。",
+    "role": null,
+    "phase": "common",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "sort-numeric",
+      "sort-text"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"sort-text\"\n}",
+    "prerequisites": [],
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "公開ケースの入力と期待結果を比較します。自由なコードは実行せず、規則を選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "数値を小さい順に並べ、重複は残します。"
+      },
+      {
+        "mode": "independent",
+        "text": "候補の操作 ID sort-numeric を使い、公開テストを実行します。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "数値を小さい順に並べ、重複は残します。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "items": [
+            3,
+            1,
+            2
+          ]
+        },
+        "expected": [
+          1,
+          2,
+          3
+        ]
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "items": [
+            10,
+            2,
+            2,
+            -1
+          ]
+        },
+        "expected": [
+          -1,
+          2,
+          2,
+          10
+        ]
+      }
+    ]
+  },
+  {
+    "id": "CT-09",
+    "title": "テスト・デバッグ",
+    "instructions": "期待値と実際の値が異なるケースの ID を順に報告します。",
+    "role": null,
+    "phase": "common",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "assert-boundaries"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "prerequisites": [],
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "公開ケースの入力と期待結果を比較します。自由なコードは実行せず、規則を選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "期待値と実際の値が異なるケースの ID を順に報告します。"
+      },
+      {
+        "mode": "independent",
+        "text": "候補の操作 ID assert-boundaries を使い、公開テストを実行します。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "期待値と実際の値が異なるケースの ID を順に報告します。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "cases": [
+            {
+              "id": "A",
+              "actual": 2,
+              "expected": 2
+            },
+            {
+              "id": "B",
+              "actual": 0,
+              "expected": 1
+            }
+          ]
+        },
+        "expected": [
+          "B"
+        ]
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "cases": [
+            {
+              "id": "zero",
+              "actual": 1,
+              "expected": 0
+            }
+          ]
+        },
+        "expected": [
+          "zero"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "CT-10",
+    "title": "業務報告・技術資料",
+    "instructions": "調査結果、証拠、次の作業を別々に報告します。",
+    "role": null,
+    "phase": "common",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "report-summary"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "prerequisites": [],
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "公開ケースの入力と期待結果を比較します。自由なコードは実行せず、規則を選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "調査結果、証拠、次の作業を別々に報告します。"
+      },
+      {
+        "mode": "independent",
+        "text": "候補の操作 ID report-summary を使い、公開テストを実行します。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "調査結果、証拠、次の作業を別々に報告します。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "finding": "更新失敗",
+          "evidence": "ケースB",
+          "next": "境界値修正"
+        },
+        "expected": {
+          "finding": "更新失敗",
+          "evidence": "ケースB",
+          "next": "境界値修正"
+        }
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "finding": "疎通回復",
+          "evidence": "仮想HTTP",
+          "next": "レビュー依頼"
+        },
+        "expected": {
+          "finding": "疎通回復",
+          "evidence": "仮想HTTP",
+          "next": "レビュー依頼"
+        }
+      }
+    ]
+  },
+  {
+    "id": "PG-01",
+    "title": "注文数量の入力検証",
+    "instructions": "正の整数の数量だけを受け付けます。",
+    "role": "programmer",
+    "phase": "work",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "validate-quantity"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "prerequisites": [],
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "公開ケースの入力と期待結果を比較します。自由なコードは実行せず、規則を選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "正の整数の数量だけを受け付けます。"
+      },
+      {
+        "mode": "independent",
+        "text": "候補の操作 ID validate-quantity を使い、公開テストを実行します。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "正の整数の数量だけを受け付けます。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "quantity": 3
+        },
+        "expected": true
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "quantity": -1
+        },
+        "expected": false
+      },
+      {
+        "id": "case-3",
+        "public": false,
+        "input": {
+          "quantity": 2.5
+        },
+        "expected": false
+      }
+    ]
+  },
+  {
+    "id": "PG-03",
+    "title": "商品一覧のページ分割",
+    "instructions": "1始まりのページ番号と件数を使い、そのページの要素を返します。",
+    "role": "programmer",
+    "phase": "work",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "paginate"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "prerequisites": [],
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "公開ケースの入力と期待結果を比較します。自由なコードは実行せず、規則を選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "1始まりのページ番号と件数を使い、そのページの要素を返します。"
+      },
+      {
+        "mode": "independent",
+        "text": "候補の操作 ID paginate を使い、公開テストを実行します。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "1始まりのページ番号と件数を使い、そのページの要素を返します。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "items": [
+            "a",
+            "b",
+            "c"
+          ],
+          "page": 2,
+          "size": 2
+        },
+        "expected": [
+          "c"
+        ]
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "items": [
+            1
+          ],
+          "page": 3,
+          "size": 1
+        },
+        "expected": []
+      }
+    ]
+  },
+  {
+    "id": "PG-05",
+    "title": "在庫の更新",
+    "instructions": "購入可能なら在庫を減らし、不足時は在庫を保ちます。",
+    "role": "programmer",
+    "phase": "work",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "stock-update"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "prerequisites": [],
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "公開ケースの入力と期待結果を比較します。自由なコードは実行せず、規則を選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "購入可能なら在庫を減らし、不足時は在庫を保ちます。"
+      },
+      {
+        "mode": "independent",
+        "text": "候補の操作 ID stock-update を使い、公開テストを実行します。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "購入可能なら在庫を減らし、不足時は在庫を保ちます。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "stock": 8,
+          "quantity": 3
+        },
+        "expected": {
+          "ok": true,
+          "stock": 5
+        }
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "stock": 2,
+          "quantity": 3
+        },
+        "expected": {
+          "ok": false,
+          "stock": 2
+        }
+      }
+    ]
+  },
+  {
+    "id": "PG-07",
+    "title": "HTTP応答の整形",
+    "instructions": "取得成功を200、存在しない場合を404とし、応答本文を分けます。",
+    "role": "programmer",
+    "phase": "work",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "http-response"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "prerequisites": [],
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "公開ケースの入力と期待結果を比較します。自由なコードは実行せず、規則を選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "取得成功を200、存在しない場合を404とし、応答本文を分けます。"
+      },
+      {
+        "mode": "independent",
+        "text": "候補の操作 ID http-response を使い、公開テストを実行します。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "取得成功を200、存在しない場合を404とし、応答本文を分けます。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "found": true,
+          "record": {
+            "id": 2
+          }
+        },
+        "expected": {
+          "status": 200,
+          "body": {
+            "id": 2
+          }
+        }
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "found": false
+        },
+        "expected": {
+          "status": 404,
+          "body": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "PG-08",
+    "title": "ログから障害箇所を調べる",
+    "instructions": "ERROR レベルのメッセージだけを発生順に抽出します。",
+    "role": "programmer",
+    "phase": "work",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "log-errors"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "prerequisites": [],
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "公開ケースの入力と期待結果を比較します。自由なコードは実行せず、規則を選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "ERROR レベルのメッセージだけを発生順に抽出します。"
+      },
+      {
+        "mode": "independent",
+        "text": "候補の操作 ID log-errors を使い、公開テストを実行します。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "ERROR レベルのメッセージだけを発生順に抽出します。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "logs": [
+            {
+              "level": "INFO",
+              "message": "start"
+            },
+            {
+              "level": "ERROR",
+              "message": "missing"
+            }
+          ]
+        },
+        "expected": [
+          "missing"
+        ]
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "logs": [
+            {
+              "level": "WARN",
+              "message": "late"
+            }
+          ]
+        },
+        "expected": []
+      }
+    ]
+  },
+  {
+    "id": "PG-09",
+    "title": "注文の重複処理を防ぐ",
+    "instructions": "注文IDを先に登場した順で重複除去します。",
+    "role": "programmer",
+    "phase": "work",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "dedupe-orders"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "prerequisites": [],
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "公開ケースの入力と期待結果を比較します。自由なコードは実行せず、規則を選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "注文IDを先に登場した順で重複除去します。"
+      },
+      {
+        "mode": "independent",
+        "text": "候補の操作 ID dedupe-orders を使い、公開テストを実行します。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "注文IDを先に登場した順で重複除去します。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "orders": [
+            {
+              "id": 2
+            },
+            {
+              "id": 1
+            },
+            {
+              "id": 2
+            }
+          ]
+        },
+        "expected": [
+          2,
+          1
+        ]
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "orders": []
+        },
+        "expected": []
+      }
+    ]
+  },
+  {
+    "id": "PG-10",
+    "title": "商品情報の部分更新",
+    "instructions": "商品名の前後の空白を除き、他の項目を保持します。",
+    "role": "programmer",
+    "phase": "work",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "patch-record"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "prerequisites": [],
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "公開ケースの入力と期待結果を比較します。自由なコードは実行せず、規則を選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "商品名の前後の空白を除き、他の項目を保持します。"
+      },
+      {
+        "mode": "independent",
+        "text": "候補の操作 ID patch-record を使い、公開テストを実行します。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "商品名の前後の空白を除き、他の項目を保持します。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "record": {
+            "id": 2,
+            "price": 100
+          },
+          "name": "  Paper "
+        },
+        "expected": {
+          "id": 2,
+          "price": 100,
+          "name": "Paper"
+        }
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "record": {
+            "id": 3,
+            "name": "A"
+          },
+          "name": " B "
+        },
+        "expected": {
+          "id": 3,
+          "name": "B"
+        }
+      }
+    ]
+  },
+  {
+    "id": "PG-11",
+    "title": "注文明細の金額集計",
+    "instructions": "明細の数量×単価を合計します。",
+    "role": "programmer",
+    "phase": "work",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "sum-lines"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "prerequisites": [],
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "公開ケースの入力と期待結果を比較します。自由なコードは実行せず、規則を選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "明細の数量×単価を合計します。"
+      },
+      {
+        "mode": "independent",
+        "text": "候補の操作 ID sum-lines を使い、公開テストを実行します。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "明細の数量×単価を合計します。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "items": [
+            {
+              "quantity": 2,
+              "price": 30
+            },
+            {
+              "quantity": 3,
+              "price": 10
+            }
+          ]
+        },
+        "expected": 90
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "items": []
+        },
+        "expected": 0
+      }
+    ]
+  },
+  {
+    "id": "PG-12",
+    "title": "ID の検索インデックス",
+    "instructions": "ID 経由で名前を調べ、該当がなければ null を返します。",
+    "role": "programmer",
+    "phase": "work",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "index-lookup"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "prerequisites": [],
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "公開ケースの入力と期待結果を比較します。自由なコードは実行せず、規則を選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "ID 経由で名前を調べ、該当がなければ null を返します。"
+      },
+      {
+        "mode": "independent",
+        "text": "候補の操作 ID index-lookup を使い、公開テストを実行します。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "ID 経由で名前を調べ、該当がなければ null を返します。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "items": [
+            {
+              "id": 5,
+              "name": "A"
+            }
+          ],
+          "id": 5
+        },
+        "expected": "A"
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "items": [
+            {
+              "id": 5,
+              "name": "A"
+            }
+          ],
+          "id": 6
+        },
+        "expected": null
+      }
+    ]
+  },
+  {
+    "id": "PG-13",
+    "title": "一時障害の再試行",
+    "instructions": "最初が503の場合だけ、1回の再試行結果を採用します。",
+    "role": "programmer",
+    "phase": "work",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "retry-once"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "prerequisites": [],
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "公開ケースの入力と期待結果を比較します。自由なコードは実行せず、規則を選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "最初が503の場合だけ、1回の再試行結果を採用します。"
+      },
+      {
+        "mode": "independent",
+        "text": "候補の操作 ID retry-once を使い、公開テストを実行します。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "最初が503の場合だけ、1回の再試行結果を採用します。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "attempts": [
+            503,
+            200
+          ]
+        },
+        "expected": 200
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "attempts": [
+            404,
+            200
+          ]
+        },
+        "expected": 404
+      },
+      {
+        "id": "case-3",
+        "public": false,
+        "input": {
+          "attempts": [
+            503,
+            503,
+            200
+          ]
+        },
+        "expected": 503
+      }
+    ]
+  },
+  {
+    "id": "PG-14",
+    "title": "レポートの順序を安定させる",
+    "instructions": "ID の昇順でレポートを出力します。",
+    "role": "programmer",
+    "phase": "work",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "sort-report"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "prerequisites": [],
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "公開ケースの入力と期待結果を比較します。自由なコードは実行せず、規則を選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "ID の昇順でレポートを出力します。"
+      },
+      {
+        "mode": "independent",
+        "text": "候補の操作 ID sort-report を使い、公開テストを実行します。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "ID の昇順でレポートを出力します。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "items": [
+            {
+              "id": 10
+            },
+            {
+              "id": 2
+            }
+          ]
+        },
+        "expected": [
+          {
+            "id": 2
+          },
+          {
+            "id": 10
+          }
+        ]
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "items": []
+        },
+        "expected": []
+      }
+    ]
+  },
+  {
+    "id": "PG-15",
+    "title": "注文取消の状態遷移",
+    "instructions": "支払い済みの注文だけを取り消し、他の状態を保持します。",
+    "role": "programmer",
+    "phase": "work",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "cancel-order"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "prerequisites": [],
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "公開ケースの入力と期待結果を比較します。自由なコードは実行せず、規則を選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "支払い済みの注文だけを取り消し、他の状態を保持します。"
+      },
+      {
+        "mode": "independent",
+        "text": "候補の操作 ID cancel-order を使い、公開テストを実行します。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "支払い済みの注文だけを取り消し、他の状態を保持します。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "status": "paid"
+        },
+        "expected": "cancelled"
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "status": "shipped"
+        },
+        "expected": "shipped"
+      }
+    ]
+  },
+  {
+    "id": "PG-S01",
+    "title": "専門研修・確認結果の引き継ぎ",
+    "role": "programmer",
+    "phase": "specialty",
+    "instructions": "作業に着手する前に、確認結果・証拠・次の操作を区別した引き継ぎを練習します。",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "report-summary"
+    ],
+    "starter": "{\"kind\":\"career-rule\",\"operation\":\"\"}",
+    "prerequisites": [],
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "公開ケースの入力と期待結果を比較します。自由なコードは実行せず、規則を選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "作業に着手する前に、確認結果・証拠・次の操作を区別した引き継ぎを練習します。"
+      },
+      {
+        "mode": "independent",
+        "text": "候補の操作 ID report-summary を使い、公開テストを実行します。"
+      }
+    ],
+    "dialogue": [],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "finding": "事前確認済み",
+          "evidence": "PG-S01",
+          "next": "担当業務開始"
+        },
+        "expected": {
+          "finding": "事前確認済み",
+          "evidence": "PG-S01",
+          "next": "担当業務開始"
+        }
+      }
+    ]
+  },
+  {
+    "id": "NE-S01",
+    "title": "専門研修・確認結果の引き継ぎ",
+    "role": "network-engineer",
+    "phase": "specialty",
+    "instructions": "作業に着手する前に、確認結果・証拠・次の操作を区別した引き継ぎを練習します。",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "report-summary"
+    ],
+    "starter": "{\"kind\":\"career-rule\",\"operation\":\"\"}",
+    "prerequisites": [],
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "公開ケースの入力と期待結果を比較します。自由なコードは実行せず、規則を選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "作業に着手する前に、確認結果・証拠・次の操作を区別した引き継ぎを練習します。"
+      },
+      {
+        "mode": "independent",
+        "text": "候補の操作 ID report-summary を使い、公開テストを実行します。"
+      }
+    ],
+    "dialogue": [],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "finding": "事前確認済み",
+          "evidence": "NE-S01",
+          "next": "担当業務開始"
+        },
+        "expected": {
+          "finding": "事前確認済み",
+          "evidence": "NE-S01",
+          "next": "担当業務開始"
+        }
+      }
+    ]
+  },
+  {
+    "id": "DBE-S01",
+    "title": "専門研修・確認結果の引き継ぎ",
+    "role": "database-engineer",
+    "phase": "specialty",
+    "instructions": "作業に着手する前に、確認結果・証拠・次の操作を区別した引き継ぎを練習します。",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "report-summary"
+    ],
+    "starter": "{\"kind\":\"career-rule\",\"operation\":\"\"}",
+    "prerequisites": [],
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "公開ケースの入力と期待結果を比較します。自由なコードは実行せず、規則を選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "作業に着手する前に、確認結果・証拠・次の操作を区別した引き継ぎを練習します。"
+      },
+      {
+        "mode": "independent",
+        "text": "候補の操作 ID report-summary を使い、公開テストを実行します。"
+      }
+    ],
+    "dialogue": [],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "finding": "事前確認済み",
+          "evidence": "DBE-S01",
+          "next": "担当業務開始"
+        },
+        "expected": {
+          "finding": "事前確認済み",
+          "evidence": "DBE-S01",
+          "next": "担当業務開始"
+        }
+      }
+    ]
+  }
+]
