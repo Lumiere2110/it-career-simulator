@@ -1,0 +1,52 @@
+{
+  "role": null,
+  "phase": "common",
+  "prerequisites": [],
+  "id": "CT-01",
+  "title": "PC・ファイル管理",
+  "instructions": [
+    "受信フォルダー（inbox）を整理してください。",
+    "",
+    "・documents/2026 フォルダーを作り、inbox の report.txt と minutes.txt を移す。",
+    "・inbox/budget.csv は inbox に残したまま、backup フォルダーにもコピーする。",
+    "・不要になった inbox/old.tmp を削除する。",
+    "・inbox/memo.txt は触らずに残す。"
+  ],
+  "starter": {
+    "scenarioVersion": 1,
+    "workspace": {
+      "cwd": "/home/trainee",
+      "directories": [
+        "/home/trainee/documents",
+        "/home/trainee/backup"
+      ],
+      "files": {
+        "/home/trainee/inbox/report.txt": "12月の作業報告\n",
+        "/home/trainee/inbox/minutes.txt": "定例会議の議事録\n",
+        "/home/trainee/inbox/budget.csv": "item,amount\n備品,12000\n",
+        "/home/trainee/inbox/old.tmp": "temporary\n",
+        "/home/trainee/inbox/memo.txt": "来週までに確認\n"
+      }
+    }
+  },
+  "guidance": [
+    "ls で今の場所の一覧、pwd で今いる場所を確かめられます。",
+    "コピー（cp）は元が残り、移動（mv）は元がなくなります。",
+    "このターミナルの rm に、ごみ箱はありません。消す前に ls で名前を確かめましょう。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:trainer",
+      "name": "研修講師",
+      "text": "仕事のファイルは、誰が見ても場所が分かるように置くのが基本です。"
+    }
+  ],
+  "review": {
+    "reviewer": "npc:trainer",
+    "approved": "必要なファイルを残したまま、きれいに整理できています。"
+  },
+  "evaluator": {
+    "id": "virtual.workspace",
+    "cases": "CT-01"
+  }
+}

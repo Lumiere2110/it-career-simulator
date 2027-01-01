@@ -1,0 +1,303 @@
+// 仮想ワークスペースの入口。UI と進行管理はこのファイルの createRuntime だけを使う。
+import { commands } from './commands.mjs';
+import { assertCondition, unmetConditions } from './conditions.mjs';
+import { ok, fail, parentOf, readFile, removePath, resolvePath, writeFile } from './fs.mjs';
+import { createCommit, mergePull, openPull, reviewPull, runGit } from './git.mjs';
+import { hasGlob, parseLine, splitV1, wordText } from './lexer.mjs';
+import { basicNetwork } from './network.mjs';
+import { matchGlob } from './pattern.mjs';
+import { LIMITS, deserialize, serialize, utf8Length, withinLimits } from './save.mjs';
+
+const HISTORY = 200;
+const V1_COMMANDS = ['pwd', 'cd', 'cat', 'git', 'resolve', 'tcp-check'];
+const V1_GIT = ['status', 'add', 'commit'];
+const V1_FIELDS = ['cwd', 'path', 'text', 'entries', 'commitNumber', 'host', 'outcome', 'address', 'port'];
+
+const cloneState = state => ({
+  ...state,
+  nodes: new Map(state.nodes),
+  observations: [...state.observations],
+  network: structuredClone(state.network),
+  git: state.git && {
+    ...state.git, commits: new Map(state.git.commits), branches: new Map(state.git.branches),
+    index: new Map(state.git.index), conflicts: new Set(state.git.conflicts),
+    remote: state.git.remote && {
+      ...state.git.remote, branches: new Map(state.git.remote.branches), tracking: new Map(state.git.remote.tracking),
+      pulls: structuredClone(state.git.remote.pulls),
+    },
+  },
+});
+
+function buildNodes(scenario) {
+  const nodes = new Map([['/', { type: 'directory', mode: 0o755 }]]);
+  const addDirectory = path => {
+    if (nodes.has(path)) return;
+    addDirectory(parentOf(path));
+    nodes.set(path, { type: 'directory', mode: 0o755 });
+  };
+  for (const path of [scenario.cwd, ...(scenario.directories ?? [])]) addDirectory(path);
+  for (const [path, text] of Object.entries(scenario.files ?? {})) {
+    addDirectory(parentOf(path));
+    nodes.set(path, { type: 'file', mode: 0o644, text });
+  }
+  for (const [path, mode] of Object.entries(scenario.modes ?? {})) {
+    nodes.set(path, { ...nodes.get(path), mode: parseInt(mode, 8) });
+  }
+  return nodes;
+}
+
+// 教材では commits の key でコミットを指す。files はその時点の全ファイル。
+function buildGit(definition) {
+  const git = {
+    root: definition.root, commits: new Map(), branches: new Map(), head: { branch: definition.head ?? 'main' },
+    index: new Map(), merge: null, conflicts: new Set(), commitNumber: 0, remote: null,
+  };
+  const ids = new Map();
+  for (const { key, parents = [], author, message, files } of definition.commits ?? []) {
+    ids.set(key, createCommit(git, {
+      parents: parents.map(parent => ids.get(parent)), author, message, tree: new Map(Object.entries(files)),
+    }));
+  }
+  const refs = object => new Map(Object.entries(object ?? {}).map(([name, key]) => {
+    if (!ids.has(key)) throw new Error('unknown commit key: ' + key);
+    return [name, ids.get(key)];
+  }));
+  git.branches = refs(definition.branches);
+  git.index = new Map(git.commits.get(git.branches.get(git.head.branch))?.tree);
+  if (definition.remote) {
+    git.remote = {
+      branches: refs(definition.remote), tracking: refs(definition.tracking ?? definition.remote), pulls: [],
+      protected: definition.protected ?? [],
+    };
+  }
+  return git;
+}
+
+function buildState(scenario, network) {
+  const git = scenario.git ? buildGit(scenario.git) : null;
+  const files = { ...Object.fromEntries(git?.index ?? []), ...scenario.files };
+  const directories = [...(scenario.directories ?? []), ...(git ? [git.root] : [])];
+  return {
+    user: scenario.user ?? 'trainee', cwd: scenario.cwd, git,
+    nodes: buildNodes({ ...scenario, files, directories }),
+    network: network.create(scenario.network ?? {}), observations: [],
+  };
+}
+
+// 一致するパスがなければ、実シェルと同じく書いたままの文字を渡す。
+function expandGlob(state, word) {
+  const text = wordText(word);
+  const segments = [[]];
+  for (const cell of word) {
+    if (cell.char === '/') segments.push([]);
+    else segments.at(-1).push(cell);
+  }
+  let paths = text.startsWith('/') ? ['/'] : [''];
+  for (const segment of segments.filter(item => item.length)) {
+    const next = [];
+    for (const base of paths) {
+      const prefix = base === '' || base.endsWith('/') ? base : base + '/';
+      if (!hasGlob(segment)) {
+        if (resolvePath(state, prefix + wordText(segment)).node) next.push(prefix + wordText(segment));
+        continue;
+      }
+      const directory = resolvePath(state, base || '.');
+      if (directory.node?.type !== 'directory' || !(directory.node.mode & 0o400)) continue;
+      const root = directory.path === '/' ? '/' : directory.path + '/';
+      for (const path of state.nodes.keys()) {
+        const name = path.slice(root.length);
+        if (!path.startsWith(root) || name === '' || name.includes('/')) continue;
+        if (name.startsWith('.') && segment[0].char !== '.') continue;
+        if (matchGlob(segment, name)) next.push(prefix + name);
+      }
+    }
+    paths = next;
+  }
+  return paths.length ? paths.sort() : [text];
+}
+
+function runLine(session, state, line, network) {
+  const parsed = parseLine(line);
+  if (parsed.error !== undefined) return fail('INVALID_INPUT', parsed.error);
+  let stdin = null;
+  let result;
+  for (const command of parsed.commands) {
+    const [name, ...args] = command.words.flatMap(word => hasGlob(word) ? expandGlob(state, word) : [wordText(word)]);
+    if (command.input) {
+      const input = readFile(state, wordText(command.input));
+      if (input.code !== 'OK') return input;
+      stdin = input.node.text;
+    }
+    // 実シェルと同じく、出力先はコマンドより先に空にする（cat a > a は a を空にする）。
+    if (command.output && !command.append) {
+      const opened = writeFile(state, wordText(command.output), '');
+      if (opened.code !== 'OK') return opened;
+    }
+    if (name === 'git') result = runGit(state, args);
+    else if (Object.hasOwn(commands, name)) {
+      result = commands[name]({ state, stdin, network, history: session.history }, args);
+    } else if (Object.hasOwn(network.commands, name)) {
+      result = network.execute({ name, args, state: state.network, definition: session.scenario.network ?? {} });
+      if (result.code === 'OK') {
+        state.network = result.state ?? state.network;
+        for (const item of result.observations ?? []) {
+          const key = JSON.stringify(item);
+          if (!state.observations.some(known => JSON.stringify(known) === key)) state.observations.push(item);
+        }
+      }
+    } else return fail('UNSUPPORTED_COMMAND', name);
+    if (result.code !== 'OK') return { ...result, subject: result.subject ?? name };
+    let stdout = result.stdout ?? '';
+    if (stdout.length > LIMITS.saveBytes) return fail('LIMIT_EXCEEDED', name);
+    if (command.output) {
+      const written = writeFile(state, wordText(command.output), stdout, { append: command.append });
+      if (written.code !== 'OK') return written;
+      stdout = '';
+    }
+    stdin = stdout;
+  }
+  return ok({ data: { ...result.data, stdout: stdin, exitCode: result.exitCode ?? 0 } });
+}
+
+function runV1(session, state, line, network) {
+  const words = splitV1(line);
+  if (!words) return fail('INVALID_INPUT');
+  const [name, sub] = words;
+  if (!V1_COMMANDS.includes(name) || (name === 'git' && !V1_GIT.includes(sub))) return fail('UNSUPPORTED_COMMAND');
+  const arity = { pwd: 1, cd: 2, cat: 2, resolve: 2, 'tcp-check': 3, git: { status: 2, add: 3, commit: 4 }[sub] };
+  if (words.length !== arity[name]) return fail('INVALID_ARGUMENT');
+  if (name === 'git' && sub === 'add') {
+    const found = resolvePath(state, words[2]);
+    if (found.code !== 'OK') return found;
+    if (found.node?.type === 'directory') return fail('IS_DIRECTORY');
+  }
+  const result = runLine(session, state, words.join(' '), network);
+  if (result.code !== 'OK') return result;
+  const data = Object.fromEntries(Object.entries(result.data).filter(([key]) => V1_FIELDS.includes(key)));
+  return ok({ data });
+}
+
+// profile: 'training' は全機能。'v1' は共通インターフェース v1 の文法・コマンド・data だけに絞る。
+export function createRuntime({ scenarios, network = basicNetwork, profile = 'training' }) {
+  for (const scenario of scenarios) {
+    for (const condition of Object.values(scenario.tasks ?? {})) assertCondition(condition);
+    for (const rule of scenario.review?.rules ?? []) assertCondition(rule.condition);
+  }
+  const sessions = new Map();
+  let issued = 0;
+  const findScenario = (id, version) => scenarios.find(item => item.id === id && item.version === version);
+  const missing = () => ({ code: 'SESSION_NOT_FOUND', revision: null, data: null });
+  const failed = (session, { code, subject }) => ({
+    code, revision: session?.revision ?? null, data: null, ...(profile === 'training' && subject && { subject }),
+  });
+
+  function register(session) {
+    const sessionId = 'session-' + (issued += 1);
+    sessions.set(sessionId, { ...session, history: [] });
+    return { code: 'OK', revision: session.revision, data: { sessionId } };
+  }
+
+  // すべての更新はここを通る。複製に適用し、成功して上限内のときだけ差し替える。
+  function update(sessionId, expectedRevision, apply) {
+    const session = sessions.get(sessionId);
+    if (!session) return missing();
+    if (expectedRevision !== session.revision) return failed(session, fail('REVISION_CONFLICT'));
+    const state = cloneState(session.state);
+    const result = apply(state, session);
+    if (result.code !== 'OK') return failed(session, result);
+    if (serialize({ ...session, state }, network) !== serialize(session, network)) {
+      const next = { ...session, state, revision: session.revision + 1 };
+      if (!withinLimits(state, serialize(next, network))) return failed(session, fail('LIMIT_EXCEEDED'));
+      sessions.set(sessionId, next);
+    }
+    return { code: 'OK', revision: sessions.get(sessionId).revision, data: result.data ?? null };
+  }
+
+  const checkPath = path => typeof path === 'string' && !/[\p{Cc}\\]/u.test(path);
+  const api = {
+    createSession(scenarioId, scenarioVersion) {
+      const scenario = findScenario(scenarioId, scenarioVersion);
+      return scenario ? register({ scenario, revision: 0, state: buildState(scenario, network) })
+        : failed(null, fail('SCENARIO_MISMATCH'));
+    },
+    execute(sessionId, expectedRevision, line) {
+      const limit = profile === 'v1' ? 256 : 1024;
+      return update(sessionId, expectedRevision, (state, session) => {
+        if (typeof line !== 'string' || line.length > limit || utf8Length(line) > limit || !line.isWellFormed()) {
+          return fail('INVALID_INPUT');
+        }
+        if (line.trim()) session.history = [...session.history, line].slice(-HISTORY);
+        return (profile === 'v1' ? runV1 : runLine)(session, state, line, network);
+      });
+    },
+    snapshot(sessionId) {
+      const session = sessions.get(sessionId);
+      return session ? { code: 'OK', revision: session.revision, data: serialize(session, network) } : missing();
+    },
+    restore(json) {
+      const { code, session } = deserialize(json, findScenario, network);
+      return session ? register(session) : failed(null, { code });
+    },
+    evaluate(sessionId, taskId) {
+      const session = sessions.get(sessionId);
+      if (!session) return missing();
+      const tasks = session.scenario.tasks ?? {};
+      if (!Object.hasOwn(tasks, taskId)) return failed(session, fail('TASK_NOT_FOUND'));
+      const unmetConditionIds = unmetConditions(tasks[taskId], session.state);
+      const status = unmetConditionIds.length ? 'pending' : 'passed';
+      return { code: 'OK', revision: session.revision, data: { taskId, revision: session.revision, status, unmetConditionIds } };
+    },
+    closeSession: sessionId => sessions.delete(sessionId) ? { code: 'OK', revision: null, data: null } : missing(),
+  };
+  if (profile === 'v1') return api;
+
+  return {
+    ...api,
+    // 画面の表示用。返す値を書き換えても、セッションの状態は変わらない。
+    inspect(sessionId) {
+      const session = sessions.get(sessionId);
+      if (!session) return missing();
+      const { cwd, nodes, git, observations } = session.state;
+      return {
+        code: 'OK', revision: session.revision,
+        data: structuredClone({
+          cwd, history: session.history, observations,
+          nodes: [...nodes].map(([path, { type, mode }]) => ({ path, type, mode })),
+          git: git && {
+            root: git.root, head: git.head, branches: Object.fromEntries(git.branches), merging: git.merge !== null,
+            conflicts: [...git.conflicts],
+            remote: git.remote && { branches: Object.fromEntries(git.remote.branches), pulls: git.remote.pulls },
+          },
+        }),
+      };
+    },
+    readFile(sessionId, path) {
+      const session = sessions.get(sessionId);
+      if (!session) return missing();
+      const found = checkPath(path) ? readFile(session.state, path) : fail('INVALID_ARGUMENT');
+      return found.code === 'OK'
+        ? { code: 'OK', revision: session.revision, data: { path: found.path, text: found.node.text } }
+        : failed(session, found);
+    },
+    writeFile: (sessionId, expectedRevision, path, text) => update(sessionId, expectedRevision, state => {
+      if (!checkPath(path) || typeof text !== 'string' || !text.isWellFormed()) return fail('INVALID_ARGUMENT');
+      const written = writeFile(state, path, text);
+      return written.code === 'OK' ? ok({ data: { path: written.path } }) : written;
+    }),
+    removeFile: (sessionId, expectedRevision, path) => update(sessionId, expectedRevision, state => {
+      const removed = checkPath(path) ? removePath(state, path) : fail('INVALID_ARGUMENT');
+      return removed.code === 'OK' ? ok({ data: { path: removed.removed[0] } }) : removed;
+    }),
+    openPull: (sessionId, expectedRevision, pull) => update(sessionId, expectedRevision, state => openPull(state, pull)),
+    // NPC は、シナリオの規則のうち PR の内容が満たさないものを指摘する。
+    requestReview: (sessionId, expectedRevision, number) => update(sessionId, expectedRevision, (state, { scenario }) => {
+      if (!state.git?.remote) return fail('NO_REMOTE');
+      const findings = (scenario.review?.rules ?? [])
+        .filter(({ condition }) => unmetConditions(condition, state).length)
+        .map(({ condition, comment }) => ({ id: condition.id, comment }));
+      return reviewPull(state, number, findings, scenario.review?.reviewer ?? 'npc:reviewer');
+    }),
+    mergePull: (sessionId, expectedRevision, number) => update(sessionId, expectedRevision, state =>
+      state.git?.remote ? mergePull(state, number) : fail('NO_REMOTE')),
+  };
+}

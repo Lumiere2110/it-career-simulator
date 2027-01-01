@@ -1,0 +1,113 @@
+{
+  "taskId": "DBE-DRAFT-WINDOW",
+  "cases": [
+    {
+      "id": "sample",
+      "visible": true,
+      "setup": [
+        "CREATE TABLE monthly_sales (branch TEXT NOT NULL, month TEXT NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY (branch, month));",
+        "INSERT INTO monthly_sales VALUES ('富山', '2026-10', 100), ('富山', '2026-11', 150), ('富山', '2026-12', 120), ('金沢', '2026-11', 80), ('金沢', '2026-12', 80);"
+      ],
+      "checks": [
+        {
+          "type": "unchanged",
+          "feedback": "集計だけの業務ですが、元のデータが変わっています。"
+        },
+        {
+          "type": "result",
+          "columns": [
+            "branch",
+            "month",
+            "amount",
+            "running_total",
+            "difference"
+          ],
+          "rows": [
+            [
+              "富山",
+              "2026-10",
+              100,
+              100,
+              null
+            ],
+            [
+              "富山",
+              "2026-11",
+              150,
+              250,
+              50
+            ],
+            [
+              "富山",
+              "2026-12",
+              120,
+              370,
+              -30
+            ],
+            [
+              "金沢",
+              "2026-11",
+              80,
+              80,
+              null
+            ],
+            [
+              "金沢",
+              "2026-12",
+              80,
+              160,
+              0
+            ]
+          ],
+          "options": {},
+          "feedback": "支店ごとに区切り、月の順に計算しているか確かめてください。"
+        }
+      ]
+    },
+    {
+      "id": "unsorted",
+      "visible": false,
+      "setup": [
+        "CREATE TABLE monthly_sales (branch TEXT NOT NULL, month TEXT NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY (branch, month));",
+        "INSERT INTO monthly_sales VALUES ('B', '2027-01', 5), ('A', '2026-12', 7), ('B', '2026-12', 9);"
+      ],
+      "checks": [
+        {
+          "type": "result",
+          "columns": [
+            "branch",
+            "month",
+            "amount",
+            "running_total",
+            "difference"
+          ],
+          "rows": [
+            [
+              "A",
+              "2026-12",
+              7,
+              7,
+              null
+            ],
+            [
+              "B",
+              "2026-12",
+              9,
+              9,
+              null
+            ],
+            [
+              "B",
+              "2027-01",
+              5,
+              14,
+              -4
+            ]
+          ],
+          "options": {},
+          "feedback": "登録された順ではなく、月の順に計算してください。"
+        }
+      ]
+    }
+  ]
+}
