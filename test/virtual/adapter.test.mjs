@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { createGame, dispatch, restore, serialize } from '../../src/core/game.mjs';
 import { createWorkspaceAdapter, evaluateSqlTask, toPackTask } from '../../src/virtual/adapter.mjs';
-import { nodeEngine } from './support/node-engine.mjs';
+import { wasmEngine } from './support/wasm-engine.mjs';
 
 const directory = new URL('../../src/virtual/training/', import.meta.url);
 const load = (kind, id) => JSON.parse(readFileSync(new URL(`${kind}/${id}.json`, directory), 'utf8'));
@@ -30,9 +30,9 @@ test('端末の業務は、状態の JSON だけで続きから操作できる',
 test('SQL の業務は、非公開ケースの失敗を件数だけで返す', () => {
   const cases = load('cases', 'DBE-01');
   const fixed = "SELECT '2026-10' AS month, 2 AS order_count, 6200 AS total_sales UNION ALL SELECT '2026-11', 1, 1500 UNION ALL SELECT '2026-12', 1, 4000";
-  const report = evaluateSqlTask(cases, fixed, nodeEngine);
+  const report = evaluateSqlTask(cases, fixed, wasmEngine);
   assert.deepEqual([report.passed, report.cases, report.hiddenFailures], [false, [{ id: 'sample', public: true, passed: true }], 3]);
-  assert.equal(evaluateSqlTask(cases, fixed, nodeEngine, true).passed, true);
+  assert.equal(evaluateSqlTask(cases, fixed, wasmEngine, true).passed, true);
 });
 
 test('変換した教材を、ゲーム基盤の教材パックとして開始・編集・保存できる', () => {

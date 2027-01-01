@@ -1,5 +1,5 @@
 // SQL 文の分割・分類・制限。構文の正しさは SQLite に任せ、ここでは
-// 「仮想 DB の外に出る操作」と「止められなくなる操作」を実行前に断る。
+// 仮想 DB の外に出る操作と、設定を変える操作を実行前に断る。長い検索はエンジンが時間で止める。
 
 export function tokenize(sql) {
   const tokens = [];
@@ -47,33 +47,7 @@ const PRAGMAS = ['TABLE_INFO', 'INDEX_LIST', 'INDEX_INFO', 'FOREIGN_KEY_LIST', '
 const FUNCTIONS = ['LOAD_EXTENSION', 'READFILE', 'WRITEFILE', 'EDIT', 'RANDOMBLOB', 'ZEROBLOB'];
 const POSTGRES_ONLY = ['GRANT', 'REVOKE', 'TRUNCATE', 'MERGE', 'COPY', 'CALL', 'DO', 'LOCK', 'SET', 'SHOW', 'COMMENT'];
 
-const closing = (tokens, open) => {
-  let depth = 0;
-  for (let i = open; i < tokens.length; i += 1) {
-    if (tokens[i].text === '(') depth += 1;
-    if (tokens[i].text === ')' && (depth -= 1) === 0) return i;
-  }
-  return tokens.length;
-};
 const nameOf = token => token?.type === 'quoted' ? token.text.slice(1, -1).toUpperCase() : token?.upper;
-
-// 自分自身を参照する CTE は終わらないことがあり、同期実行の SQLite は途中で止められない。
-function hasRecursiveCte(tokens) {
-  return tokens.some((token, i) => {
-    if (token.upper !== 'AS') return false;
-    let open = i + 1;
-    while (['NOT', 'MATERIALIZED'].includes(tokens[open]?.upper)) open += 1;
-    if (tokens[open]?.text !== '(') return false;
-    let before = i - 1;
-    if (tokens[before]?.text === ')') {
-      while (before > 0 && tokens[before].text !== '(') before -= 1;
-      before -= 1;
-    }
-    const name = nameOf(tokens[before]);
-    return tokens.slice(open, closing(tokens, open)).some((item, k, body) => nameOf(item) === name
-      && (['FROM', 'JOIN'].includes(body[k - 1]?.upper) || body[k - 1]?.text === ','));
-  });
-}
 
 export function classify({ tokens }) {
   const first = tokens[0].upper;
@@ -96,9 +70,6 @@ export function classify({ tokens }) {
   if (first === 'CREATE' && tokens[1]?.upper === 'VIRTUAL') return refuse('FORBIDDEN_SQL', 'CREATE VIRTUAL TABLE');
   const called = tokens.find(token => FUNCTIONS.includes(nameOf(token)) || /^PRAGMA_/.test(nameOf(token)));
   if (called) return refuse('FORBIDDEN_SQL', called.text);
-  if (tokens.some(token => token.upper === 'RECURSIVE') || hasRecursiveCte(tokens)) {
-    return refuse('UNSUPPORTED_SQL', 'WITH RECURSIVE');
-  }
   return { code: 'OK', kind };
 }
 
@@ -108,6 +79,7 @@ const DIFFERENCES = [
   [/\b(STRFTIME|JULIANDAY|UNIXEPOCH|DATETIME)\s*\(/i, 'strftime などは SQLite の日付関数です。PostgreSQL では date_trunc や to_char を使います。'],
   [/\b(IFNULL|GROUP_CONCAT|TOTAL|IIF)\s*\(/i, 'IFNULL・GROUP_CONCAT などは PostgreSQL にありません。COALESCE・string_agg などを使います。'],
   [/\b(INSERT\s+OR\s+\w+|REPLACE\s+INTO)\b/i, 'INSERT OR ... と REPLACE は SQLite の構文です。PostgreSQL では INSERT ... ON CONFLICT を使います。'],
+  [/\bRANDOM\s*\(/i, 'SQLite の random() は大きな整数、PostgreSQL の random() は 0 以上 1 未満の小数を返します。'],
   [/\bPRAGMA\b/i, 'PRAGMA は SQLite 専用です。PostgreSQL では information_schema などを調べます。'],
   [/\b(VAR)?CHAR\s*\(\s*\d+\s*\)/i, 'SQLite は VARCHAR(n) の長さを検査しません。PostgreSQL では超えるとエラーになります。'],
   [/\b(SERIAL|BIGSERIAL)\b/i, 'SQLite は SERIAL を知らず、自動採番になりません。INTEGER PRIMARY KEY を使ってください。'],
