@@ -1,0 +1,177 @@
+{
+  "taskId": "DBE-13",
+  "cases": [
+    {
+      "id": "restore",
+      "visible": true,
+      "step": "restore",
+      "setup": [
+        "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL, status TEXT NOT NULL);",
+        "CREATE TABLE orders_backup (order_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL, status TEXT NOT NULL);",
+        "CREATE TABLE change_log (seq INTEGER PRIMARY KEY, changed_at TEXT NOT NULL, op TEXT NOT NULL, order_id INTEGER NOT NULL, amount INTEGER, status TEXT);",
+        "INSERT INTO orders_backup VALUES (1, 1000, 'open'), (2, 2000, 'open'), (3, 3000, 'open');",
+        "INSERT INTO change_log VALUES",
+        "  (1, '2026-12-25 09:10:00', 'U', 1, 1000, 'paid'), (2, '2026-12-25 10:00:00', 'I', 4, 4000, 'open'), (3, '2026-12-25 11:30:00', 'D', 3, NULL, NULL),",
+        "  (4, '2026-12-25 13:20:00', 'U', 4, 4500, 'open'), (5, '2026-12-25 13:20:00', 'U', 4, 4500, 'paid'),",
+        "  (6, '2026-12-25 14:05:00', 'D', 1, NULL, NULL), (7, '2026-12-25 14:05:00', 'D', 4, NULL, NULL), (8, '2026-12-25 14:30:00', 'I', 5, 500, 'open');",
+        "INSERT INTO orders VALUES (2, 2000, 'open'), (5, 500, 'open');"
+      ],
+      "checks": [
+        {
+          "type": "changes",
+          "allowNewTables": true,
+          "changes": [],
+          "feedback": "今の orders・控え・変更の記録は変えません。復旧した内容は orders_restored に入れてください。"
+        },
+        {
+          "type": "state",
+          "sql": "SELECT order_id, amount, status FROM orders_restored",
+          "columns": [
+            "order_id",
+            "amount",
+            "status"
+          ],
+          "rows": [
+            [
+              1,
+              1000,
+              "paid"
+            ],
+            [
+              2,
+              2000,
+              "open"
+            ],
+            [
+              4,
+              4500,
+              "paid"
+            ]
+          ],
+          "options": {},
+          "feedback": "復旧した内容が、14:05:00 の直前の状態と一致しません。控えの後の追加・更新・削除を、seq の順に反映してください。"
+        }
+      ]
+    },
+    {
+      "id": "lost",
+      "visible": true,
+      "sequence": [
+        {
+          "step": "restore"
+        },
+        {
+          "step": "lost"
+        }
+      ],
+      "setup": [
+        "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL, status TEXT NOT NULL);",
+        "CREATE TABLE orders_backup (order_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL, status TEXT NOT NULL);",
+        "CREATE TABLE change_log (seq INTEGER PRIMARY KEY, changed_at TEXT NOT NULL, op TEXT NOT NULL, order_id INTEGER NOT NULL, amount INTEGER, status TEXT);",
+        "INSERT INTO orders_backup VALUES (1, 1000, 'open'), (2, 2000, 'open'), (3, 3000, 'open');",
+        "INSERT INTO change_log VALUES",
+        "  (1, '2026-12-25 09:10:00', 'U', 1, 1000, 'paid'), (2, '2026-12-25 10:00:00', 'I', 4, 4000, 'open'), (3, '2026-12-25 11:30:00', 'D', 3, NULL, NULL),",
+        "  (4, '2026-12-25 13:20:00', 'U', 4, 4500, 'open'), (5, '2026-12-25 13:20:00', 'U', 4, 4500, 'paid'),",
+        "  (6, '2026-12-25 14:05:00', 'D', 1, NULL, NULL), (7, '2026-12-25 14:05:00', 'D', 4, NULL, NULL), (8, '2026-12-25 14:30:00', 'I', 5, 500, 'open');",
+        "INSERT INTO orders VALUES (2, 2000, 'open'), (5, 500, 'open');"
+      ],
+      "checks": [
+        {
+          "type": "changes",
+          "allowNewTables": true,
+          "changes": [],
+          "feedback": "今の orders・控え・変更の記録は変えません。復旧した内容は orders_restored に入れてください。"
+        },
+        {
+          "type": "result",
+          "columns": [
+            "order_id",
+            "amount",
+            "status"
+          ],
+          "rows": [
+            [
+              1,
+              1000,
+              "paid"
+            ],
+            [
+              4,
+              4500,
+              "paid"
+            ]
+          ],
+          "options": {
+            "rowOrder": true
+          },
+          "feedback": "失われた注文の一覧が一致しません。復旧した表と今の表を比べてください。"
+        }
+      ]
+    },
+    {
+      "id": "other-log",
+      "visible": false,
+      "sequence": [
+        {
+          "step": "restore"
+        },
+        {
+          "step": "lost"
+        }
+      ],
+      "setup": [
+        "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL, status TEXT NOT NULL);",
+        "CREATE TABLE orders_backup (order_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL, status TEXT NOT NULL);",
+        "CREATE TABLE change_log (seq INTEGER PRIMARY KEY, changed_at TEXT NOT NULL, op TEXT NOT NULL, order_id INTEGER NOT NULL, amount INTEGER, status TEXT);",
+        "INSERT INTO orders_backup VALUES (10, 1, 'open'), (11, 2, 'open');",
+        "INSERT INTO change_log VALUES (1, '2026-12-25 00:30:00', 'D', 10, NULL, NULL), (2, '2026-12-25 01:00:00', 'I', 10, 9, 'open'), (3, '2026-12-25 02:00:00', 'I', 12, 7, 'open'), (4, '2026-12-25 03:00:00', 'D', 12, NULL, NULL),",
+        "  (5, '2026-12-25 14:04:59', 'U', 11, 3, 'paid'), (6, '2026-12-25 14:05:00', 'D', 10, NULL, NULL), (7, '2026-12-25 14:05:00', 'D', 11, NULL, NULL), (8, '2026-12-25 15:00:00', 'I', 11, 8, 'open');",
+        "INSERT INTO orders VALUES (11, 8, 'open');"
+      ],
+      "checks": [
+        {
+          "type": "state",
+          "sql": "SELECT order_id, amount, status FROM orders_restored",
+          "columns": [
+            "order_id",
+            "amount",
+            "status"
+          ],
+          "rows": [
+            [
+              10,
+              9,
+              "open"
+            ],
+            [
+              11,
+              3,
+              "paid"
+            ]
+          ],
+          "options": {},
+          "feedback": "別の記録では復旧できません。削除の後の再登録、追加の後の削除、14:04:59 の更新を確かめてください。"
+        },
+        {
+          "type": "result",
+          "columns": [
+            "order_id",
+            "amount",
+            "status"
+          ],
+          "rows": [
+            [
+              10,
+              9,
+              "open"
+            ]
+          ],
+          "options": {
+            "rowOrder": true
+          },
+          "feedback": "別の記録では、失われた注文の一覧が一致しません。"
+        }
+      ]
+    }
+  ]
+}

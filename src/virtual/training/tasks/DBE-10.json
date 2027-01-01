@@ -1,0 +1,79 @@
+{
+  "role": "database-engineer",
+  "phase": "work",
+  "prerequisites": [
+    "DBE-04"
+  ],
+  "id": "DBE-10",
+  "title": "実行計画の確認とインデックス",
+  "instructions": [
+    "注文が増えて、次の2つが遅くなりました。EXPLAIN QUERY PLAN で原因を調べ、改善してください。",
+    "",
+    "A. 顧客の注文画面（アプリの検索なので、SQL は変えられません）",
+    "   SELECT order_id, ordered_on, amount FROM orders WHERE customer_id = 42 ORDER BY ordered_on DESC LIMIT 20;",
+    "B. 2026年10月の集計（SQL を書き直せます）",
+    "   SELECT count(*) AS order_count, sum(amount) AS total FROM orders WHERE substr(ordered_on, 1, 7) = '2026-10';",
+    "",
+    "・索引は orders に2つまでです。索引が増えるほど、注文の登録が遅くなります。",
+    "・データと、B の結果は変えません。"
+  ],
+  "steps": [
+    {
+      "id": "index",
+      "title": "索引",
+      "prompt": "A と B に必要な索引を作る SQL を書いてください。"
+    },
+    {
+      "id": "query",
+      "title": "検索の書き直し",
+      "prompt": "B を、索引を使える書き方に直してください。列は order_count、total です。"
+    }
+  ],
+  "starter": {
+    "engine": "sqlite",
+    "setup": [
+      "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, ordered_on TEXT NOT NULL, amount INTEGER NOT NULL, memo TEXT NOT NULL);",
+      "INSERT INTO orders WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 6000)",
+      "SELECT x, x % 60, date('2026-01-01', '+' || (x * 7 % 365) || ' days'), 100 + x % 900, 'memo ' || x FROM n;"
+    ],
+    "editor": {
+      "index": [
+        "-- CREATE INDEX 名前 ON orders (...);"
+      ],
+      "query": [
+        "SELECT count(*) AS order_count, sum(amount) AS total FROM orders WHERE substr(ordered_on, 1, 7) = '2026-10';"
+      ]
+    }
+  },
+  "guidance": [
+    "検索の前に EXPLAIN QUERY PLAN を付けて実行します。SCAN は全件を読む、SEARCH は索引で必要な行だけを読む、という意味です。PostgreSQL では EXPLAIN を使い、表示も違います。",
+    "索引は、左の列から順に使われます。「等号で絞る列、並べ替える列」の順にすると、絞り込みと並べ替えの両方に使えます。",
+    "列を substr などの関数に入れると、その列の索引を使えません。「10月1日以上、11月1日未満」のように、列をそのまま比べます。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:support",
+      "name": "お客様窓口",
+      "text": "注文の画面がなかなか出なくて、電話の相手をお待たせしています。"
+    },
+    {
+      "speaker": "npc:senior-dbe",
+      "name": "先輩エンジニア",
+      "text": "思いつきで索引を増やさず、実行計画を見て、どの検索のための索引か説明できるようにしよう。"
+    }
+  ],
+  "fidelity": {
+    "level": "partial",
+    "notes": [
+      "実行計画は SQLite のものです。PostgreSQL の EXPLAIN（ANALYZE）や統計情報とは、表示も選び方も違います。"
+    ]
+  },
+  "review": {
+    "reviewer": "npc:senior-dbe",
+    "approved": "索引で必要な行だけを読めています。画面の応答と集計の時間を、改善の前後で比べておきましょう。"
+  },
+  "evaluator": {
+    "id": "virtual.sql",
+    "cases": "DBE-10"
+  }
+}

@@ -1,0 +1,100 @@
+{
+  "role": "database-engineer",
+  "phase": "work",
+  "prerequisites": [
+    "DBE-10"
+  ],
+  "id": "DBE-15",
+  "title": "複合的な性能障害の改善",
+  "instructions": [
+    "問い合わせ管理の画面が、全体に遅くなっています。原因は1つではありません。EXPLAIN QUERY PLAN と索引の一覧を調べて、まとめて改善してください。",
+    "",
+    "A. 一覧画面（SQL を書き直せます）",
+    "SELECT t.ticket_id, t.opened_on,",
+    "  (SELECT count(*) FROM comments c WHERE c.ticket_id = t.ticket_id) AS comment_count,",
+    "  (SELECT max(c.posted_at) FROM comments c WHERE c.ticket_id = t.ticket_id) AS last_posted_at",
+    "FROM tickets t",
+    "WHERE lower(t.status) = 'open' AND substr(t.opened_on, 1, 7) = '2026-12'",
+    "ORDER BY t.opened_on, t.ticket_id;",
+    "",
+    "B. 問い合わせの詳細画面（SQL は変えられません）",
+    "   SELECT comment_id, posted_at, body FROM comments WHERE ticket_id = 77 ORDER BY posted_at;",
+    "",
+    "C. 問い合わせの登録が遅い。索引が多すぎるようです。索引を使う検索は A と B だけです。",
+    "",
+    "・索引は、表ごとに1つまでにします。今ある索引は消してかまいません。",
+    "・データと、A の結果は変えません。"
+  ],
+  "steps": [
+    {
+      "id": "index",
+      "title": "索引の整理",
+      "prompt": "要らない索引を消し、A と B に必要な索引を作る SQL を書いてください。"
+    },
+    {
+      "id": "query",
+      "title": "一覧の書き直し",
+      "prompt": "A を、索引を使える書き方に直してください。列と並び順は変えません。"
+    }
+  ],
+  "starter": {
+    "engine": "sqlite",
+    "setup": [
+      "CREATE TABLE tickets (ticket_id INTEGER PRIMARY KEY, status TEXT NOT NULL, opened_on TEXT NOT NULL, title TEXT NOT NULL);",
+      "CREATE TABLE comments (comment_id INTEGER PRIMARY KEY, ticket_id INTEGER NOT NULL REFERENCES tickets (ticket_id), posted_at TEXT NOT NULL, body TEXT NOT NULL);",
+      "CREATE INDEX tickets_status ON tickets (status);",
+      "CREATE INDEX tickets_status_copy ON tickets (status);",
+      "CREATE INDEX tickets_title ON tickets (title);",
+      "INSERT INTO tickets WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 2000)",
+      "SELECT x, CASE WHEN x % 4 = 0 THEN 'closed' ELSE 'open' END, date('2026-01-01', '+' || (x * 11 % 365) || ' days'), 'ticket ' || x FROM n;",
+      "INSERT INTO comments WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 4000)",
+      "SELECT x, 1 + x * 13 % 1700, date('2026-06-01', '+' || (x % 200) || ' days') || ' 09:00', 'comment ' || x FROM n;"
+    ],
+    "editor": {
+      "index": [
+        "-- DROP INDEX 名前;",
+        "-- CREATE INDEX 名前 ON 表 (...);"
+      ],
+      "query": [
+        "SELECT t.ticket_id, t.opened_on,",
+        "  (SELECT count(*) FROM comments c WHERE c.ticket_id = t.ticket_id) AS comment_count,",
+        "  (SELECT max(c.posted_at) FROM comments c WHERE c.ticket_id = t.ticket_id) AS last_posted_at",
+        "FROM tickets t",
+        "WHERE lower(t.status) = 'open' AND substr(t.opened_on, 1, 7) = '2026-12'",
+        "ORDER BY t.opened_on, t.ticket_id;"
+      ]
+    }
+  },
+  "guidance": [
+    "SELECT name, tbl_name, sql FROM sqlite_schema WHERE type = 'index' で、今ある索引を調べられます（PostgreSQL では pg_indexes）。",
+    "一覧は、問い合わせ1件ごとに comments を全部読んでいます。comments に、どの列の索引が必要でしょうか。",
+    "status を lower、opened_on を substr に入れているため、索引があっても使えません。status は小文字だけで登録されています。",
+    "「等号で絞る status、範囲で絞る opened_on」の順の索引が1つあれば、status だけの索引は要りません。comments は「ticket_id、posted_at」の順なら、絞り込みと並べ替えの両方に使えます。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:support",
+      "name": "お客様窓口",
+      "text": "一覧も詳細も遅いし、登録にも時間がかかります。先週から問い合わせが急に増えました。"
+    },
+    {
+      "speaker": "npc:senior-dbe",
+      "name": "先輩エンジニア",
+      "text": "一度に全部変えると、何が効いたか分からなくなる。1つ直すごとに計画を見直そう。"
+    }
+  ],
+  "fidelity": {
+    "level": "partial",
+    "notes": [
+      "処理量は SQLite の命令数で測ります。実際の待ち時間、同時アクセス、キャッシュ、ディスクの影響は再現しません。"
+    ]
+  },
+  "review": {
+    "reviewer": "npc:senior-dbe",
+    "approved": "原因を1つずつ切り分けて直せました。改善前後の数字と、消した索引の理由を報告書に残しましょう。"
+  },
+  "evaluator": {
+    "id": "virtual.sql",
+    "cases": "DBE-15"
+  }
+}

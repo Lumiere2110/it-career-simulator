@@ -68,7 +68,9 @@ export async function createWasmEngine({ wasm, now, limits = ENGINE_LIMITS }) {
               bytes += row.reduce((sum, value) => sum + sizeOf(value), 0);
               rows.push(row);
             }
-            return { columns, rows, truncated };
+            // SQLite の仮想機械が進めた命令の数。速さの目安で、端末の性能に左右されない。
+            const steps = capi.sqlite3_stmt_status(statement.pointer, capi.SQLITE_STMTSTATUS_VM_STEP, 0);
+            return { columns, rows, truncated, steps };
           } catch (error) {
             throw new Error(String(error?.message ?? error).replace(/^SQLITE_\w+: sqlite3 result code \d+: /, ''));
           } finally {

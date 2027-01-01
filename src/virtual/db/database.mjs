@@ -52,11 +52,11 @@ export function createDatabase(engine) {
     if (checked.code !== 'OK') return { ...checked, sql: statement.text, message: '' };
     const inTransaction = connection.inTransaction();
     try {
-      const { columns, rows, truncated } = run(statement.text, params, DB_LIMITS.rows);
+      const { columns, rows, truncated, steps } = run(statement.text, params, DB_LIMITS.rows);
       const changes = checked.kind === 'change' ? Number(all('SELECT changes()')[0][0]) : null;
       events.push({ kind: checked.kind, changes, inTransaction, tables: tables().filter(name =>
         statement.tokens.some(token => token.text.replace(/^["`[]|["`\]]$/g, '').toLowerCase() === name.toLowerCase())) });
-      return { code: 'OK', kind: checked.kind, sql: statement.text, columns, rows, truncated, changes };
+      return { code: 'OK', kind: checked.kind, sql: statement.text, columns, rows, truncated, changes, steps };
     } catch (error) {
       return { ...describeSqlError(error), sql: statement.text };
     }

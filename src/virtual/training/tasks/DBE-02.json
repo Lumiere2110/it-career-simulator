@@ -1,0 +1,59 @@
+{
+  "role": "database-engineer",
+  "phase": "work",
+  "prerequisites": [
+    "DBE-01"
+  ],
+  "id": "DBE-02",
+  "title": "未購入顧客の抽出",
+  "instructions": [
+    "2026年に一度も購入していない顧客の一覧を出す SQL を1つ書いてください。",
+    "",
+    "列は左から customer_id、name です。customer_id の小さい順に並べます。",
+    "・2026-01-01 から 2026-12-31 までの注文を調べます。",
+    "・status が cancelled の注文は、購入に数えません。",
+    "・退会した顧客（left_on に日付がある）は含めません。",
+    "・orders の customer_id は、会員登録をせずに買った注文では NULL です。",
+    "・元のデータは変更しません。"
+  ],
+  "starter": {
+    "engine": "sqlite",
+    "setup": [
+      "CREATE TABLE customers (customer_id INTEGER PRIMARY KEY, name TEXT NOT NULL, left_on TEXT);",
+      "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers (customer_id), ordered_on TEXT NOT NULL, status TEXT NOT NULL);",
+      "INSERT INTO customers VALUES (1, '青木', NULL), (2, '井上', NULL), (3, '上田', '2026-06-30'), (4, '江口', NULL), (5, '小川', NULL);",
+      "INSERT INTO orders VALUES (1, 1, '2026-03-01', 'paid'), (2, 2, '2026-04-01', 'cancelled'), (3, NULL, '2026-05-01', 'paid'), (4, 4, '2025-12-31', 'paid');"
+    ],
+    "editor": [
+      "SELECT c.customer_id, c.name",
+      "FROM customers c",
+      "-- ここに書く",
+      "ORDER BY c.customer_id;"
+    ]
+  },
+  "guidance": [
+    "「ない」ことを調べる方法は2つあります。LEFT JOIN で相手がいない行を残すか、NOT EXISTS で「該当する注文が存在しない」と書きます。",
+    "LEFT JOIN では、注文の条件を WHERE に書くと、注文のない顧客まで消えます。条件は ON に書き、WHERE では IS NULL だけを調べます。",
+    "NOT IN の中に NULL が1つでもあると、結果は0行になります。NULL を除くか、NOT EXISTS を使います。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:marketing",
+      "name": "販売促進担当",
+      "text": "今年まだお買い物のないお客様に、ご案内を送りたいんです。退会された方には送らないようにお願いします。"
+    },
+    {
+      "speaker": "npc:senior-dbe",
+      "name": "先輩エンジニア",
+      "text": "結果が0行のときは、本当にいないのか、NULL のせいで消えたのかを確かめてね。"
+    }
+  ],
+  "review": {
+    "reviewer": "npc:senior-dbe",
+    "approved": "対象の顧客を過不足なく出せています。案内の送付リストとして渡しましょう。"
+  },
+  "evaluator": {
+    "id": "virtual.sql",
+    "cases": "DBE-02"
+  }
+}

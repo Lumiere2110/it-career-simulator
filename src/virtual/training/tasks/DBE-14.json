@@ -1,0 +1,65 @@
+{
+  "role": "database-engineer",
+  "phase": "work",
+  "prerequisites": [
+    "DBE-09"
+  ],
+  "id": "DBE-14",
+  "title": "個人情報のマスキング",
+  "instructions": [
+    "分析の担当者に、顧客のデータを見せます。個人情報を隠した VIEW customers_masked を作ってください。列は左から次の5つです。",
+    "",
+    "・customer_id",
+    "・email_masked: 先頭の1文字、***、@ 以降（aoki@example.test なら a***@example.test）",
+    "・phone_masked: *** と、末尾の4桁（090-0000-1234 なら ***1234）",
+    "・birth_year: 生まれた年の4桁（文字列）",
+    "・city",
+    "",
+    "・名前は出しません。元の値が NULL なら、NULL のままにします。",
+    "・元の表は変更しません。後から増えた顧客も、自動で見えるようにします。"
+  ],
+  "starter": {
+    "engine": "sqlite",
+    "setup": [
+      "CREATE TABLE customers (customer_id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT, phone TEXT, birth_on TEXT, city TEXT NOT NULL);",
+      "INSERT INTO customers VALUES (1, '青木 花', 'aoki@example.test', '090-0000-1234', '1990-04-01', '富山市'), (2, '井上 空', 'inoue.sora@mail.example.test', '076-000-5678', '1985-12-31', '高岡市'), (3, '上田 海', NULL, NULL, NULL, '射水市');"
+    ],
+    "editor": [
+      "CREATE VIEW customers_masked AS",
+      "SELECT customer_id, city",
+      "FROM customers;"
+    ]
+  },
+  "guidance": [
+    "substr(文字列, 開始, 長さ) で一部を取り出せます。開始を -4 にすると、末尾から4文字です（PostgreSQL では right(文字列, 4)）。",
+    "instr(email, '@') で @ の位置が分かります（PostgreSQL では strpos）。",
+    "|| でつなぐ値に NULL が1つでもあると、全体が NULL になります。元の値がないことを、そのまま残せます。",
+    "表ではなく VIEW にすると、元の表に増えた行もすぐ見えます。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:analyst",
+      "name": "分析担当",
+      "text": "年代と地域の傾向を見たいだけなので、お名前や連絡先は要りません。"
+    },
+    {
+      "speaker": "npc:senior-dbe",
+      "name": "先輩エンジニア",
+      "text": "見えないように隠しても、組み合わせれば個人が分かることがある。渡す列は必要なものだけにしよう。"
+    }
+  ],
+  "fidelity": {
+    "level": "partial",
+    "notes": [
+      "SQLite には利用者ごとの権限がなく、元の表を読めないようにはできません。実務では、元の表の権限を外し、VIEW だけを読ませます（DBE-08）。"
+    ]
+  },
+  "review": {
+    "reviewer": "npc:senior-dbe",
+    "approved": "個人を特定しにくくし、分析に必要な情報は残せています。"
+  },
+  "evaluator": {
+    "id": "virtual.sql",
+    "cases": "DBE-14"
+  }
+}

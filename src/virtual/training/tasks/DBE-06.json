@@ -1,0 +1,51 @@
+{
+  "role": "database-engineer",
+  "phase": "work",
+  "prerequisites": [
+    "DBE-01"
+  ],
+  "id": "DBE-06",
+  "title": "支店別のランキング・累計・前月差",
+  "instructions": [
+    "monthly_sales から、支店ごとの売上の動きをまとめる SQL を1つ書いてください。元の行は1行も減らしません。",
+    "",
+    "列は左から次の6つです。並び順は問いません。",
+    "・branch、month、amount",
+    "・month_rank: その月の中での売上の順位。多い順に1から数え、同額は同じ順位にします。同額が2つあれば、次の順位は1つ飛びます（1位、1位、3位）。",
+    "・running_total: その支店の、その月までの累計",
+    "・difference: その支店の1つ前の記録との差。最初の月は NULL"
+  ],
+  "starter": {
+    "engine": "sqlite",
+    "setup": [
+      "CREATE TABLE monthly_sales (branch TEXT NOT NULL, month TEXT NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY (branch, month));",
+      "INSERT INTO monthly_sales VALUES ('富山', '2026-10', 100), ('富山', '2026-11', 150), ('富山', '2026-12', 120),",
+      "  ('金沢', '2026-10', 100), ('金沢', '2026-11', 80), ('金沢', '2026-12', 80), ('福井', '2026-10', 90), ('福井', '2026-11', 80), ('福井', '2026-12', 200);"
+    ],
+    "editor": [
+      "SELECT branch, month, amount",
+      "FROM monthly_sales;"
+    ]
+  },
+  "guidance": [
+    "GROUP BY は行をまとめますが、ウィンドウ関数は行を残したまま計算します。関数の後に OVER (...) を付けます。",
+    "PARTITION BY は計算の区切り、ORDER BY は計算の順です。順位は月ごと、累計と前月差は支店ごとに区切ります。",
+    "RANK は同額の後を飛ばし、DENSE_RANK は飛ばさず、ROW_NUMBER は同額でも別の番号を付けます。",
+    "SUM(...) OVER (... ORDER BY ...) で累計、LAG(列) OVER (...) で1つ前の行の値を取れます。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:sales-manager",
+      "name": "営業課長",
+      "text": "支店ごとの伸びと、毎月の順位を見たいです。同額なら同じ順位にしてください。"
+    }
+  ],
+  "review": {
+    "reviewer": "npc:senior-dbe",
+    "approved": "順位も累計も、区切りが正しくできています。会議の資料に使ってもらいましょう。"
+  },
+  "evaluator": {
+    "id": "virtual.sql",
+    "cases": "DBE-06"
+  }
+}

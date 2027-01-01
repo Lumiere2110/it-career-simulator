@@ -1,0 +1,320 @@
+{
+  "taskId": "DBE-04",
+  "cases": [
+    {
+      "id": "sample",
+      "visible": true,
+      "setup": [
+        "CREATE TABLE orders_flat (",
+        "  order_id INTEGER NOT NULL, line_no INTEGER NOT NULL, ordered_on TEXT NOT NULL, customer_email TEXT NOT NULL, customer_name TEXT NOT NULL,",
+        "  product_code TEXT NOT NULL, product_name TEXT NOT NULL, unit_price INTEGER NOT NULL, quantity INTEGER NOT NULL, PRIMARY KEY (order_id, line_no)",
+        ");",
+        "INSERT INTO orders_flat VALUES",
+        "  (1, 1, '2026-12-01', 'aoki@example.test', '青木', 'P-01', 'ノート', 200, 3), (1, 2, '2026-12-01', 'aoki@example.test', '青木', 'P-02', 'ペン', 120, 5),",
+        "  (2, 1, '2026-12-03', 'inoue@example.test', '井上', 'P-01', 'ノート', 200, 1), (3, 1, '2026-12-04', 'aoki@example.test', '青木', 'P-03', '付箋', 300, 2);"
+      ],
+      "checks": [
+        {
+          "type": "changes",
+          "allowNewTables": true,
+          "changes": [],
+          "feedback": "元の orders_flat が変わっています。"
+        },
+        {
+          "type": "state",
+          "sql": "SELECT i.order_id, i.line_no, o.ordered_on, c.email, c.name AS customer, p.product_code, p.name AS product, p.unit_price, i.quantity FROM order_items i JOIN orders o ON o.order_id = i.order_id JOIN customers c ON c.customer_id = o.customer_id JOIN products p ON p.product_code = i.product_code",
+          "columns": [
+            "order_id",
+            "line_no",
+            "ordered_on",
+            "email",
+            "customer",
+            "product_code",
+            "product",
+            "unit_price",
+            "quantity"
+          ],
+          "rows": [
+            [
+              1,
+              1,
+              "2026-12-01",
+              "aoki@example.test",
+              "青木",
+              "P-01",
+              "ノート",
+              200,
+              3
+            ],
+            [
+              1,
+              2,
+              "2026-12-01",
+              "aoki@example.test",
+              "青木",
+              "P-02",
+              "ペン",
+              120,
+              5
+            ],
+            [
+              2,
+              1,
+              "2026-12-03",
+              "inoue@example.test",
+              "井上",
+              "P-01",
+              "ノート",
+              200,
+              1
+            ],
+            [
+              3,
+              1,
+              "2026-12-04",
+              "aoki@example.test",
+              "青木",
+              "P-03",
+              "付箋",
+              300,
+              2
+            ]
+          ],
+          "options": {},
+          "feedback": "4つの表を結合しても、元の注文に戻りません。抜けた行や、別の顧客・商品につながった行がないか確かめてください。"
+        },
+        {
+          "type": "state",
+          "sql": "SELECT (SELECT count(*) FROM customers) AS customers, (SELECT count(*) FROM products) AS products, (SELECT count(*) FROM orders) AS orders, (SELECT count(*) FROM order_items) AS order_items",
+          "columns": [
+            "customers",
+            "products",
+            "orders",
+            "order_items"
+          ],
+          "rows": [
+            [
+              2,
+              3,
+              3,
+              4
+            ]
+          ],
+          "options": {},
+          "feedback": "表の行数が合いません。顧客は email ごと、商品は product_code ごと、注文は order_id ごとに1行にしてください。"
+        }
+      ]
+    },
+    {
+      "id": "er",
+      "visible": true,
+      "setup": [
+        "CREATE TABLE orders_flat (",
+        "  order_id INTEGER NOT NULL, line_no INTEGER NOT NULL, ordered_on TEXT NOT NULL, customer_email TEXT NOT NULL, customer_name TEXT NOT NULL,",
+        "  product_code TEXT NOT NULL, product_name TEXT NOT NULL, unit_price INTEGER NOT NULL, quantity INTEGER NOT NULL, PRIMARY KEY (order_id, line_no)",
+        ");",
+        "INSERT INTO orders_flat VALUES",
+        "  (1, 1, '2026-12-01', 'aoki@example.test', '青木', 'P-01', 'ノート', 200, 3), (1, 2, '2026-12-01', 'aoki@example.test', '青木', 'P-02', 'ペン', 120, 5),",
+        "  (2, 1, '2026-12-03', 'inoue@example.test', '井上', 'P-01', 'ノート', 200, 1), (3, 1, '2026-12-04', 'aoki@example.test', '青木', 'P-03', '付箋', 300, 2);"
+      ],
+      "checks": [
+        {
+          "type": "relations",
+          "relations": [
+            {
+              "from": "orders",
+              "columns": [
+                "customer_id"
+              ],
+              "to": "customers"
+            },
+            {
+              "from": "order_items",
+              "columns": [
+                "order_id"
+              ],
+              "to": "orders"
+            },
+            {
+              "from": "order_items",
+              "columns": [
+                "product_code"
+              ],
+              "to": "products"
+            }
+          ],
+          "feedback": "ER 図の線が足りません。orders から customers、order_items から orders と products への外部キーを付けてください。"
+        }
+      ]
+    },
+    {
+      "id": "same-name",
+      "visible": false,
+      "setup": [
+        "CREATE TABLE orders_flat (",
+        "  order_id INTEGER NOT NULL, line_no INTEGER NOT NULL, ordered_on TEXT NOT NULL, customer_email TEXT NOT NULL, customer_name TEXT NOT NULL,",
+        "  product_code TEXT NOT NULL, product_name TEXT NOT NULL, unit_price INTEGER NOT NULL, quantity INTEGER NOT NULL, PRIMARY KEY (order_id, line_no)",
+        ");",
+        "INSERT INTO orders_flat VALUES (7, 1, '2026-12-01', 'x@example.test', '佐藤', 'A', 'ケーブル', 900, 1), (7, 2, '2026-12-01', 'x@example.test', '佐藤', 'B', 'ケーブル', 1500, 2), (8, 1, '2026-12-01', 'y@example.test', '佐藤', 'B', 'ケーブル', 1500, 1);"
+      ],
+      "checks": [
+        {
+          "type": "state",
+          "sql": "SELECT i.order_id, i.line_no, o.ordered_on, c.email, c.name AS customer, p.product_code, p.name AS product, p.unit_price, i.quantity FROM order_items i JOIN orders o ON o.order_id = i.order_id JOIN customers c ON c.customer_id = o.customer_id JOIN products p ON p.product_code = i.product_code",
+          "columns": [
+            "order_id",
+            "line_no",
+            "ordered_on",
+            "email",
+            "customer",
+            "product_code",
+            "product",
+            "unit_price",
+            "quantity"
+          ],
+          "rows": [
+            [
+              7,
+              1,
+              "2026-12-01",
+              "x@example.test",
+              "佐藤",
+              "A",
+              "ケーブル",
+              900,
+              1
+            ],
+            [
+              7,
+              2,
+              "2026-12-01",
+              "x@example.test",
+              "佐藤",
+              "B",
+              "ケーブル",
+              1500,
+              2
+            ],
+            [
+              8,
+              1,
+              "2026-12-01",
+              "y@example.test",
+              "佐藤",
+              "B",
+              "ケーブル",
+              1500,
+              1
+            ]
+          ],
+          "options": {},
+          "feedback": "4つの表を結合しても、元の注文に戻りません。抜けた行や、別の顧客・商品につながった行がないか確かめてください。"
+        },
+        {
+          "type": "state",
+          "sql": "SELECT (SELECT count(*) FROM customers) AS customers, (SELECT count(*) FROM products) AS products, (SELECT count(*) FROM orders) AS orders, (SELECT count(*) FROM order_items) AS order_items",
+          "columns": [
+            "customers",
+            "products",
+            "orders",
+            "order_items"
+          ],
+          "rows": [
+            [
+              2,
+              2,
+              2,
+              3
+            ]
+          ],
+          "options": {},
+          "feedback": "表の行数が合いません。顧客は email ごと、商品は product_code ごと、注文は order_id ごとに1行にしてください。"
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "visible": false,
+      "setup": [
+        "CREATE TABLE orders_flat (",
+        "  order_id INTEGER NOT NULL, line_no INTEGER NOT NULL, ordered_on TEXT NOT NULL, customer_email TEXT NOT NULL, customer_name TEXT NOT NULL,",
+        "  product_code TEXT NOT NULL, product_name TEXT NOT NULL, unit_price INTEGER NOT NULL, quantity INTEGER NOT NULL, PRIMARY KEY (order_id, line_no)",
+        ");",
+        "INSERT INTO orders_flat VALUES",
+        "  (1, 1, '2026-12-01', 'aoki@example.test', '青木', 'P-01', 'ノート', 200, 3), (1, 2, '2026-12-01', 'aoki@example.test', '青木', 'P-02', 'ペン', 120, 5),",
+        "  (2, 1, '2026-12-03', 'inoue@example.test', '井上', 'P-01', 'ノート', 200, 1), (3, 1, '2026-12-04', 'aoki@example.test', '青木', 'P-03', '付箋', 300, 2);"
+      ],
+      "checks": [
+        {
+          "type": "probes",
+          "feedback": "必須・重複禁止・1以上・主キーの制約のどれかが足りません。",
+          "probes": [
+            {
+              "id": "email",
+              "sql": "INSERT INTO customers (customer_id, email, name) VALUES (99, 'aoki@example.test', 'x')",
+              "expect": [
+                "UNIQUE_VIOLATION"
+              ]
+            },
+            {
+              "id": "customer-name",
+              "sql": "INSERT INTO customers (customer_id, email, name) VALUES (99, 'z@example.test', NULL)",
+              "expect": [
+                "NOT_NULL_VIOLATION"
+              ]
+            },
+            {
+              "id": "product",
+              "sql": "INSERT INTO products (product_code, name, unit_price) VALUES ('P-01', 'x', 1)",
+              "expect": [
+                "UNIQUE_VIOLATION"
+              ]
+            },
+            {
+              "id": "price",
+              "sql": "INSERT INTO products (product_code, name, unit_price) VALUES ('P-99', 'x', NULL)",
+              "expect": [
+                "NOT_NULL_VIOLATION"
+              ]
+            },
+            {
+              "id": "customer",
+              "sql": "INSERT INTO orders (order_id, ordered_on, customer_id) VALUES (99, '2026-12-31', 98)",
+              "expect": [
+                "FOREIGN_KEY_VIOLATION"
+              ]
+            },
+            {
+              "id": "no-customer",
+              "sql": "INSERT INTO orders (order_id, ordered_on, customer_id) VALUES (99, '2026-12-31', NULL)",
+              "expect": [
+                "NOT_NULL_VIOLATION"
+              ]
+            },
+            {
+              "id": "quantity",
+              "sql": "INSERT INTO order_items (order_id, line_no, product_code, quantity) VALUES (1, 9, 'P-01', 0)",
+              "expect": [
+                "CHECK_VIOLATION"
+              ]
+            },
+            {
+              "id": "line",
+              "sql": "INSERT INTO order_items (order_id, line_no, product_code, quantity) VALUES (1, 1, 'P-01', 1)",
+              "expect": [
+                "UNIQUE_VIOLATION"
+              ]
+            },
+            {
+              "id": "valid",
+              "sql": "INSERT INTO order_items (order_id, line_no, product_code, quantity) VALUES (2, 2, 'P-02', 1)",
+              "expect": [
+                "OK"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

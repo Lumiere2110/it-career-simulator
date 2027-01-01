@@ -1,6 +1,7 @@
 // SQL を動かす Worker。画面とは sql-client.mjs を通して JSON だけをやり取りする。
 import { createDatabase } from '../db/database.mjs';
 import { createWasmEngine } from '../db/engine-wasm.mjs';
+import { erModel } from '../db/er.mjs';
 import { evaluateSqlTask } from '../adapter.mjs';
 
 let engine;
@@ -28,6 +29,7 @@ const methods = {
     return { ...result, checkpoint: result.results.some(item => item.kind !== 'query') ? checkpoint() : undefined };
   },
   schema: () => ({ code: 'OK', schema: database.schema() }),
+  er: () => ({ code: 'OK', model: erModel(database.schema()) }),
   dump: () => database.dump(),
   restore(dump) {
     const result = database.restore(dump);

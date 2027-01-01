@@ -1,0 +1,87 @@
+{
+  "status": "simulation",
+  "role": "database-engineer",
+  "phase": "work",
+  "prerequisites": [
+    "DBE-07",
+    "DBE-10"
+  ],
+  "id": "DBE-11",
+  "title": "デッドロックの調査と解消",
+  "instructions": [
+    "2つの送金が同時に動くと、ときどき片方が「deadlock detected」で失敗します。",
+    "",
+    "・取引 a: 口座1から口座2へ 3000 円を送る。",
+    "・取引 b: 口座2から口座1へ 500 円を送る。",
+    "",
+    "どの順で進んでもデッドロックにならないように、2つの取引を書き直してください。",
+    "・送金の金額と、それぞれ1つの取引で行うことは変えません。",
+    "・使える文は BEGIN、UPDATE、SELECT ... FOR UPDATE、SELECT、COMMIT です。"
+  ],
+  "steps": [
+    {
+      "id": "a",
+      "title": "取引 a",
+      "prompt": "口座1から口座2へ 3000 円を送る取引です。"
+    },
+    {
+      "id": "b",
+      "title": "取引 b",
+      "prompt": "口座2から口座1へ 500 円を送る取引です。"
+    }
+  ],
+  "starter": {
+    "engine": "sqlite",
+    "setup": [
+      "CREATE TABLE accounts (account_id INTEGER PRIMARY KEY, balance INTEGER NOT NULL CHECK (balance >= 0));",
+      "INSERT INTO accounts VALUES (1, 10000), (2, 8000), (3, 5000);"
+    ],
+    "editor": {
+      "a": [
+        "BEGIN;",
+        "UPDATE accounts SET balance = balance - 3000 WHERE account_id = 1;",
+        "UPDATE accounts SET balance = balance + 3000 WHERE account_id = 2;",
+        "COMMIT;"
+      ],
+      "b": [
+        "BEGIN;",
+        "UPDATE accounts SET balance = balance - 500 WHERE account_id = 2;",
+        "UPDATE accounts SET balance = balance + 500 WHERE account_id = 1;",
+        "COMMIT;"
+      ]
+    }
+  },
+  "guidance": [
+    "UPDATE した行は、取引が終わるまでロックされます。ほかの取引は、その行を変更できずに待ちます。",
+    "a が口座1、b が口座2をロックした後、互いに相手の口座を待つと、どちらも進めません。PostgreSQL は、片方を失敗させて解消します。",
+    "すべての取引が同じ順（たとえば口座番号の小さい順）でロックすれば、待つことはあっても、待ち合いにはなりません。",
+    "先に SELECT ... WHERE account_id IN (1, 2) ORDER BY account_id FOR UPDATE で、必要な行をまとめてロックする方法もあります。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:operations",
+      "name": "運用担当",
+      "text": "夕方の混む時間だけ、送金がときどき失敗します。もう一度押すと成功するんです。"
+    },
+    {
+      "speaker": "npc:senior-dbe",
+      "name": "先輩エンジニア",
+      "text": "失敗したらやり直す仕組みも要るけれど、まず起きにくい順番にしよう。"
+    }
+  ],
+  "fidelity": {
+    "level": "simulated",
+    "notes": [
+      "同時に動く取引の、行ロックの順だけを調べる模擬です。本物の PostgreSQL は動きません。",
+      "MVCC、分離レベル、ロックの待ち時間、自動の再実行は再現しません。"
+    ]
+  },
+  "review": {
+    "reviewer": "npc:senior-dbe",
+    "approved": "どの順で進んでも、待ち合いになりません。ロックの順の決まりを、ほかの送金処理にも広げましょう。"
+  },
+  "evaluator": {
+    "id": "virtual.sql",
+    "cases": "DBE-11"
+  }
+}

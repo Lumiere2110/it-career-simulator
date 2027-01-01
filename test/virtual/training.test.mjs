@@ -107,7 +107,8 @@ test('教材データ：公開と非公開の対応、ID、反応文がそろっ
     const [task, cases] = [load('tasks', id), load('cases', id)];
     for (const key of ['id', 'role', 'phase', 'title', 'instructions', 'prerequisites', 'starter', 'guidance', 'dialogue', 'review', 'evaluator']) assert.ok(key in task, `${id}.${key}`);
     assert.deepEqual([task.id, cases.taskId, task.evaluator.cases], [id, id, id]);
-    if (task.evaluator.id === 'virtual.sql') assert.ok(cases.cases.every(item => item.checks.length && item.checks.every(check => check.feedback)), id);
+    if (task.evaluator.id === 'virtual.postgres') assert.ok(cases.cases.every(item => item.probes.every(probe => probe.feedback)), id);
+    else if (task.evaluator.id === 'virtual.sql') assert.ok(cases.cases.every(item => item.checks.length && item.checks.every(check => check.feedback)), id);
     else assert.ok(workspace(id).unmet().every(unmet => cases.feedback[unmet]), id);
   }
 });

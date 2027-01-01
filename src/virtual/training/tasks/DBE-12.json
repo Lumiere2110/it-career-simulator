@@ -1,0 +1,89 @@
+{
+  "role": "database-engineer",
+  "phase": "work",
+  "prerequisites": [
+    "DBE-07",
+    "DBE-09"
+  ],
+  "id": "DBE-12",
+  "title": "止めずに進めるスキーマ移行",
+  "instructions": [
+    "products の価格は「12,800円」という文字列で、計算に使えません。数値の列 price_yen に移します。サービスは止められないので、3つの段階に分けて SQL を書いてください。",
+    "",
+    "段階の間に、アプリは次のように動きます。",
+    "・expand の後: 旧アプリは price_text だけに書く。新アプリは両方に書く。",
+    "・backfill の前に、旧アプリはすべて新アプリに入れ替わる。",
+    "・新アプリは price_text に「特価 9,500円」のような表示用の文字を入れることがある。その行の price_yen は正しい。",
+    "・contract の後: 新アプリは price_yen だけを使う。"
+  ],
+  "steps": [
+    {
+      "id": "expand",
+      "title": "広げる",
+      "prompt": "新しい列 price_yen を追加してください。旧アプリの登録も、続けて動くようにします。"
+    },
+    {
+      "id": "backfill",
+      "title": "埋める",
+      "prompt": "price_yen が空欄の行だけを、price_text から数値にして埋めてください。途中で失敗してもう一度動かしても、結果が変わらないようにします。"
+    },
+    {
+      "id": "contract",
+      "title": "縮める",
+      "prompt": "price_yen を必須・0以上にし、price_text をなくしてください。途中の状態がほかの利用者に見えないよう、1つの取引で行います。"
+    }
+  ],
+  "starter": {
+    "engine": "sqlite",
+    "setup": [
+      "CREATE TABLE products (product_id INTEGER PRIMARY KEY, name TEXT NOT NULL, price_text TEXT NOT NULL);",
+      "INSERT INTO products VALUES (1, 'りんご', '120円'), (2, '本棚', '12,800円'), (3, '机', '30,000円');"
+    ],
+    "editor": {
+      "expand": [
+        "ALTER TABLE products ...;"
+      ],
+      "backfill": [
+        "UPDATE products",
+        "SET price_yen = ...;"
+      ],
+      "contract": [
+        "BEGIN;",
+        "-- ここに書く",
+        "COMMIT;"
+      ]
+    }
+  },
+  "guidance": [
+    "一度に置き換えると、入れ替え中のアプリのどちらかが止まります。「増やす、埋める、減らす」に分けると、いつでも前の段階に戻れます。",
+    "replace(price_text, ',', '') で「,」を除けます。CAST(... AS INTEGER) で数値にします。WHERE price_yen IS NULL を付けると、何度動かしても同じ結果です。",
+    "SQLite は、後から列を必須にできません。制約の付いた新しい表を作って移し、古い表を消してから名前を変えます。PostgreSQL では ALTER COLUMN ... SET NOT NULL と DROP COLUMN が使えます。",
+    "行が多い本番では、埋める作業を少しずつに分けて、ロックの時間を短くします。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:app-developer",
+      "name": "アプリ開発者",
+      "text": "アプリの入れ替えは順番に進めるので、しばらく新旧の両方が動きます。"
+    },
+    {
+      "speaker": "npc:senior-dbe",
+      "name": "先輩エンジニア",
+      "text": "戻せる段階と戻せない段階を分けて考えよう。price_text を消した後は、控えがないと戻せないよ。"
+    }
+  ],
+  "fidelity": {
+    "level": "partial",
+    "notes": [
+      "アプリの入れ替えは、段階の間に決まった SQL を動かして表します。移行中のロックや、大量の行を分けて更新する動きは再現しません。"
+    ]
+  },
+  "review": {
+    "reviewer": "npc:senior-dbe",
+    "approved": "どの段階でもアプリを止めずに移行できました。次の段階に進む前に、毎回件数を確かめるのも忘れずに。"
+  },
+  "evaluator": {
+    "id": "virtual.sql",
+    "cases": "DBE-12"
+  }
+}

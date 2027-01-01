@@ -1,0 +1,352 @@
+{
+  "taskId": "DBE-12",
+  "cases": [
+    {
+      "id": "expand",
+      "visible": true,
+      "sequence": [
+        {
+          "step": "expand"
+        },
+        {
+          "sql": "INSERT INTO products (product_id, name, price_text) VALUES (14, '椅子', '8,000円')",
+          "feedback": "列を増やした後、price_yen を知らない旧アプリが商品を登録できなくなりました。最初は空欄を許してください。"
+        },
+        {
+          "sql": "INSERT INTO products (product_id, name, price_text, price_yen) VALUES (15, '棚', '特価 9,500円', 9500)",
+          "feedback": "新アプリが、price_text と price_yen の両方に書き込めません。"
+        }
+      ],
+      "setup": [
+        "CREATE TABLE products (product_id INTEGER PRIMARY KEY, name TEXT NOT NULL, price_text TEXT NOT NULL);",
+        "INSERT INTO products VALUES (1, 'りんご', '120円'), (2, '本棚', '12,800円'), (3, '机', '30,000円');"
+      ],
+      "checks": [
+        {
+          "type": "state",
+          "sql": "SELECT product_id, name, price_text, price_yen FROM products",
+          "columns": [
+            "product_id",
+            "name",
+            "price_text",
+            "price_yen"
+          ],
+          "rows": [
+            [
+              1,
+              "りんご",
+              "120円",
+              null
+            ],
+            [
+              2,
+              "本棚",
+              "12,800円",
+              null
+            ],
+            [
+              3,
+              "机",
+              "30,000円",
+              null
+            ],
+            [
+              14,
+              "椅子",
+              "8,000円",
+              null
+            ],
+            [
+              15,
+              "棚",
+              "特価 9,500円",
+              9500
+            ]
+          ],
+          "options": {},
+          "feedback": "追加した列のほかに、既存のデータが変わっています。price_yen は空欄のまま追加してください。"
+        }
+      ]
+    },
+    {
+      "id": "backfill",
+      "visible": true,
+      "sequence": [
+        {
+          "step": "expand"
+        },
+        {
+          "sql": "INSERT INTO products (product_id, name, price_text) VALUES (14, '椅子', '8,000円')",
+          "feedback": "列を増やした後、price_yen を知らない旧アプリが商品を登録できなくなりました。最初は空欄を許してください。"
+        },
+        {
+          "sql": "INSERT INTO products (product_id, name, price_text, price_yen) VALUES (15, '棚', '特価 9,500円', 9500)",
+          "feedback": "新アプリが、price_text と price_yen の両方に書き込めません。"
+        },
+        {
+          "step": "backfill"
+        },
+        {
+          "step": "backfill"
+        }
+      ],
+      "setup": [
+        "CREATE TABLE products (product_id INTEGER PRIMARY KEY, name TEXT NOT NULL, price_text TEXT NOT NULL);",
+        "INSERT INTO products VALUES (1, 'りんご', '120円'), (2, '本棚', '12,800円'), (3, '机', '30,000円');"
+      ],
+      "checks": [
+        {
+          "type": "state",
+          "sql": "SELECT product_id, name, price_text, price_yen FROM products",
+          "columns": [
+            "product_id",
+            "name",
+            "price_text",
+            "price_yen"
+          ],
+          "rows": [
+            [
+              1,
+              "りんご",
+              "120円",
+              120
+            ],
+            [
+              2,
+              "本棚",
+              "12,800円",
+              12800
+            ],
+            [
+              3,
+              "机",
+              "30,000円",
+              30000
+            ],
+            [
+              14,
+              "椅子",
+              "8,000円",
+              8000
+            ],
+            [
+              15,
+              "棚",
+              "特価 9,500円",
+              9500
+            ]
+          ],
+          "options": {},
+          "feedback": "価格の移し替えが正しくありません。「,」と「円」を除いて数値にし、price_yen が入っている行は変えないでください。"
+        }
+      ]
+    },
+    {
+      "id": "contract",
+      "visible": true,
+      "sequence": [
+        {
+          "step": "expand"
+        },
+        {
+          "sql": "INSERT INTO products (product_id, name, price_text) VALUES (14, '椅子', '8,000円')",
+          "feedback": "列を増やした後、price_yen を知らない旧アプリが商品を登録できなくなりました。最初は空欄を許してください。"
+        },
+        {
+          "sql": "INSERT INTO products (product_id, name, price_text, price_yen) VALUES (15, '棚', '特価 9,500円', 9500)",
+          "feedback": "新アプリが、price_text と price_yen の両方に書き込めません。"
+        },
+        {
+          "step": "backfill"
+        },
+        {
+          "step": "contract"
+        },
+        {
+          "sql": "INSERT INTO products (product_id, name, price_yen) VALUES (16, '棚板', 700)",
+          "feedback": "移行が終わった後、price_yen だけを使う新アプリが商品を登録できません。"
+        }
+      ],
+      "setup": [
+        "CREATE TABLE products (product_id INTEGER PRIMARY KEY, name TEXT NOT NULL, price_text TEXT NOT NULL);",
+        "INSERT INTO products VALUES (1, 'りんご', '120円'), (2, '本棚', '12,800円'), (3, '机', '30,000円');"
+      ],
+      "checks": [
+        {
+          "type": "state",
+          "sql": "SELECT product_id, name, price_yen FROM products",
+          "columns": [
+            "product_id",
+            "name",
+            "price_yen"
+          ],
+          "rows": [
+            [
+              1,
+              "りんご",
+              120
+            ],
+            [
+              2,
+              "本棚",
+              12800
+            ],
+            [
+              3,
+              "机",
+              30000
+            ],
+            [
+              14,
+              "椅子",
+              8000
+            ],
+            [
+              15,
+              "棚",
+              9500
+            ],
+            [
+              16,
+              "棚板",
+              700
+            ]
+          ],
+          "options": {},
+          "feedback": "移行後の商品が一致しません。行や価格が失われていないか確かめてください。"
+        },
+        {
+          "type": "probes",
+          "feedback": "price_yen を必須・0以上にし、price_text をなくしてください。",
+          "probes": [
+            {
+              "id": "null",
+              "sql": "INSERT INTO products (product_id, name, price_yen) VALUES (99, 'x', NULL)",
+              "expect": [
+                "NOT_NULL_VIOLATION"
+              ]
+            },
+            {
+              "id": "missing",
+              "sql": "INSERT INTO products (product_id, name) VALUES (99, 'x')",
+              "expect": [
+                "NOT_NULL_VIOLATION"
+              ]
+            },
+            {
+              "id": "negative",
+              "sql": "INSERT INTO products (product_id, name, price_yen) VALUES (99, 'x', -1)",
+              "expect": [
+                "CHECK_VIOLATION"
+              ]
+            },
+            {
+              "id": "zero",
+              "sql": "INSERT INTO products (product_id, name, price_yen) VALUES (99, 'x', 0)",
+              "expect": [
+                "OK"
+              ]
+            },
+            {
+              "id": "name",
+              "sql": "INSERT INTO products (product_id, name, price_yen) VALUES (99, NULL, 1)",
+              "expect": [
+                "NOT_NULL_VIOLATION"
+              ]
+            },
+            {
+              "id": "id",
+              "sql": "INSERT INTO products (product_id, name, price_yen) VALUES (1, 'x', 1)",
+              "expect": [
+                "UNIQUE_VIOLATION"
+              ]
+            },
+            {
+              "id": "old-column",
+              "sql": "SELECT price_text FROM products",
+              "expect": [
+                "UNKNOWN_COLUMN"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "other-prices",
+      "visible": false,
+      "sequence": [
+        {
+          "step": "expand"
+        },
+        {
+          "sql": "INSERT INTO products (product_id, name, price_text) VALUES (14, '椅子', '8,000円')",
+          "feedback": "列を増やした後、price_yen を知らない旧アプリが商品を登録できなくなりました。最初は空欄を許してください。"
+        },
+        {
+          "sql": "INSERT INTO products (product_id, name, price_text, price_yen) VALUES (15, '棚', '特価 9,500円', 9500)",
+          "feedback": "新アプリが、price_text と price_yen の両方に書き込めません。"
+        },
+        {
+          "step": "backfill"
+        },
+        {
+          "step": "contract"
+        },
+        {
+          "sql": "INSERT INTO products (product_id, name, price_yen) VALUES (16, '棚板', 700)",
+          "feedback": "移行が終わった後、price_yen だけを使う新アプリが商品を登録できません。"
+        }
+      ],
+      "setup": [
+        "CREATE TABLE products (product_id INTEGER PRIMARY KEY, name TEXT NOT NULL, price_text TEXT NOT NULL);",
+        "INSERT INTO products VALUES (70, 'A', '0円'), (71, 'B', '1,234,567円'), (72, 'C', '9円');"
+      ],
+      "checks": [
+        {
+          "type": "state",
+          "sql": "SELECT product_id, name, price_yen FROM products",
+          "columns": [
+            "product_id",
+            "name",
+            "price_yen"
+          ],
+          "rows": [
+            [
+              14,
+              "椅子",
+              8000
+            ],
+            [
+              15,
+              "棚",
+              9500
+            ],
+            [
+              16,
+              "棚板",
+              700
+            ],
+            [
+              70,
+              "A",
+              0
+            ],
+            [
+              71,
+              "B",
+              1234567
+            ],
+            [
+              72,
+              "C",
+              9
+            ]
+          ],
+          "options": {},
+          "feedback": "別の商品で価格が変わります。「,」が2つある価格や 0 円も確かめてください。"
+        }
+      ]
+    }
+  ]
+}
