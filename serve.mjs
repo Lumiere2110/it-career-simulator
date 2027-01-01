@@ -46,6 +46,10 @@ routes.set('/sqlite/sql-wasm.js', ['node_modules/sql.js/dist/sql-wasm.js', 'text
 routes.set('/sqlite/sql-wasm.wasm', ['node_modules/sql.js/dist/sql-wasm.wasm', 'application/wasm']);
 
 createServer(async (request, response) => {
+  if (request.method === 'GET' && request.url === '/favicon.ico') {
+    response.writeHead(204).end();
+    return;
+  }
   const entry = request.method === 'GET' && routes.get(request.url);
   if (!entry) { response.writeHead(404).end(); return; }
   try {
@@ -53,7 +57,7 @@ createServer(async (request, response) => {
     response.writeHead(200, {
       'Content-Type': entry[1],
       'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+      'Content-Security-Policy': "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
     }).end(bytes);
   } catch {
     response.writeHead(500).end();
