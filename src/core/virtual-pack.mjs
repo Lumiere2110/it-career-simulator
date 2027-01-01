@@ -1,3 +1,4 @@
+import { dbeIds, evaluateDbePlan } from './dbe-plans.mjs';
 import { createWorkspaceAdapter, evaluateSqlTask, toPackTask } from '../virtual/adapter.mjs';
 
 export const integratedIds = ['CT-01', 'CT-02', 'CT-06', 'CT-08'];
@@ -59,9 +60,19 @@ export function createIntegratedPack(base, terminalLessons, networkLessons, reco
   });
   const networkTasks = networkLessons.tasks.map(task => task.id === 'TR-NET-01'
     ? { ...task, integratedPrerequisites: ['CT-08'] } : task);
+  const dbeTasks = dbeIds.map(id => {
+    const { task, cases } = records.get(id);
+    const item = toPackTask(task);
+    item.starter = '{}';
+    item.instructions += '\nこの版では選択肢で計画を組み立て、生成されたSQLを確認して提出します。';
+    sql.set(id, (text, publicOnly) => evaluateDbePlan(id, cases, text, engine, publicOnly));
+    return { ...item, legacyPrerequisites: [] };
+  });
   return {
-    ...base, version: 4, network: networkLessons.network, workspace, sql,
+    ...base, version: 5,
+    roles: [...base.roles, { id: 'database-engineer', name: 'データベースエンジニア' }],
+    network: networkLessons.network, workspace, sql,
     tasks: [...base.tasks, ...terminalLessons.map(task => ({ ...task, track: 'legacy' })),
-      ...tasks, ...networkTasks],
+      ...tasks, ...networkTasks, ...dbeTasks],
   };
 }
