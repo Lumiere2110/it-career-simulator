@@ -36,6 +36,7 @@ export function dispatch(state, action, pack) {
   const task = pack.tasks.find(item => item.id === action.taskId);
   const attempt = task && next.attempts[task.id];
   const workspace = task && pack.workspace?.get(task.id);
+  const networkJob = task && pack.networkJobs?.get(task.id);
   let artifactId;
   let data;
   if (action.type === 'advance') {
@@ -66,6 +67,13 @@ export function dispatch(state, action, pack) {
   } else {
     if (!task || !available(state, task, pack)) return error('TASK_LOCKED');
     if (action.type === 'start' && !attempt) {
+      if (task.projectId && state.mode !== 'technical') {
+        const project = pack.projects.find(item => item.id === task.projectId);
+        if (project.deliverables.some(item => item.role !== state.role &&
+          !state.artifacts.some(artifact => artifact.id === project.id + ':' + item.id))) {
+          return error('PROJECT_INPUT_REQUIRED');
+        }
+      }
       next.attempts[task.id] = {
         status: 'working', workspace: task.starter, guidance: 0, dialogue: [],
         snapshots: [], submissions: 0, report: null,
@@ -75,6 +83,15 @@ export function dispatch(state, action, pack) {
       attempt.status = 'working';
     } else if (action.type === 'review' && attempt?.status === 'submitted') {
       attempt.status = attempt.report.passed ? 'approved' : 'revision';
+      if (attempt.report.passed && task.projectId) {
+        const project = pack.projects.find(item => item.id === task.projectId);
+        const deliverable = project.deliverables.find(item => item.taskId === task.id && item.role === state.role);
+        artifactId = project.id + ':' + deliverable.id;
+        next.artifacts.push({
+          id: artifactId, taskId: task.id, projectId: project.id, producer: state.role,
+          revision: state.revision + 1, kind: 'workspace', data: deliverable.data,
+        });
+      }
     } else if (attempt && !terminal.has(attempt.status) && attempt.status !== 'paused') {
       switch (action.type) {
         case 'updatePractice': {
@@ -101,6 +118,10 @@ export function dispatch(state, action, pack) {
           break;
         }
         case 'command': {
+          if (networkJob) {
+            const result = networkJob.command(attempt.workspace, action.line);
+            return { code: result.code, state, events: [], data: result };
+          }
           if (workspace) {
             const executed = workspace.command(attempt.virtualState, action.line);
             if (executed.code !== 'OK') return error(executed.code);
@@ -135,6 +156,7 @@ export function dispatch(state, action, pack) {
           if (typeof action.text !== 'string' || encoder.encode(action.text).length > 65536) {
             return error('INVALID_WORKSPACE');
           }
+          if (networkJob && !networkJob.validate(action.text)) return error('INVALID_TOPOLOGY');
           attempt.workspace = action.text;
           break;
         case 'hint':
@@ -194,6 +216,8 @@ export function checkWorkspace(task, attempt, pack, publicOnly = false) {
   if (workspace) return workspace.evaluate(attempt.virtualState);
   const sql = pack.sql?.get(task.id);
   if (sql) return sql(attempt.workspace, publicOnly);
+  const networkJob = pack.networkJobs?.get(task.id);
+  if (networkJob) return networkJob.evaluate(attempt.workspace);
   if (task.networkConditions) {
     return assessNetwork(task.networkConditions, attempt.networkObservations ?? []);
   }
@@ -226,7 +250,7 @@ export function restore(json, pack) {
   const roles = pack.roles.map(item => item.id);
   const tasksById = new Map(pack.tasks.map(item => [item.id, item]));
   // Additive training packs preserve existing task IDs and do not rewind completed phases.
-  const previousVersions = pack.version === 6 ? [1, 2, 3, 4, 5] : pack.version === 5 ? [1, 2, 3, 4] : pack.version === 4 ? [1, 2, 3] : pack.version === 3 ? [1, 2] : pack.version === 2 ? [1] : [];
+  const previousVersions = pack.version === 7 ? [1, 2, 3, 4, 5, 6] : pack.version === 6 ? [1, 2, 3, 4, 5] : pack.version === 5 ? [1, 2, 3, 4] : pack.version === 4 ? [1, 2, 3] : pack.version === 3 ? [1, 2] : pack.version === 2 ? [1] : [];
   if (pack.id === 'foundation' && previousVersions.includes(save.packVersion) &&
     save.packId === pack.id && state?.packVersion === save.packVersion) {
     save.packVersion = pack.version;
@@ -243,12 +267,15 @@ export function restore(json, pack) {
     !Array.isArray(state.artifacts)) throw new Error('INVALID_SAVE');
   for (const [id, attempt] of Object.entries(state.attempts)) {
     const workspace = pack.workspace?.get(id);
+    const networkJob = pack.networkJobs?.get(id);
     if (!tasksById.has(id) || !attempt || !['working', 'paused', 'submitted', 'revision', 'approved'].includes(attempt.status) ||
       typeof attempt.workspace !== 'string' || !Array.isArray(attempt.snapshots) ||
       attempt.snapshots.length > 8 || attempt.snapshots.some(item => typeof item !== 'string') ||
       (workspace && (!workspace.valid(attempt.virtualState) ||
         !Array.isArray(attempt.snapshots) || !attempt.snapshots.every(snapshot => workspace.valid(snapshot)))) ||
       (!workspace && attempt.virtualState !== undefined) ||
+      (networkJob && (!networkJob.validate(attempt.workspace) ||
+        !attempt.snapshots.every(snapshot => networkJob.validate(snapshot)))) ||
       (attempt.practice !== undefined && !pack.practice?.get(id)?.valid(attempt.practice)) ||
       (attempt.terminal !== undefined && !validTerminal(attempt.terminal)) ||
       (attempt.networkObservations !== undefined &&
@@ -264,7 +291,11 @@ export function restore(json, pack) {
     const npcSource = project?.deliverables.find(item =>
       artifact.id === project.id + ':' + item.id && artifact.taskId === item.taskId &&
       artifact.producer === 'npc:' + item.role && artifact.data === item.data);
-    if (!artifact || (!npcSource && (!tasksById.has(artifact.taskId) || artifact.projectId !== undefined)) ||
+    const playerSource = project?.deliverables.find(item =>
+      artifact.id === project.id + ':' + item.id && artifact.taskId === item.taskId &&
+      artifact.producer === item.role && artifact.producer === state.role && artifact.data === item.data &&
+      state.attempts[item.taskId]?.status === 'approved' && tasksById.get(item.taskId)?.projectId === project.id);
+    if (!artifact || (!npcSource && !playerSource && (!tasksById.has(artifact.taskId) || artifact.projectId !== undefined)) ||
       typeof artifact.id !== 'string' ||
       artifactIds.has(artifact.id) || artifact.kind !== 'workspace' || typeof artifact.data !== 'string' ||
       !Number.isSafeInteger(artifact.revision) || artifact.revision < 1 ||

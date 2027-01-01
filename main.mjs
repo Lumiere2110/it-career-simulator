@@ -1,3 +1,4 @@
+import { addNetworkCareer } from './src/core/network-career.mjs';
 import { createWasmEngine } from './src/virtual/db/engine-wasm.mjs';
 import { dbeIds, planFields, plannedSql } from './src/core/dbe-plans.mjs';
 import { createIntegratedPack, integratedIds } from './src/core/virtual-pack.mjs';
@@ -177,13 +178,13 @@ function render() {
     for (const project of pack.projects) {
       const projectArea = node(root, 'section');
       node(projectArea, 'h2', project.id + ' ' + project.title);
-      for (const deliverable of project.deliverables.filter(item => item.role !== state.role)) {
+      for (const deliverable of project.deliverables) {
         const id = project.id + ':' + deliverable.id;
         const artifact = state.artifacts.find(item => item.id === id);
         if (artifact) {
           node(projectArea, 'h3', deliverable.title);
           node(projectArea, 'pre', artifact.data);
-        } else {
+        } else if (deliverable.role !== state.role) {
           button(projectArea, deliverable.title + 'を受け取る', () => update('requestNpcArtifact', {
             projectId: project.id, deliverableId: deliverable.id,
           }));
@@ -297,7 +298,32 @@ function render() {
       };
     }
   }
-  if (!fields.length && !task.networkConditions && !workspace) {
+  const networkJob = pack.networkJobs.get(task.id);
+  if (networkJob) {
+    const label = node(area, 'label', '仮想ネットワーク構成（JSON）');
+    const config = node(label, 'textarea');
+    config.value = attempt.workspace;
+    const output = node(area, 'pre');
+    output.setAttribute('aria-live', 'polite');
+    const display = result => {
+      output.textContent = result.stdout ?? (result.data ? JSON.stringify(result.data, null, 2) : result.code);
+    };
+    button(area, '構成を適用', () => display(update('edit', { taskId: task.id, text: config.value }, false)));
+    if (networkJob.probe) {
+      button(area, '仮想パケットを追跡', () => display(networkJob.trace(state.attempts[task.id].workspace)));
+    }
+    const form = node(area, 'form');
+    const input = node(node(form, 'label', '仮想ネットワーク端末 '), 'input');
+    input.maxLength = 256;
+    input.placeholder = 'help';
+    node(form, 'button', '仮想コマンド実行').type = 'submit';
+    form.onsubmit = event => {
+      event.preventDefault();
+      const result = update('command', { taskId: task.id, line: input.value }, false);
+      display(result.data ?? result);
+    };
+  }
+  if (!networkJob && !fields.length && !task.networkConditions && !workspace) {
     const editor = node(area, 'textarea');
     editor.setAttribute('aria-label', '作業領域');
     editor.value = attempt.workspace;
@@ -357,14 +383,14 @@ try {
     task: await loadRecord(id, 'tasks'), cases: await loadRecord(id, 'cases'),
   }])));
   const sql = await globalThis.initSqlJs({ locateFile: () => '/sqlite/sql-wasm.wasm' });
-  pack = createIntegratedPack(base, await lessonsResponse.json(), await networkResponse.json(),
+  pack = addNetworkCareer(createIntegratedPack(base, await lessonsResponse.json(), await networkResponse.json(),
     records, createSqlJsEngine(sql), {
       dbeEngine: await createWasmEngine({
         wasm: await (await fetch('/src/virtual/db/vendor/sqlite3.wasm')).arrayBuffer(),
         now: () => performance.now(),
       }),
       variants: await (await fetch('/fixtures/dbe-variants.json')).json(),
-    });
+    }));
   render();
 } catch (error) {
   status.textContent = error.message;
