@@ -1,0 +1,274 @@
+/* Layer 2: 仮想デスクトップ (WorkOS) */
+#desktop-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas);
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.97);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+  z-index: 20;
+}
+
+#app-root.mode-desktop #desktop-layer {
+  opacity: 1;
+  pointer-events: auto;
+  transform: scale(1);
+}
+
+/* トップバー */
+.desktop-topbar {
+  height: 46px;
+  background: #ffffff;
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.topbar-left, .topbar-center, .topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-office-return {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  padding: 5px 11px;
+  font-size: 12px;
+}
+.btn-office-return:hover {
+  background: var(--bg-tertiary);
+}
+
+.active-ticket-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+  cursor: pointer;
+}
+.active-ticket-pill:hover {
+  border-color: var(--brand-primary);
+}
+.ticket-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--brand-primary);
+}
+.ticket-status-dot.changes_requested { background: var(--status-warn); }
+.ticket-status-dot.approved { background: var(--status-ok); }
+.ticket-code {
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+.ticket-status-text {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.layout-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.layout-btn {
+  border: none;
+  background: #ffffff;
+  color: var(--text-secondary);
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.layout-btn + .layout-btn {
+  border-left: 1px solid var(--border-subtle);
+}
+.layout-btn.active {
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+}
+
+.btn-demo-trigger {
+  background: #eef4fe;
+  color: var(--brand-primary);
+  border: 1px solid #bfd5fb;
+  padding: 5px 11px;
+  font-size: 12px;
+}
+.btn-demo-trigger:hover {
+  background: #dce9fd;
+}
+
+.desktop-clock {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--text-secondary);
+  padding-left: 6px;
+  border-left: 1px solid var(--border-subtle);
+}
+
+/* ワークスペース（1画面 / 2画面分割） */
+.desktop-workspace {
+  flex: 1;
+  min-height: 0;
+  padding: 10px;
+  display: grid;
+  gap: 10px;
+}
+
+.desktop-workspace.layout-single {
+  grid-template-columns: 1fr;
+}
+.desktop-workspace.layout-single .secondary-pane {
+  display: none;
+}
+
+.desktop-workspace.layout-split {
+  grid-template-columns: 1fr 1fr;
+}
+
+.workspace-pane {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pane-header {
+  height: 40px;
+  padding: 0 12px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+.pane-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pane-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+.pane-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pane-app-select {
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.pane-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+}
+
+/* タスクバー */
+.desktop-taskbar {
+  height: 62px;
+  background: #ffffff;
+  border-top: 1px solid var(--border-subtle);
+  padding: 4px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+.taskbar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.taskbar-group-label {
+  font-size: 10px;
+  color: var(--text-muted);
+  font-weight: 600;
+  padding-left: 4px;
+}
+.taskbar-items {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.taskbar-sep {
+  width: 1px;
+  height: 36px;
+  background: var(--border-subtle);
+  flex-shrink: 0;
+}
+.taskbar-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.taskbar-btn:hover {
+  background: var(--bg-tertiary);
+}
+.taskbar-btn.active {
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  border-color: #a9c6f8;
+}
+.taskbar-btn.active-secondary {
+  border-color: #94a3b8;
+  background: #edf2f7;
+}
+.taskbar-badge {
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--status-err);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.taskbar-badge.warn {
+  background: var(--status-warn);
+}

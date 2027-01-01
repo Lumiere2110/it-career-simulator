@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IT Career Simulator — Phase 0 UI/UX・3D空間プロトタイプ</title>
+  <link rel="stylesheet" href="./styles/tokens.css" />
+  <link rel="stylesheet" href="./styles/office3d.css" />
+  <link rel="stylesheet" href="./styles/desktop.css" />
+  <link rel="stylesheet" href="./styles/apps.css" />
+</head>
+<body>
+  <div id="app-root" class="mode-office" data-camera="cam_desk">
+    <!-- Layer 1: 小規模3Dオフィス空間 -->
+    <section id="office-layer" aria-label="3Dオフィス空間">
+      <header class="office-topbar">
+        <div class="office-location">
+          <span class="status-dot online"></span>
+          <strong>開発部 3F エンジニアエリア</strong>
+          <span class="office-divider">|</span>
+          <span id="office-task-status">担当中: OPS-104 注文一覧APIの502エラー調査</span>
+        </div>
+        <div class="office-topbar-right">
+          <span class="office-clock" title="現在の業務時刻（制限時間はありません）">09:42</span>
+          <button type="button" class="btn btn-subtle" id="office-help-btn">操作ガイド</button>
+        </div>
+      </header>
+
+      <div class="office-viewport" id="office-viewport">
+        <div class="office-camera-rig" id="office-camera-rig">
+          <!-- 室内の建築的3D空間 -->
+          <div class="room-wall-back">
+            <div class="office-window">
+              <div class="window-sky"></div>
+              <div class="window-city"></div>
+              <div class="window-blinds"></div>
+            </div>
+
+            <!-- ゾーンC: ホワイトボード -->
+            <div class="office-whiteboard" id="scene-whiteboard" role="button" tabindex="0" aria-label="ホワイトボードを見る">
+              <div class="wb-header">開発チーム 運用ホワイトボード（本日の状況）</div>
+              <div class="wb-body">
+                <div class="wb-col">
+                  <div class="wb-col-title">進行中タスク</div>
+                  <div class="wb-card active" id="wb-ops104-card">
+                    <strong>OPS-104</strong>
+                    <span>注文API 502エラー調査</span>
+                    <em id="wb-ops104-status">対応中</em>
+                  </div>
+                  <div class="wb-card">
+                    <strong>OPS-105</strong>
+                    <span>保留注文データの定期確認</span>
+                    <em>予定</em>
+                  </div>
+                </div>
+                <div class="wb-col">
+                  <div class="wb-col-title">環境メモ</div>
+                  <ul class="wb-notes">
+                    <li>Staging Proxy: :80</li>
+                    <li>Order API: :8080</li>
+                    <li>PostgreSQL: :5432</li>
+                    <li>困ったら佐藤へ相談</li>
+                  </ul>
+                </div>
+              </div>
+              <div class="wb-tray">
+                <span class="wb-marker blue"></span>
+                <span class="wb-marker black"></span>
+                <span class="wb-eraser"></span>
+              </div>
+            </div>
+
+            <!-- 小規模サーバラック（オフィス背景要素） -->
+            <div class="office-rack" aria-hidden="true">
+              <div class="rack-unit"><span class="led green"></span><span class="led green"></span></div>
+              <div class="rack-unit"><span class="led green"></span><span class="led amber" id="rack-alert-led"></span></div>
+              <div class="rack-unit"><span class="led green"></span><span class="led green"></span></div>
+              <div class="rack-label">STG-RACK</div>
+            </div>
+          </div>
+
+          <div class="room-wall-right"></div>
+          <div class="room-floor"></div>
+
+          <!-- ゾーンB: 上司（佐藤）の隣接デスク -->
+          <div class="mentor-station" id="scene-mentor" role="button" tabindex="0" aria-label="上司（佐藤）の席を見る">
+            <div class="mentor-speech" id="mentor-office-speech">
+              <div class="mentor-speech-name">佐藤（シニアエンジニア）</div>
+              <p id="mentor-office-speech-text">おはよう！OPS-104をチャットで共有したよ。まずはPC画面を開いて確認してみて。</p>
+              <div class="mentor-speech-actions" id="mentor-speech-actions">
+                <button type="button" class="btn btn-primary btn-xs" id="office-start-demo-btn">PCで操作実演を見る</button>
+                <button type="button" class="btn btn-secondary btn-xs" id="office-back-desk-btn">自席へ戻る</button>
+              </div>
+            </div>
+            <div class="mentor-avatar-3d">
+              <div class="mentor-head"></div>
+              <div class="mentor-torso"><span>佐藤</span></div>
+            </div>
+            <div class="mentor-desk-surface">
+              <div class="mentor-monitor"></div>
+              <div class="mentor-laptop"></div>
+            </div>
+          </div>
+
+          <!-- ゾーンA: プレイヤー自席デスク＆ワイドモニター -->
+          <div class="player-desk-area">
+            <div class="player-desk-surface">
+              <div class="desk-pad"></div>
+              <div class="desk-keyboard"></div>
+              <div class="desk-mouse"></div>
+              <div class="desk-mug" title="コーヒー"></div>
+              <div class="desk-sticky-note">
+                <strong>今日のメモ</strong>
+                <span>1. チャット確認</span>
+                <span>2. OPS-104調査</span>
+                <span>切替: Alt+O</span>
+              </div>
+            </div>
+
+            <!-- クリックで仮想デスクトップへズーム遷移するモニター -->
+            <div class="player-monitor" id="scene-monitor" role="button" tabindex="0" aria-label="PC画面を開く">
+              <div class="monitor-bezel">
+                <div class="monitor-screen-preview">
+                  <div class="preview-topbar">
+                    <span>WorkOS Enterprise</span>
+                    <span>09:42</span>
+                  </div>
+                  <div class="preview-body">
+                    <div class="preview-badge-row">
+                      <span class="preview-chip info" id="preview-chat-badge">社内チャット 未読 1</span>
+                      <span class="preview-chip warn" id="preview-mail-badge">監視アラート 1</span>
+                    </div>
+                    <div class="preview-ticket-box">
+                      <div class="preview-ticket-id">OPS-104</div>
+                      <div class="preview-ticket-title" id="preview-ticket-status">注文一覧APIの502エラー調査（対応中）</div>
+                    </div>
+                    <div class="preview-cta">
+                      <span>クリックしてPC操作を開始</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="monitor-stand"></div>
+              <div class="monitor-base"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ホワイトボード拡大時の簡潔な操作カード -->
+        <div class="office-context-card hidden" id="whiteboard-context-card">
+          <strong>運用ホワイトボード</strong>
+          <p>現在の担当は <code>OPS-104</code> です。詳細はPC内の業務管理画面で確認できます。</p>
+          <div class="context-card-actions">
+            <button type="button" class="btn btn-primary btn-xs" id="wb-open-pc-btn">PCで業務管理を開く</button>
+            <button type="button" class="btn btn-secondary btn-xs" id="wb-back-desk-btn">自席へ戻る</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 不要な3D移動を排除した固定視点切替バー -->
+      <footer class="office-dock">
+        <div class="camera-switcher" role="tablist" aria-label="オフィス視点切替">
+          <span class="dock-label">視点切替:</span>
+          <button type="button" class="cam-btn active" data-cam="cam_desk" role="tab" aria-selected="true">自席</button>
+          <button type="button" class="cam-btn" data-cam="cam_mentor" role="tab" aria-selected="false">上司の席</button>
+          <button type="button" class="cam-btn" data-cam="cam_whiteboard" role="tab" aria-selected="false">ホワイトボード</button>
+        </div>
+        <div class="office-primary-action">
+          <button type="button" class="btn btn-primary" id="enter-pc-btn">PC画面を開く (Alt+O)</button>
+        </div>
+      </footer>
+    </section>
+
+    <!-- Layer 2: 仮想デスクトップ (WorkOS) -->
+    <section id="desktop-layer" aria-label="仮想デスクトップ" aria-hidden="true">
+      <header class="desktop-topbar">
+        <div class="topbar-left">
+          <button type="button" class="btn btn-office-return" id="return-office-btn" title="3Dオフィス自席に戻る (Alt+O)">
+            ← オフィスへ戻る
+          </button>
+          <div class="active-ticket-pill" id="topbar-ticket-pill" role="button" tabindex="0" title="業務管理を開く">
+            <span class="ticket-status-dot" id="topbar-status-dot"></span>
+            <span class="ticket-code">OPS-104</span>
+            <span class="ticket-status-text" id="topbar-ticket-status">対応中</span>
+          </div>
+        </div>
+
+        <div class="topbar-center">
+          <div class="layout-toggle" role="group" aria-label="画面レイアウト切替">
+            <button type="button" class="layout-btn active" data-layout="single" id="layout-single-btn">1画面表示</button>
+            <button type="button" class="layout-btn" data-layout="split" id="layout-split-btn">2画面分割</button>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <button type="button" class="btn btn-demo-trigger" id="topbar-demo-btn">上司の実演を見る</button>
+          <button type="button" class="btn btn-subtle" id="topbar-hint-btn">ヒント</button>
+          <button type="button" class="btn btn-subtle" id="topbar-docs-btn">技術資料</button>
+          <span class="desktop-clock" title="業務時刻（制限時間なし）">09:42</span>
+        </div>
+      </header>
+
+      <!-- マルチアプリ作業領域 -->
+      <main class="desktop-workspace layout-single" id="desktop-workspace">
+        <div class="workspace-pane primary-pane" id="primary-pane">
+          <div class="pane-header">
+            <div class="pane-title-wrap">
+              <span class="pane-icon" id="primary-pane-icon">💬</span>
+              <h2 class="pane-title" id="primary-pane-title">社内チャット</h2>
+            </div>
+            <div class="pane-controls">
+              <select class="pane-app-select" id="primary-pane-select" aria-label="メイン画面のアプリを切り替え"></select>
+            </div>
+          </div>
+          <div class="pane-body" id="primary-pane-body"></div>
+        </div>
+
+        <div class="workspace-pane secondary-pane" id="secondary-pane">
+          <div class="pane-header">
+            <div class="pane-title-wrap">
+              <span class="pane-icon" id="secondary-pane-icon">📋</span>
+              <h2 class="pane-title" id="secondary-pane-title">業務管理</h2>
+            </div>
+            <div class="pane-controls">
+              <select class="pane-app-select" id="secondary-pane-select" aria-label="右側画面のアプリを切り替え"></select>
+              <button type="button" class="btn-icon" id="close-split-btn" title="1画面に戻す">✕</button>
+            </div>
+          </div>
+          <div class="pane-body" id="secondary-pane-body"></div>
+        </div>
+      </main>
+
+      <!-- タスクバー（アイコン＋日本語ラベル常時表示） -->
+      <nav class="desktop-taskbar" aria-label="アプリケーション切替">
+        <div class="taskbar-group" data-group="comm">
+          <span class="taskbar-group-label">連絡・管理</span>
+          <div class="taskbar-items" id="taskbar-comm"></div>
+        </div>
+        <div class="taskbar-sep"></div>
+        <div class="taskbar-group" data-group="dev">
+          <span class="taskbar-group-label">開発・インフラ</span>
+          <div class="taskbar-items" id="taskbar-dev"></div>
+        </div>
+        <div class="taskbar-sep"></div>
+        <div class="taskbar-group" data-group="review">
+          <span class="taskbar-group-label">提出・資料</span>
+          <div class="taskbar-items" id="taskbar-review"></div>
+        </div>
+      </nav>
+    </section>
+
+    <!-- Overlay A: 上司による操作実演・同期解説レイヤー -->
+    <div id="mentor-demo-layer" class="hidden" aria-live="polite">
+      <div class="demo-spotlight-ring hidden" id="demo-spotlight-ring"></div>
+      <div class="demo-ghost-cursor hidden" id="demo-ghost-cursor">
+        <div class="cursor-pointer"></div>
+        <span class="cursor-label">佐藤（上司）</span>
+      </div>
+
+      <div class="demo-caption-bar" role="dialog" aria-label="上司による操作実演と同期解説">
+        <div class="demo-caption-header">
+          <div class="demo-mentor-badge">
+            <span class="mentor-dot"></span>
+            <strong>佐藤（シニアエンジニア）の実演</strong>
+            <span class="demo-step-counter" id="demo-step-counter">Step 1 / 5</span>
+          </div>
+          <div class="demo-step-dots" id="demo-step-dots"></div>
+          <button type="button" class="btn btn-subtle btn-xs" id="demo-close-btn">終了 (Esc)</button>
+        </div>
+
+        <div class="demo-caption-body">
+          <div class="demo-step-title" id="demo-step-title"></div>
+          <p class="demo-step-caption" id="demo-step-caption"></p>
+        </div>
+
+        <div class="demo-caption-controls">
+          <div class="demo-nav-left">
+            <button type="button" class="btn btn-secondary btn-xs" id="demo-prev-btn">◀ 前のステップ</button>
+            <button type="button" class="btn btn-secondary btn-xs" id="demo-play-btn">一時停止</button>
+            <button type="button" class="btn btn-secondary btn-xs" id="demo-next-btn">次のステップ ▶</button>
+          </div>
+          <button type="button" class="btn btn-primary btn-xs" id="demo-handoff-btn">この画面から自分でやってみる</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Overlay B-1: 段階的ヒントドロワー -->
+    <aside id="help-drawer" class="hidden" aria-label="段階的ヒント">
+      <div class="drawer-header">
+        <div>
+          <strong>作業ヒント（OPS-104）</strong>
+          <p class="drawer-subtitle">必要な段階だけ開いて確認できます</p>
+        </div>
+        <button type="button" class="btn-icon" id="close-hint-btn" aria-label="ヒントを閉じる">✕</button>
+      </div>
+      <div class="drawer-body" id="hint-drawer-body"></div>
+      <div class="drawer-footer">
+        <button type="button" class="btn btn-primary btn-full" id="drawer-start-demo-btn">上司の操作実演を見る</button>
+      </div>
+    </aside>
+
+    <!-- Overlay B-2: インライン用語解説ポップオーバー -->
+    <div id="glossary-popover" class="hidden" role="dialog" aria-label="用語解説">
+      <div class="glossary-header">
+        <strong id="glossary-term-title"></strong>
+        <button type="button" class="btn-icon" id="close-glossary-btn" aria-label="用語解説を閉じる">✕</button>
+      </div>
+      <p class="glossary-short" id="glossary-term-short"></p>
+      <div class="glossary-example" id="glossary-term-example"></div>
+      <div class="glossary-footer">
+        <button type="button" class="btn btn-link btn-xs" id="glossary-open-docs-btn">技術資料（用語一覧）で詳しく見る →</button>
+      </div>
+    </div>
+
+    <!-- 簡易操作ガイドモーダル（3Dオフィスからの確認用） -->
+    <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Phase 0 操作ガイド">
+      <div class="modal-card">
+        <div class="modal-header">
+          <strong>Phase 0 操作体験プロトタイプ ガイド</strong>
+          <button type="button" class="btn-icon" id="close-guide-btn">✕</button>
+        </div>
+        <div class="modal-body">
+          <p>実際のIT企業での障害対応業務（<strong>OPS-104</strong>）を通じて、画面設計と操作体験を検証できます。</p>
+          <ul class="guide-list">
+            <li><strong>3Dオフィス</strong>: 歩行移動はなく、画面下の視点切替（自席 / 上司の席 / ホワイトボード）とPC集中切替のみで行き来します。</li>
+            <li><strong>仮想デスクトップ</strong>: タスクバーから複数アプリを切り替え、<code>2画面分割</code>で指示を見ながら作業できます。</li>
+            <li><strong>上司の操作実演</strong>: 長文説明ではなく、画面のハイライトと1〜2行の解説が同期して進みます。</li>
+            <li><strong>用語解説・ヒント</strong>: 青い破線の専門用語をクリックすると、その場で簡潔な解説が表示されます。</li>
+          </ul>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-primary" id="guide-ok-btn">了解して開始</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast-container" aria-live="polite"></div>
+  </div>
+
+  <!-- モジュール読み込み（file:// 直開き互換・外部依存なし） -->
+  <script defer src="./src/data/scenarioData.js"></script>
+  <script defer src="./src/core/eventBus.js"></script>
+  <script defer src="./src/core/store.js"></script>
+  <script defer src="./src/components/helpSystem.js"></script>
+  <script defer src="./src/components/office3d.js"></script>
+  <script defer src="./src/apps/chatApp.js"></script>
+  <script defer src="./src/apps/mailApp.js"></script>
+  <script defer src="./src/apps/taskApp.js"></script>
+  <script defer src="./src/apps/fileApp.js"></script>
+  <script defer src="./src/apps/editorApp.js"></script>
+  <script defer src="./src/apps/terminalApp.js"></script>
+  <script defer src="./src/apps/sqlApp.js"></script>
+  <script defer src="./src/apps/networkApp.js"></script>
+  <script defer src="./src/apps/reviewApp.js"></script>
+  <script defer src="./src/apps/docsApp.js"></script>
+  <script defer src="./src/components/mentorDemo.js"></script>
+  <script defer src="./src/components/desktopShell.js"></script>
+  <script defer src="./src/main.js"></script>
+</body>
+</html>
