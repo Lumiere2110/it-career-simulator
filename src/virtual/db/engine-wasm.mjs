@@ -10,7 +10,8 @@ const DENIED_FUNCTIONS = ['load_extension', 'readfile', 'writefile', 'edit', 'ra
 // 大きな整数は、値が変わらないように文字列で返す。
 const readable = value => typeof value === 'bigint'
   ? (Number.isSafeInteger(Number(value)) ? Number(value) : String(value)) : value;
-const sizeOf = value => typeof value === 'string' ? value.length : value?.byteLength ?? 8;
+const encoder = new TextEncoder();
+const sizeOf = value => typeof value === 'string' ? encoder.encode(value).length : value?.byteLength ?? 8;
 
 // wasm は sqlite3.wasm の中身。now は単調に増えるミリ秒の時計。
 export async function createWasmEngine({ wasm, now, limits = ENGINE_LIMITS }) {
@@ -32,6 +33,7 @@ export async function createWasmEngine({ wasm, now, limits = ENGINE_LIMITS }) {
       const db = new oo1.DB(':memory:', 'c');
       let internal = true;
       let deadline = Infinity;
+      let remainingResultBytes = limits.resultBytes;
       capi.sqlite3_progress_handler(db.pointer, 1000, () => (now() > deadline ? 1 : 0), 0);
       capi.sqlite3_limit(db.pointer, capi.SQLITE_LIMIT_ATTACHED, 0);
       capi.sqlite3_limit(db.pointer, capi.SQLITE_LIMIT_LENGTH, limits.valueBytes);
@@ -51,7 +53,10 @@ export async function createWasmEngine({ wasm, now, limits = ENGINE_LIMITS }) {
       return {
         foreignKeys,
         // 次に呼ぶまでの run 全体に使える時間。null なら制限しない。
-        limitTime(milliseconds = limits.milliseconds) { deadline = milliseconds === null ? Infinity : now() + milliseconds; },
+        limitTime(milliseconds = limits.milliseconds) {
+          deadline = milliseconds === null ? Infinity : now() + milliseconds;
+          if (milliseconds !== null) remainingResultBytes = limits.resultBytes;
+        },
         run(sql, params, maxRows) {
           let statement;
           try {
@@ -63,9 +68,17 @@ export async function createWasmEngine({ wasm, now, limits = ENGINE_LIMITS }) {
             let bytes = 0;
             while (statement.step()) {
               if (columns.length === 0) continue;
-              if (rows.length >= maxRows || (maxRows !== Infinity && bytes > limits.resultBytes)) { truncated = true; continue; }
+              if (rows.length >= maxRows || (maxRows !== Infinity && remainingResultBytes === 0)) { truncated = true; continue; }
               const row = statement.get([]).map(readable);
-              bytes += row.reduce((sum, value) => sum + sizeOf(value), 0);
+              if (maxRows !== Infinity) {
+                const bytes = row.reduce((sum, value) => sum + sizeOf(value), 0);
+                if (bytes > remainingResultBytes) {
+                  remainingResultBytes = 0;
+                  truncated = true;
+                  continue;
+                }
+                remainingResultBytes -= bytes;
+              }
               rows.push(row);
             }
             // SQLite の仮想機械が進めた命令の数。速さの目安で、端末の性能に左右されない。

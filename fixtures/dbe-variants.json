@@ -1,0 +1,89 @@
+{
+  "DBE-02": [
+    "SELECT customer_id, name FROM customers WHERE left_on IS NULL AND customer_id NOT IN (SELECT customer_id FROM orders o WHERE o.status <> 'cancelled' AND o.ordered_on BETWEEN '2026-01-01' AND '2026-12-31') ORDER BY customer_id",
+    "SELECT c.customer_id, c.name FROM customers c LEFT JOIN orders o ON o.customer_id = c.customer_id AND o.status <> 'cancelled' AND o.ordered_on BETWEEN '2026-01-01' AND '2026-12-31'\nWHERE o.order_id IS NULL AND c.left_on IS NULL ORDER BY c.customer_id",
+    "SELECT customer_id, name FROM customers c WHERE left_on IS NULL AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.customer_id AND o.status <> 'cancelled' AND o.ordered_on BETWEEN '2026-01-01' AND '2026-12-31') ORDER BY 1"
+  ],
+  "DBE-03": [
+    {
+      "duplicate": "SELECT email, count(*) AS row_count FROM entries GROUP BY email HAVING count(*) > 1 ORDER BY 1",
+      "missing": "SELECT row_no FROM entries WHERE coalesce(trim(email), '') = '' OR coalesce(trim(name), '') = '' ORDER BY row_no",
+      "invalid": "SELECT row_no FROM entries WHERE points < 0 OR joined_on > '2026-12-31' OR birth_on > joined_on ORDER BY row_no"
+    },
+    {
+      "duplicate": "SELECT lower(trim(email)) AS email, count(*) AS row_count FROM entries WHERE trim(email) <> '' GROUP BY 1 HAVING count(*) > 1 ORDER BY 1",
+      "missing": "SELECT row_no FROM entries WHERE coalesce(trim(email), '') = '' OR coalesce(trim(name), '') = '' ORDER BY row_no",
+      "invalid": "SELECT row_no FROM entries WHERE points < 0 OR joined_on > '2026-12-31' OR birth_on > joined_on ORDER BY row_no"
+    },
+    {
+      "duplicate": "WITH t AS (SELECT lower(trim(email)) AS email FROM entries) SELECT DISTINCT email, (SELECT count(*) FROM t u WHERE u.email = t.email) AS row_count FROM t WHERE length(email) > 0 AND (SELECT count(*) FROM t u WHERE u.email = t.email) >= 2 ORDER BY email",
+      "missing": "SELECT row_no FROM entries WHERE email IS NULL OR name IS NULL OR trim(email) = '' OR trim(name) = '' ORDER BY 1",
+      "invalid": "SELECT row_no FROM entries WHERE points <= -1 UNION SELECT row_no FROM entries WHERE joined_on >= '2027-01-01' UNION SELECT row_no FROM entries WHERE joined_on < birth_on ORDER BY row_no"
+    }
+  ],
+  "DBE-04": [
+    "BEGIN; CREATE TABLE customers (customer_id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL);\nCREATE TABLE products (product_code TEXT PRIMARY KEY, name TEXT NOT NULL, unit_price INTEGER NOT NULL);\nCREATE TABLE orders (order_id INTEGER PRIMARY KEY, ordered_on TEXT NOT NULL, customer_id INTEGER NOT NULL REFERENCES customers);\nCREATE TABLE order_items (order_id INTEGER NOT NULL REFERENCES orders, line_no INTEGER NOT NULL, product_code TEXT NOT NULL REFERENCES products, quantity INTEGER NOT NULL CHECK (quantity > 0), PRIMARY KEY (order_id, line_no));\nINSERT INTO customers (email, name) SELECT DISTINCT customer_email, customer_name FROM orders_flat;\nINSERT INTO products SELECT DISTINCT product_code, product_name, unit_price FROM orders_flat;\nINSERT INTO orders SELECT DISTINCT order_id, ordered_on, customer_id FROM orders_flat f JOIN customers c ON c.name = f.customer_name;\nINSERT INTO order_items SELECT order_id, line_no, product_code, quantity FROM orders_flat; COMMIT;",
+    "BEGIN; CREATE TABLE customers (customer_id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL);\nCREATE TABLE products (product_code TEXT PRIMARY KEY, name TEXT NOT NULL, unit_price INTEGER NOT NULL);\nCREATE TABLE orders (order_id INTEGER PRIMARY KEY, ordered_on TEXT NOT NULL, customer_id INTEGER NOT NULL REFERENCES customers);\nCREATE TABLE order_items (order_id INTEGER NOT NULL REFERENCES orders, line_no INTEGER NOT NULL, product_code TEXT NOT NULL REFERENCES products, quantity INTEGER NOT NULL CHECK (quantity > 0), PRIMARY KEY (order_id, line_no));\nINSERT INTO customers (email, name) SELECT DISTINCT customer_email, customer_name FROM orders_flat;\nINSERT INTO products SELECT DISTINCT product_code, product_name, unit_price FROM orders_flat;\nINSERT INTO orders SELECT DISTINCT order_id, ordered_on, customer_id FROM orders_flat f JOIN customers c ON c.email = f.customer_email;\nINSERT INTO order_items SELECT order_id, line_no, product_code, quantity FROM orders_flat; COMMIT;",
+    "BEGIN; CREATE TABLE customers (email TEXT NOT NULL, customer_id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);\nCREATE TABLE products (product_code TEXT PRIMARY KEY, name TEXT NOT NULL, unit_price INTEGER NOT NULL);\nCREATE TABLE orders (order_id INTEGER PRIMARY KEY, ordered_on TEXT NOT NULL, customer_id INTEGER NOT NULL REFERENCES customers);\nCREATE TABLE order_items (order_id INTEGER NOT NULL REFERENCES orders, line_no INTEGER NOT NULL, product_code TEXT NOT NULL REFERENCES products, quantity INTEGER NOT NULL CHECK (quantity > 0), PRIMARY KEY (order_id, line_no));\nCREATE UNIQUE INDEX one ON customers (email); INSERT INTO customers (email, name) SELECT customer_email, max(customer_name) FROM orders_flat GROUP BY customer_email;\nINSERT INTO products SELECT DISTINCT product_code, product_name, unit_price FROM orders_flat;\nINSERT INTO orders SELECT DISTINCT order_id, ordered_on, customer_id FROM orders_flat f JOIN customers c ON c.email = f.customer_email;\nINSERT INTO order_items SELECT order_id, line_no, product_code, quantity FROM orders_flat; COMMIT;"
+  ],
+  "DBE-06": [
+    "SELECT branch, month, amount, DENSE_RANK() OVER (PARTITION BY month ORDER BY amount DESC) AS month_rank,\nSUM(amount) OVER (PARTITION BY branch ORDER BY month) AS running_total, amount - LAG(amount) OVER (PARTITION BY branch ORDER BY month) AS difference FROM monthly_sales",
+    "SELECT branch, month, amount, RANK() OVER (PARTITION BY month ORDER BY amount DESC) AS month_rank,\nSUM(amount) OVER (PARTITION BY branch ORDER BY month) AS running_total, amount - LAG(amount) OVER (PARTITION BY branch ORDER BY month) AS difference FROM monthly_sales",
+    "SELECT branch, month, amount, 1 + (SELECT count(*) FROM monthly_sales r WHERE r.month = s.month AND r.amount > s.amount) AS month_rank,\n      (SELECT SUM(amount) FROM monthly_sales p WHERE p.branch = s.branch AND p.month <= s.month) AS running_total,\n      amount - (SELECT amount FROM monthly_sales p WHERE p.branch = s.branch AND p.month < s.month ORDER BY month DESC LIMIT 1) AS difference FROM monthly_sales s ORDER BY month"
+  ],
+  "DBE-09": [
+    "ALTER TABLE members ADD COLUMN deleted_at TEXT; DELETE FROM loans WHERE member_id = 3; DELETE FROM members WHERE member_id = 3; DROP INDEX members_email; CREATE UNIQUE INDEX active_email ON members (email) WHERE deleted_at IS NULL; CREATE VIEW active_members AS SELECT member_id, email, name FROM members WHERE deleted_at IS NULL;",
+    "ALTER TABLE members ADD COLUMN deleted_at TEXT; UPDATE members SET deleted_at = '2026-12-25' WHERE email = 'ueda@example.test'; DROP INDEX members_email; CREATE UNIQUE INDEX active_email ON members (email) WHERE deleted_at IS NULL; CREATE VIEW active_members AS SELECT member_id, email, name FROM members WHERE deleted_at IS NULL;",
+    "BEGIN; ALTER TABLE members ADD deleted_at DATE DEFAULT NULL; UPDATE members SET deleted_at = '2026-12-25' WHERE email = 'ueda@example.test'; DROP INDEX members_email; CREATE UNIQUE INDEX active_email ON members (email) WHERE deleted_at IS NULL; CREATE VIEW active_members AS SELECT m.member_id, m.email, m.name FROM members m WHERE m. deleted_at IS NULL;COMMIT;"
+  ],
+  "DBE-10": [
+    {
+      "index": "CREATE INDEX a ON orders (customer_id); CREATE INDEX b ON orders (ordered_on)",
+      "query": "SELECT count(*) AS order_count, sum(amount) AS total FROM orders WHERE ordered_on >= '2026-10-01' AND ordered_on < '2026-11-01'"
+    },
+    {
+      "index": "CREATE INDEX a ON orders (customer_id, ordered_on); CREATE INDEX b ON orders (ordered_on)",
+      "query": "SELECT count(*) AS order_count, sum(amount) AS total FROM orders WHERE ordered_on >= '2026-10-01' AND ordered_on < '2026-11-01'"
+    },
+    {
+      "index": "CREATE INDEX a ON orders (customer_id, ordered_on DESC, amount); CREATE INDEX b ON orders (ordered_on, amount)",
+      "query": "WITH october AS (SELECT amount FROM orders WHERE ordered_on BETWEEN '2026-10-01' AND '2026-10-31') SELECT count(*) AS order_count, sum(amount) AS total FROM october"
+    }
+  ],
+  "DBE-12": [
+    {
+      "expand": "ALTER TABLE products ADD COLUMN price_yen INTEGER NOT NULL DEFAULT 0",
+      "backfill": "UPDATE products SET price_yen = CAST(replace(replace(price_text, ',', ''), '円', '') AS INTEGER) WHERE price_yen IS NULL",
+      "contract": "BEGIN; CREATE TABLE products_new (product_id INTEGER PRIMARY KEY, name TEXT NOT NULL, price_yen INTEGER NOT NULL CHECK (price_yen >= 0));\n    INSERT INTO products_new SELECT product_id, name, price_yen FROM products; DROP TABLE products; ALTER TABLE products_new RENAME TO products; COMMIT"
+    },
+    {
+      "expand": "ALTER TABLE products ADD COLUMN price_yen INTEGER",
+      "backfill": "UPDATE products SET price_yen = CAST(replace(replace(price_text, ',', ''), '円', '') AS INTEGER) WHERE price_yen IS NULL",
+      "contract": "BEGIN; CREATE TABLE products_new (product_id INTEGER PRIMARY KEY, name TEXT NOT NULL, price_yen INTEGER NOT NULL CHECK (price_yen >= 0));\n    INSERT INTO products_new SELECT product_id, name, price_yen FROM products; DROP TABLE products; ALTER TABLE products_new RENAME TO products; COMMIT"
+    },
+    {
+      "expand": "ALTER TABLE products ADD COLUMN price_yen INTEGER",
+      "backfill": "UPDATE products SET price_yen = replace(rtrim(price_text, '円'), ',', '') + 0 WHERE price_yen IS NULL",
+      "contract": "BEGIN; ALTER TABLE products RENAME TO products_old; CREATE TABLE products (product_id INTEGER PRIMARY KEY, name TEXT NOT NULL, price_yen INTEGER NOT NULL, CONSTRAINT price_ok CHECK (price_yen > -1));\n        INSERT INTO products (price_yen, name, product_id) SELECT price_yen, name, product_id FROM products_old; DROP TABLE products_old; COMMIT"
+    }
+  ],
+  "DBE-14": [
+    "CREATE TABLE customers_masked AS SELECT customer_id, substr(email, 1, 1) || '***' || substr(email, instr(email, '@')) AS email_masked,\n'***' || substr(phone, -4) AS phone_masked, substr(birth_on, 1, 4) AS birth_year, city FROM customers",
+    "CREATE VIEW customers_masked AS SELECT customer_id, substr(email, 1, 1) || '***' || substr(email, instr(email, '@')) AS email_masked,\n'***' || substr(phone, -4) AS phone_masked, substr(birth_on, 1, 4) AS birth_year, city FROM customers",
+    "CREATE VIEW customers_masked (customer_id, email_masked, phone_masked, birth_year, city) AS SELECT customer_id, CASE WHEN email IS NOT NULL THEN substr(email, 1, 1) || '***@' || substr(email, instr(email, '@') + 1) END,\n      '***' || substr(phone, length(phone) - 3, 4), strftime('%Y', birth_on), city FROM customers"
+  ],
+  "DBE-15": [
+    {
+      "index": "CREATE INDEX t ON tickets (status, opened_on); CREATE INDEX c ON comments (ticket_id, posted_at)",
+      "query": "SELECT t.ticket_id, t.opened_on, count(c.comment_id) AS comment_count, max(c.posted_at) AS last_posted_at FROM tickets t LEFT JOIN comments c ON c.ticket_id = t.ticket_id\n    WHERE t.status = 'open' AND t.opened_on >= '2026-12-01' AND t.opened_on < '2027-01-01' GROUP BY t.ticket_id, t.opened_on ORDER BY t.opened_on, t.ticket_id"
+    },
+    {
+      "index": "DROP INDEX tickets_status; DROP INDEX tickets_status_copy; DROP INDEX tickets_title; CREATE INDEX t ON tickets (status, opened_on); CREATE INDEX c ON comments (ticket_id, posted_at)",
+      "query": "SELECT t.ticket_id, t.opened_on, count(c.comment_id) AS comment_count, max(c.posted_at) AS last_posted_at FROM tickets t LEFT JOIN comments c ON c.ticket_id = t.ticket_id\n    WHERE t.status = 'open' AND t.opened_on >= '2026-12-01' AND t.opened_on < '2027-01-01' GROUP BY t.ticket_id, t.opened_on ORDER BY t.opened_on, t.ticket_id"
+    },
+    {
+      "index": "DROP INDEX tickets_status; DROP INDEX tickets_status_copy; DROP INDEX tickets_title; CREATE INDEX c ON comments (ticket_id, posted_at, body); CREATE INDEX t ON tickets (status, opened_on, ticket_id)",
+      "query": "SELECT ticket_id, opened_on, (SELECT count(*) FROM comments c WHERE c.ticket_id = t.ticket_id) AS comment_count, (SELECT max(posted_at) FROM comments c WHERE c.ticket_id = t.ticket_id) AS last_posted_at\n        FROM tickets t WHERE status = 'open' AND opened_on BETWEEN '2026-12-01' AND '2026-12-31' ORDER BY opened_on, ticket_id"
+    }
+  ]
+}

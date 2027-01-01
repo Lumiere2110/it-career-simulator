@@ -1,3 +1,4 @@
+import { wasmEngine } from './virtual/support/wasm-engine.mjs';
 import { dbeIds } from '../src/core/dbe-plans.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -13,8 +14,9 @@ const records = new Map(await Promise.all([...integratedIds, ...dbeIds].map(asyn
   task: await load('src/virtual/training/tasks/' + id + '.json'),
   cases: await load('src/virtual/training/cases/' + id + '.json'),
 }])));
+const variants = await load('fixtures/dbe-variants.json');
 const pack = createIntegratedPack(base, await load('fixtures/terminal-lessons.json'),
-  await load('fixtures/network-lessons.json'), records, createSqlJsEngine(await initSqlJs()));
+  await load('fixtures/network-lessons.json'), records, createSqlJsEngine(await initSqlJs()), { dbeEngine: wasmEngine, variants });
 
 test('new and migrated games use distinct tracks without assigning duplicate lessons', () => {
   const fresh = createGame({ mode: 'player', pack });
@@ -95,7 +97,7 @@ test('DBE plans accept each complete selection and exercise the existing SQLite 
   }
 });
 
-test('DB engineer sees all three work assignments, saves and resubmits an approved plan', () => {
+test('DB engineer reaches all twelve work assignments, saves and resubmits an approved plan', () => {
   let state = createGame({ mode: 'player', pack });
   state.phase = 'placement';
   const act = (type, args = {}, code = 'OK') => {
@@ -112,7 +114,8 @@ test('DB engineer sees all three work assignments, saves and resubmits an approv
     status: 'approved', workspace: '', snapshots: [], dialogue: [], submissions: 1,
     guidance: 0, report: { passed: true },
   };
-  for (const [taskId, plan] of Object.entries(validPlans)) {
+  for (const taskId of dbeIds) {
+    const plan = validPlans[taskId] ?? { variant: '1' };
     act('start', { taskId });
     act('submit', { taskId });
     act('review', { taskId });
@@ -122,6 +125,70 @@ test('DB engineer sees all three work assignments, saves and resubmits an approv
     act('review', { taskId });
     assert.equal(state.attempts[taskId].status, 'approved');
   }
-  const old = { ...state, packVersion: 4, role: 'programmer' };
+  const old = { ...state, packVersion: 5, role: 'programmer' };
   assert.equal(restore(serialize(old), pack).trainingTrack, 'integrated');
+});
+
+test('DBE plans render a schema and a bounded preview without persisting changes', () => {
+  for (const id of dbeIds) {
+    const preview = pack.databasePreview.get(id);
+    const plan = JSON.stringify(validPlans[id] ?? { variant: '1' });
+    const baseline = preview('{}');
+    assert.equal(baseline.code, 'CHOOSE_PLAN_OPTIONS', id);
+    const result = preview(plan);
+    assert.equal(result.code, 'OK', id);
+    assert.ok(result.results.every(item => item.rows.length <= 25), id);
+    assert.deepEqual(preview('{}').schema, baseline.schema, id);
+    if (variants[id]) {
+      assert.equal(pack.sql.get(id)('{"variant":"0"}', false).passed, false, id);
+      assert.equal(pack.sql.get(id)('{"variant":"SELECT 1"}', false).code, 'CHOOSE_PLAN_OPTIONS', id);
+    }
+  }
+});
+
+test('common training practice uses the existing lesson stages and survives game saves', async () => {
+  const taskId = 'CT-06';
+  const lesson = pack.practice.get(taskId);
+  let state = createGame({ mode: 'technical', pack });
+  state.phase = 'common';
+  const act = (type, extra = {}) => {
+    const result = dispatch(state, { type, taskId, expectedRevision: state.revision, ...extra }, pack);
+    assert.equal(result.code, 'OK');
+    state = restore(serialize(result.state), pack);
+  };
+  act('start');
+  const demo = await lesson.act(lesson.create(), { type: 'next' });
+  assert.equal(demo.events.some(event => event.type === 'demo'), true);
+  const guided = await lesson.act(demo.state, { type: 'skip' });
+  act('updatePractice', { practice: guided.state });
+  assert.equal(state.attempts[taskId].practice.stage, 'guided');
+  const invalid = await lesson.act(guided.state, {
+    type: 'operate', name: 'answer', args: [lesson.stepId(guided.state), 'SELECT 1'],
+  });
+  assert.equal(invalid.code, 'INVALID_INPUT');
+  let practice = guided.state;
+  for (let i = 0; i < 3; i++) {
+    const result = await lesson.act(practice, {
+      type: 'operate', name: 'answer', args: [lesson.stepId(practice), lesson.options(practice)[0]],
+    });
+    practice = result.state;
+    assert.equal(result.code, 'OK');
+    act('updatePractice', { practice });
+  }
+  assert.equal(state.attempts[taskId].practice.stage, 'solo');
+});
+
+test('an in-progress DBE assignment from v5 remains resumable after inserting new prerequisites', () => {
+  const older = createGame({ mode: 'player', pack });
+  older.packVersion = 5;
+  older.phase = 'work';
+  older.role = 'database-engineer';
+  older.attempts['DBE-05'] = {
+    status: 'paused', workspace: '{"email":"unique"}', guidance: 0, dialogue: [],
+    snapshots: [], submissions: 0, report: null,
+  };
+  const migrated = restore(serialize(older), pack);
+  const resumed = dispatch(migrated, { type: 'resume', taskId: 'DBE-05', expectedRevision: 0 }, pack);
+  assert.equal(resumed.code, 'OK');
+  assert.equal(resumed.state.attempts['DBE-05'].workspace, older.attempts['DBE-05'].workspace);
 });

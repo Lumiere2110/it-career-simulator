@@ -1,6 +1,8 @@
+import { createDatabase } from '../virtual/db/database.mjs';
+import { databaseExtension } from '../virtual/training/evaluate-database.mjs';
 import { evaluateSqlTask } from '../virtual/adapter.mjs';
 
-export const dbeIds = ['DBE-01', 'DBE-05', 'DBE-07'];
+export const dbeIds = ['DBE-01', 'DBE-02', 'DBE-03', 'DBE-04', 'DBE-05', 'DBE-06', 'DBE-07', 'DBE-09', 'DBE-10', 'DBE-12', 'DBE-14', 'DBE-15'];
 
 const plans = {
   'DBE-01': {
@@ -84,24 +86,27 @@ const plans = {
   },
 };
 
-export function planFields(id) {
+export function planFields(id, variants) {
+  if (variants?.[id]) return [{
+    id: 'variant', label: '実行案', options: variants[id].map((_, index) => [String(index), '案 ' + (index + 1)]),
+  }];
   return Object.hasOwn(plans, id) ? plans[id].fields : [];
 }
 
-export function plannedSql(id, text) {
-  if (!Object.hasOwn(plans, id) || typeof text !== 'string' || text.length > 512) return null;
+export function plannedSql(id, text, variants) {
+  if (typeof text !== 'string' || text.length > 512) return null;
   let selection;
   try { selection = JSON.parse(text); } catch { return null; }
-  const { fields, compile } = plans[id];
-  if (!selection || typeof selection !== 'object' || Array.isArray(selection) ||
+  const fields = planFields(id, variants);
+  if (!fields.length || !selection || typeof selection !== 'object' || Array.isArray(selection) ||
     Object.keys(selection).length !== fields.length ||
     !fields.every(field => Object.hasOwn(selection, field.id) &&
       field.options.some(([value]) => selection[field.id] === value))) return null;
-  return compile(selection);
+  return variants?.[id] ? variants[id][Number(selection.variant)] : plans[id].compile(selection);
 }
 
-export function evaluateDbePlan(id, cases, text, engine, publicOnly) {
-  const sql = plannedSql(id, text);
+export function evaluateDbePlan(id, cases, text, engine, publicOnly, variants) {
+  const sql = plannedSql(id, text, variants);
   if (!sql) return { passed: false, code: 'CHOOSE_PLAN_OPTIONS', cases: [], hiddenFailures: 0 };
   if (!engine) return { passed: false, code: 'SQL_ENGINE_UNAVAILABLE', cases: [], hiddenFailures: 0 };
   if (id === 'DBE-07') {
@@ -113,5 +118,28 @@ export function evaluateDbePlan(id, cases, text, engine, publicOnly) {
     };
     cases = { ...cases, cases: [...cases.cases, rerun] };
   }
-  return evaluateSqlTask(cases, sql, engine, publicOnly);
+  return evaluateSqlTask(cases, sql, engine, publicOnly, databaseExtension);
+}
+
+export function previewDbePlan(task, selection, engine, variants) {
+  const sql = plannedSql(task.id, selection, variants);
+  const db = createDatabase(engine);
+  try {
+    const setup = task.starter.setup.join('\n');
+    if (setup) {
+      const ready = db.execute(setup);
+      if (ready.code !== 'OK') return { code: ready.code, schema: [], results: [] };
+    }
+    const results = [];
+    for (const statement of typeof sql === 'string' ? [sql] : Object.values(sql ?? {})) {
+      const result = db.execute(statement);
+      for (const item of result.results) {
+        results.push({ ...item, rows: item.rows.slice(0, 25), truncated: item.truncated || item.rows.length > 25 });
+      }
+      if (result.code !== 'OK') return { code: result.code, schema: db.schema(), results };
+    }
+    return { code: sql ? 'OK' : 'CHOOSE_PLAN_OPTIONS', schema: db.schema(), results };
+  } finally {
+    db.close();
+  }
 }

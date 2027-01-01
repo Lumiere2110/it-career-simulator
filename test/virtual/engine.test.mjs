@@ -65,3 +65,21 @@ SELECT n FROM p WHERE n LIKE 'A';SELECT * FROM p WHERE id = '1';INSERT INTO p (i
   assert.deepEqual(a.schema(), b.schema());
   assert.deepEqual(a.dump(), b.dump());
 });
+
+test('result cell bytes are bounded before appending rows, across statements', () => {
+  const db = createDatabase(wasmEngine);
+  try {
+    const checks = [
+      "SELECT printf('%0600000d',1) UNION ALL SELECT printf('%0600000d',2)",
+      "SELECT printf('%0600000d',1); SELECT printf('%0600000d',2)",
+      "SELECT replace(printf('%0300000d',0),'0','あ') UNION ALL SELECT printf('%0200000d',2)",
+    ];
+    for (const sql of checks) {
+      const { code, results } = db.execute(sql);
+      assert.equal(code, 'OK');
+      assert.ok(results.some(item => item.truncated));
+      const bytes = results.flatMap(item => item.rows).flat().reduce((total, text) => total + Buffer.byteLength(text), 0);
+      assert.ok(bytes <= 1024 * 1024);
+    }
+  } finally { db.close(); }
+});

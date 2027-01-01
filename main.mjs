@@ -1,3 +1,4 @@
+import { createWasmEngine } from './src/virtual/db/engine-wasm.mjs';
 import { dbeIds, planFields, plannedSql } from './src/core/dbe-plans.mjs';
 import { createIntegratedPack, integratedIds } from './src/core/virtual-pack.mjs';
 import { createSqlJsEngine } from './src/virtual/db/engine-sqljs.mjs';
@@ -9,6 +10,7 @@ const stages = { onboarding: '入社', common: '共通研修', placement: '配�
 let pack;
 let state;
 let selectedTask;
+let practiceFeedback;
 let selectedSlot = '1';
 const statusNames = {
   working: '作業中', paused: '中断', submitted: '提出済み', revision: '要修正', approved: '承認済み',
@@ -59,6 +61,67 @@ function withSave(operation) {
   return async () => {
     try { await operation(); } catch (error) { status.textContent = '保存操作に失敗しました。' + error.message; }
   };
+}
+
+function renderPractice(area, task, attempt) {
+  const lesson = pack.practice.get(task.id);
+  if (!lesson) return;
+  const section = node(area, 'section');
+  const rehearsal = attempt.practice ?? lesson.create();
+  const view = lesson.view(rehearsal);
+  const title = { demo: '実演', guided: '誘導練習', solo: '自主作業' }[view.stage] ?? view.stage;
+  node(section, 'h3', title + (view.steps ? ' ' + view.step + '/' + view.steps : ''));
+  if (practiceFeedback?.taskId === task.id && practiceFeedback.state === state) {
+    for (const event of practiceFeedback.events) {
+      if (event.type === 'say') node(section, 'p', event.text);
+      if (event.type === 'demo') node(section, 'pre', [event.line, event.shown && JSON.stringify(event.shown),
+        typeof event.output === 'string' ? event.output : JSON.stringify(event.output)].filter(Boolean).join('\n'));
+    }
+    if (practiceFeedback.output) node(section, 'pre', practiceFeedback.output);
+  }
+  if (view.stage === 'solo') {
+    node(section, 'p', 'この下の作業領域で課題を解き、提出してください。');
+    return;
+  }
+  if (view.prompt) node(section, 'p', view.prompt);
+  const apply = async action => {
+    const before = state;
+    const current = selectedTask;
+    const result = await lesson.act(rehearsal, action);
+    if (state !== before || selectedTask !== current) return;
+    if (result.state !== rehearsal) {
+      const updated = update('updatePractice', { taskId: task.id, practice: result.state }, false);
+      if (updated.code !== 'OK') return;
+    }
+    practiceFeedback = { taskId: task.id, state, events: result.events ?? [],
+      output: (result.data?.stdout ?? '').slice(0, 4096) };
+    status.textContent = result.code === 'OK' ? '' : result.code;
+    render();
+  };
+  button(section, 'この段階をスキップ', () => apply({ type: 'skip' }));
+  if (view.stage === 'demo') {
+    button(section, '次の実演', () => apply({ type: 'next' }));
+    return;
+  }
+  button(section, '誘導ヒント', () => apply({ type: 'hint' }));
+  button(section, '練習を初期化', () => apply({ type: 'restart' }));
+  const operate = (name, ...args) => apply({ type: 'operate', name, args });
+  const choices = lesson.options(rehearsal);
+  if (choices.length) {
+    for (const choice of choices) {
+      button(section, choice, () => operate('answer', lesson.stepId(rehearsal), choice));
+    }
+    return;
+  }
+  const form = node(section, 'form');
+  const input = node(node(form, 'label', '練習用仮想端末 '), 'input');
+  node(form, 'button', '練習コマンドを実行').type = 'submit';
+  form.onsubmit = event => { event.preventDefault(); operate('command', input.value); };
+  if (task.id === 'CT-08') {
+    const text = node(node(section, 'label', '練習用 menu.txt '), 'textarea');
+    button(section, '練習ファイルへ書き込む', () => operate('writeFile', 'menu.txt', text.value));
+    button(section, '練習 PR を作成', () => operate('openPull', { title: '夕食メニュー', source: 'feature/dinner', target: 'main' }));
+  }
 }
 
 function render() {
@@ -144,6 +207,7 @@ function render() {
   if (attempt.status === 'paused') { button(area, '再開', () => act('resume')); return; }
   if (attempt.status === 'submitted') { button(area, '上司のレビューを受ける', () => act('review')); return; }
   if (attempt.status === 'approved') return;
+  renderPractice(area, task, attempt);
   const workspace = pack.workspace.get(task.id);
   if (workspace) {
     const files = node(area, 'section');
@@ -177,7 +241,7 @@ function render() {
       button(pulls, '模擬 PR を統合', () => pull('mergeVirtualPull', { number: Number(number.value) }));
     }
   }
-  const fields = planFields(task.id);
+  const fields = planFields(task.id, pack.variants);
   if (fields.length) {
     const controls = node(area, 'fieldset');
     node(controls, 'legend', 'SQL 実行計画');
@@ -194,9 +258,37 @@ function render() {
     node(area, 'h3', '生成されたSQL');
     const preview = node(area, 'pre');
     const display = text => {
-      preview.textContent = plannedSql(task.id, text) ?? 'すべての項目を選ぶと表示されます。';
+      const sql = plannedSql(task.id, text, pack.variants);
+      preview.textContent = typeof sql === 'string' ? sql : sql
+        ? Object.entries(sql).map(([step, statement]) => '-- ' + step + '\n' + statement).join('\n\n')
+        : '実行計画を選ぶと表示されます。';
     };
     display(attempt.workspace);
+    const output = node(area, 'div');
+    output.setAttribute('aria-live', 'polite');
+    const run = inspectOnly => {
+      const value = inspectOnly ? '{}' : state.attempts[task.id].workspace;
+      const { code, schema, results } = pack.databasePreview.get(task.id)(value);
+      output.replaceChildren();
+      node(output, 'p', inspectOnly && code === 'CHOOSE_PLAN_OPTIONS' ? '初期スキーマ' : 'SQL 実行結果 ' + code);
+      node(output, 'pre', JSON.stringify(schema, null, 2));
+      for (const item of results) {
+        if (item.kind !== 'query') {
+          node(output, 'p', item.code + (item.changes == null ? '' : '・変更 ' + item.changes + ' 行'));
+          continue;
+        }
+        const table = node(output, 'table');
+        const heading = node(table, 'tr');
+        for (const column of item.columns) node(heading, 'th', column);
+        for (const row of item.rows) {
+          const line = node(table, 'tr');
+          for (const value of row) node(line, 'td', value === null ? 'NULL' : String(value));
+        }
+        if (item.truncated) node(output, 'p', '結果の先頭部分を表示しています。');
+      }
+    };
+    button(area, 'スキーマを表示', () => run(true));
+    button(area, '選択したSQLを実行', () => run(false));
     for (const [, select] of inputs) {
       select.onchange = () => {
         const text = JSON.stringify(Object.fromEntries(inputs.map(([id, input]) => [id, input.value])));
@@ -266,7 +358,13 @@ try {
   }])));
   const sql = await globalThis.initSqlJs({ locateFile: () => '/sqlite/sql-wasm.wasm' });
   pack = createIntegratedPack(base, await lessonsResponse.json(), await networkResponse.json(),
-    records, createSqlJsEngine(sql));
+    records, createSqlJsEngine(sql), {
+      dbeEngine: await createWasmEngine({
+        wasm: await (await fetch('/src/virtual/db/vendor/sqlite3.wasm')).arrayBuffer(),
+        now: () => performance.now(),
+      }),
+      variants: await (await fetch('/fixtures/dbe-variants.json')).json(),
+    });
   render();
 } catch (error) {
   status.textContent = error.message;

@@ -1,4 +1,5 @@
-import { dbeIds, evaluateDbePlan } from './dbe-plans.mjs';
+import { createPractice } from './ct-practice.mjs';
+import { dbeIds, evaluateDbePlan, previewDbePlan } from './dbe-plans.mjs';
 import { createWorkspaceAdapter, evaluateSqlTask, toPackTask } from '../virtual/adapter.mjs';
 
 export const integratedIds = ['CT-01', 'CT-02', 'CT-06', 'CT-08'];
@@ -42,12 +43,14 @@ function evaluateControlledSql(cases, json, engine, publicOnly) {
   return evaluateSqlTask(cases, selected, engine, publicOnly);
 }
 
-export function createIntegratedPack(base, terminalLessons, networkLessons, records, engine) {
+export function createIntegratedPack(base, terminalLessons, networkLessons, records, engine, { dbeEngine = engine, variants = {} } = {}) {
   const workspace = new Map();
   const sql = new Map();
+  const practice = new Map();
   const tasks = integratedIds.map((id, index) => {
     const { task, cases } = records.get(id);
     const item = toPackTask(task);
+    if (task.lesson) practice.set(id, createPractice(task, cases, engine));
     if (item.evaluator === 'virtual.workspace') workspace.set(id, createWorkspaceAdapter(task, cases));
     else {
       sql.set(id, (text, publicOnly) => evaluateControlledSql(cases, text, engine, publicOnly));
@@ -60,16 +63,19 @@ export function createIntegratedPack(base, terminalLessons, networkLessons, reco
   });
   const networkTasks = networkLessons.tasks.map(task => task.id === 'TR-NET-01'
     ? { ...task, integratedPrerequisites: ['CT-08'] } : task);
-  const dbeTasks = dbeIds.map(id => {
+  const databasePreview = new Map();
+  const dbeTasks = dbeIds.map((id, index) => {
     const { task, cases } = records.get(id);
     const item = toPackTask(task);
     item.starter = '{}';
     item.instructions += '\nこの版では選択肢で計画を組み立て、生成されたSQLを確認して提出します。';
-    sql.set(id, (text, publicOnly) => evaluateDbePlan(id, cases, text, engine, publicOnly));
-    return { ...item, legacyPrerequisites: [] };
+    sql.set(id, (text, publicOnly) => evaluateDbePlan(id, cases, text, dbeEngine, publicOnly, variants));
+    databasePreview.set(id, text => previewDbePlan(task, text, dbeEngine, variants));
+    const prerequisites = index === 0 ? item.prerequisites : [dbeIds[index - 1]];
+    return { ...item, prerequisites, legacyPrerequisites: index ? prerequisites : [] };
   });
   return {
-    ...base, version: 5,
+    ...base, version: 6, variants, databasePreview, practice,
     roles: [...base.roles, { id: 'database-engineer', name: 'データベースエンジニア' }],
     network: networkLessons.network, workspace, sql,
     tasks: [...base.tasks, ...terminalLessons.map(task => ({ ...task, track: 'legacy' })),
