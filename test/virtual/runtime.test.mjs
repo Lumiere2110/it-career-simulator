@@ -79,7 +79,7 @@ test('壊れた保存データは拒否し、既存のセッションを変え�
   const cases = {
     INVALID_SAVE: [
       '', '{', 'null', '[]', saved.replace('"revision":', '"revision":0,"revision":'), 'x'.repeat(2 ** 20 + 1),
-      edit(d => { d.extra = 1; }), edit(d => { d.revision = -1; }), edit((d, s) => { s.cwd = '/none'; }),
+      edit(d => { d.extra = 1; }), edit(d => { d.revision = -1; }), edit((d, s) => { s.cwd = '/none'; }), edit(d => { d.schemaVersion = 1; }),
       edit((d, s) => { s.nodes.push(s.nodes.at(-1)); }), edit((d, s) => { s.nodes.at(-1).path = '/lab/../x'; }),
       edit((d, s) => { s.nodes.at(-1).path = '/none/x'; }), edit((d, s) => { s.nodes.at(-1).text = 99; }),
       edit((d, s) => { s.nodes.at(-1).mode = 4096; }), edit((d, s) => { s.git = null; }),
@@ -87,7 +87,7 @@ test('壊れた保存データは拒否し、既存のセッションを変え�
       edit((d, s) => { s.git.conflicts = ['/lab/note.txt']; }), edit((d, s) => { s.observations.push(s.observations[0]); }),
       edit((d, s) => { s.observations[0].port = 1; }), edit((d, s) => { s.network.provider = 'other'; }),
     ],
-    UNSUPPORTED_SAVE_VERSION: [edit(d => { d.schemaVersion = 1; }), edit(d => { d.schemaVersion = 3; })],
+    UNSUPPORTED_SAVE_VERSION: [edit(d => { d.schemaVersion = 0; }), edit(d => { d.schemaVersion = 3; })],
     SCENARIO_MISMATCH: [edit(d => { d.scenarioVersion = 2; }), edit(d => { d.scenarioId = '__proto__'; })],
   };
   for (const [code, list] of Object.entries(cases)) {
@@ -148,11 +148,34 @@ test('無作為な操作でも、例外・部分的な更新・復元のずれ�
     if (result.code !== 'OK') assert.equal(after, before, line);
     assert.equal(sh.revision() - revision, state(after) === state(before) ? 0 : 1, line);
     if (i % 20 === 0) {
-      const restored = sh.runtime.restore(after);
-      assert.equal(restored.code, 'OK', line);
-      assert.equal(sh.runtime.snapshot(restored.data.sessionId).data, after);
-      sh.runtime.closeSession(restored.data.sessionId);
+      sh.reopen();
+      assert.equal(sh.snapshot(), after, line);
     }
     if (i % 600 === 599) sh = openWorkspace(scenario);
+  }
+});
+
+test('v1 の保存データは v2 に移行し、作業ツリー・索引・HEAD・観測の区別を保つ', () => {
+  const sh = openWorkspace(scenario);
+  const file = text => [{ path: '/lab/note.txt', text }];
+  const observations = [{ kind: 'resolve', target: 'web.lab.test', port: null, outcome: 'resolved' }];
+  const save = (change = () => {}) => {
+    const data = { schemaVersion: 1, scenarioId: 'lab', scenarioVersion: 1, revision: 7, state: {
+      cwd: '/lab', directories: ['/', '/lab'], files: file('work'), git: { head: file('head'), index: file('index'), commitNumber: 3 }, observations } };
+    change(data.state);
+    return JSON.stringify(data);
+  };
+  const { code, revision, data } = sh.runtime.restore(save());
+  assert.deepEqual([code, revision], ['OK', 7]);
+  const id = data.sessionId;
+  assert.deepEqual(sh.runtime.execute(id, 7, 'git status').data.entries, [{ path: '/lab/note.txt', indexChange: 'modified', workTreeChange: 'modified' }]);
+  assert.equal(sh.runtime.execute(id, 7, 'git commit -m next').data.commitNumber, 4);
+  assert.equal(JSON.parse(sh.runtime.snapshot(id).data).schemaVersion, 2);
+  assert.deepEqual(sh.runtime.inspect(id).data.observations, observations);
+  const empty = sh.runtime.restore(save(s => { s.git = { head: [], index: [], commitNumber: 0 }; })).data.sessionId;
+  assert.equal(sh.runtime.execute(empty, 7, 'git log').code, 'NO_COMMITS');
+  for (const change of [s => { s.git.head = file('x').concat(file('y')); }, s => { s.git.head[0].path = '/etc/x'; }, s => { s.git.commitNumber = 0; },
+    s => { s.git = null; }, s => { s.files[0].path = '/none/x'; }, s => { s.extra = 1; }, s => { s.files[0].text = 5; }]) {
+    assert.equal(sh.runtime.restore(save(change)).code, 'INVALID_SAVE');
   }
 });

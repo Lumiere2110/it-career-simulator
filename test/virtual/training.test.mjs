@@ -124,7 +124,7 @@ test('非公開ケースの失敗では、理由の詳細を返さない', () =>
 const workspace = id => {
   const [task, cases] = [load('tasks', id), load('cases', id)];
   const sh = openWorkspace(workspaceScenario(task, cases));
-  return { ...sh, unmet: () => sh.runtime.evaluate(sh.id, id).data.unmetConditionIds, cases };
+  return { ...sh, get id() { return sh.id; }, unmet: () => sh.runtime.evaluate(sh.id, id).data.unmetConditionIds, cases };
 };
 
 test('CT-01：どの場所から、どの順で操作しても合格できる', () => {

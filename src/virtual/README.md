@@ -29,7 +29,8 @@ runtime.execute(data.sessionId, revision, 'ls -l');
 
 ### v1 との違い（Codex の確認が必要）
 
-- 保存形式は `schemaVersion: 2`。コミット履歴、ブランチ、権限、模擬リモートを持つため、v1 の形には収まらない。`profile: 'v1'` でも 2 を使う。v1 の保存データは `UNSUPPORTED_SAVE_VERSION` になる。
+- 保存形式は `schemaVersion: 2`。コミット履歴、ブランチ、権限、模擬リモートを持つため、v1 の形には収まらない。`profile: 'v1'` でも 2 で保存する。
+- `restore` は v1 の保存データも受け付け、v2 に移行する。作業ツリー・索引・HEAD・コミット番号・観測は残る。v1 に履歴はないため、HEAD は1件のコミットになる。v2 から v1 には戻せない。
 - `training` は 1 行 1024 バイトまで。引用符、パイプ、リダイレクト、`*` と `?` を使える。
 - 追加したエラー: `ALREADY_EXISTS`、`PERMISSION_DENIED`、`SAME_FILE`、`REFUSED`、`WOULD_OVERWRITE`、`MERGE_IN_PROGRESS`、`UNMERGED_PATHS`、`DIRTY_INDEX`、`NO_MERGE`、`NO_COMMITS`、`NO_REMOTE`、`NON_FAST_FORWARD`、`PROTECTED_BRANCH`、`NOT_MERGED`、`REVISION_NOT_FOUND`、`BRANCH_EXPECTED`、`NOTHING_TO_MERGE`、`REVIEW_REQUIRED`、`MERGE_CONFLICT`。
 - 追加した条件の型は `conditions.mjs` の `checks` にある。
@@ -72,6 +73,23 @@ const { code, results, inTransaction, notes } = db.execute('SELECT 1 AS one');
 - **長い検索を途中で止められない。** 再帰する CTE と巨大なデータを作る関数は断るが、大きな直積などは止められない。画面に組み込むときは Worker で動かし、時間を超えたら Worker ごと作り直す必要がある。
 - `ATTACH`、`VACUUM`、拡張の読み込み、設定を変える `PRAGMA` は `FORBIDDEN_SQL`。結果は 1000 行まで。
 - 中身は SQLite で、PostgreSQL ではない。利用者と権限、行ロック、並行する取引、デッドロックは再現できない。これらの業務は、疑似的な判定で完成扱いにせず保留する。
+
+## 今の端末の置き換え（`foundation.mjs`）
+
+`command` と `validTerminal` だけを差し替えると、TR-LAB の研修で全コマンドを使える。判定条件、教材、以前の保存データはそのまま使える。差分案は [`integration/terminal.patch`](integration/terminal.patch)。
+
+| 項目 | `src/core/terminal.mjs` | `foundation.mjs` |
+| --- | --- | --- |
+| コマンド | `pwd`、`cd`、`cat`、`git status`・`add`・`commit` | 左に加え、`help` に出るすべて |
+| 構文 | 空白区切りだけ | 引用符、パイプ、リダイレクト、`*`、`?` |
+| ファイル | `/lab/workspace.json` の1つ | 512 件まで。ディレクトリと権限あり |
+| Git | 直前のコミットだけ | 履歴、差分、ブランチ、統合、取り消し |
+| コミットメッセージ | 英数字1語 | 空白と日本語も可 |
+| 端末からの編集 | できない | できる。結果の `workspace` をエディターに戻す |
+| 状態 | 5項目 | 同じ5項目と `save` |
+| `git push` など | `UNSUPPORTED_COMMAND` | 同じ（この端末にリモートはない） |
+
+今の端末が受け付ける操作を 1,500 回ずつ行い、結果コード、`data`、5項目、判定が一致することをテストしている。
 
 ## ゲーム基盤との接続（`adapter.mjs`）
 

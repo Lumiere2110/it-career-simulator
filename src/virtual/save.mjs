@@ -1,9 +1,11 @@
 import { isIPv4, normalizeHost } from './network.mjs';
-import { isBranchName } from './git.mjs';
+import { createCommit, isBranchName } from './git.mjs';
 import { isWithin, parentOf } from './fs.mjs';
 
 export const SCHEMA_VERSION = 2;
 export const LIMITS = { saveBytes: 1024 * 1024, entries: 512, textBytes: 64 * 1024, observations: 128 };
+
+export const userOf = scenario => scenario.user ?? 'trainee';
 
 export function utf8Length(text) {
   let bytes = 0;
@@ -181,9 +183,46 @@ function readState(raw, scenario, network) {
   const seen = new Set();
   raw.observations.forEach(item => checkObservation(item, seen));
   return {
-    user: scenario.user, cwd: raw.cwd, nodes, git: raw.git && readGit(raw.git, scenario, readText),
+    user: userOf(scenario), cwd: raw.cwd, nodes, git: raw.git && readGit(raw.git, scenario, readText),
     network: raw.network.state, observations: raw.observations,
   };
+}
+
+// 共通インターフェース v1 の保存データを v2 の状態にする。
+// v1 は最後のコミットの内容と回数だけを持つため、履歴は1件のコミットにまとめる。v2 から v1 には戻せない。
+function readV1State(raw, scenario, network) {
+  shape(raw, ['cwd', 'directories', 'files', 'git', 'observations']);
+  need(Array.isArray(raw.directories) && Array.isArray(raw.files));
+  const texts = [];
+  const pairs = list => {
+    need(Array.isArray(list));
+    return list.map(item => { shape(item, ['path', 'text']); return [item.path, texts.push(item.text) - 1]; });
+  };
+  const nodes = [
+    ...raw.directories.map(path => ({ path, type: 'directory', mode: 0o755 })),
+    ...pairs(raw.files).map(([path, text]) => ({ path, type: 'file', mode: 0o644, text })),
+  ];
+  let git = null;
+  if (raw.git) {
+    shape(raw.git, ['head', 'index', 'commitNumber']);
+    need(isCount(raw.git.commitNumber) && !scenario.git?.remote && (raw.git.commitNumber > 0 || raw.git.head.length === 0));
+    git = {
+      head: { branch: 'main' }, commitNumber: raw.git.commitNumber, branches: [], index: pairs(raw.git.index),
+      merge: null, conflicts: [], commits: [], remote: null,
+    };
+  }
+  const state = readState({
+    cwd: raw.cwd, nodes, git, network: { provider: network.id, state: network.create(scenario.network ?? {}) },
+    observations: raw.observations, texts,
+  }, scenario, network);
+  if (git?.commitNumber) {
+    const tree = new Map(raw.git.head.map(item => [item.path, item.text]));
+    need([...tree].every(([path, value]) => isPath(path) && path !== scenario.git.root && isWithin(scenario.git.root, path) && isText(value)));
+    need(tree.size === raw.git.head.length);
+    const id = createCommit(state.git, { parents: [], author: state.user, message: '以前の保存データから引き継ぎ', tree });
+    state.git.branches.set('main', id);
+  }
+  return state;
 }
 
 export function deserialize(json, findScenario, network) {
@@ -193,15 +232,16 @@ export function deserialize(json, findScenario, network) {
   try {
     const raw = JSON.parse(json);
     need(raw !== null && typeof raw === 'object' && Number.isInteger(raw.schemaVersion));
-    if (raw.schemaVersion !== SCHEMA_VERSION) return { code: 'UNSUPPORTED_SAVE_VERSION' };
+    if (raw.schemaVersion !== 1 && raw.schemaVersion !== SCHEMA_VERSION) return { code: 'UNSUPPORTED_SAVE_VERSION' };
     need(!hasDuplicateKeys(json));
     shape(raw, ['schemaVersion', 'scenarioId', 'scenarioVersion', 'revision', 'state']);
     need(typeof raw.scenarioId === 'string' && isCount(raw.scenarioVersion) && isCount(raw.revision));
     const scenario = findScenario(raw.scenarioId, raw.scenarioVersion);
     if (!scenario) return { code: 'SCENARIO_MISMATCH' };
-    const state = readState(raw.state, scenario, network);
-    need(withinLimits(state, json));
-    return { code: 'OK', session: { scenario, revision: raw.revision, state } };
+    const state = (raw.schemaVersion === 1 ? readV1State : readState)(raw.state, scenario, network);
+    const session = { scenario, revision: raw.revision, state };
+    need(withinLimits(state, serialize(session, network)));
+    return { code: 'OK', session };
   } catch {
     return { code: 'INVALID_SAVE' };
   }
