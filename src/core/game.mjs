@@ -1,3 +1,4 @@
+import { assessNetwork, networkCommand, validNetworkObservations } from './network-training.mjs';
 import { command, evaluateTerminal, newTerminal, validTerminal } from './terminal.mjs';
 import { evaluateWorkspace } from '../programmer/evaluate.mjs';
 
@@ -72,7 +73,18 @@ export function dispatch(state, action, pack) {
     } else if (attempt && !terminal.has(attempt.status) && attempt.status !== 'paused') {
       switch (action.type) {
         case 'command': {
-          if (!task.terminalConditions && task.role !== 'programmer') return error('TERMINAL_UNAVAILABLE');
+          if (!task.terminalConditions && !task.networkConditions && task.role !== 'programmer') {
+            return error('TERMINAL_UNAVAILABLE');
+          }
+          const observations = attempt.networkObservations ?? [];
+          const network = networkCommand(action.line, task.networkConditions && pack.network, observations);
+          if (network) {
+            if (network.code !== 'OK') return error(network.code);
+            data = network.data;
+            if (network.observations === observations) return { code: 'OK', state, events: [], data };
+            attempt.networkObservations = network.observations;
+            break;
+          }
           const current = attempt.terminal ?? newTerminal();
           const execution = command(current, attempt.workspace, action.line);
           if (execution.code !== 'OK') return error(execution.code);
@@ -100,6 +112,7 @@ export function dispatch(state, action, pack) {
         case 'reset':
           attempt.workspace = task.starter;
           delete attempt.terminal;
+          delete attempt.networkObservations;
           break;
         case 'snapshot':
           if (attempt.snapshots.length >= 8) return error('LIMIT_EXCEEDED');
@@ -140,6 +153,9 @@ export function dispatch(state, action, pack) {
 }
 
 export function checkWorkspace(task, attempt, pack, publicOnly = false) {
+  if (task.networkConditions) {
+    return assessNetwork(task.networkConditions, attempt.networkObservations ?? []);
+  }
   if (task.terminalConditions) {
     return evaluateTerminal(task.terminalConditions, attempt.terminal ?? newTerminal(), attempt.workspace);
   }
@@ -167,12 +183,13 @@ export function restore(json, pack) {
   if (save?.schemaVersion !== 1) throw new Error('UNSUPPORTED_SAVE_VERSION');
   const state = save.state;
   const roles = pack.roles.map(item => item.id);
-  const taskIds = new Set(pack.tasks.map(item => item.id));
-  // V2 adds training without renaming existing task IDs. Already completed phases keep their progress.
-  if (pack.id === 'foundation' && pack.version === 2 &&
-    save.packId === pack.id && save.packVersion === 1 && state?.packVersion === 1) {
-    save.packVersion = 2;
-    state.packVersion = 2;
+  const tasksById = new Map(pack.tasks.map(item => [item.id, item]));
+  // Additive training packs preserve existing task IDs and do not rewind completed phases.
+  const previousVersions = pack.version === 3 ? [1, 2] : pack.version === 2 ? [1] : [];
+  if (pack.id === 'foundation' && previousVersions.includes(save.packVersion) &&
+    save.packId === pack.id && state?.packVersion === save.packVersion) {
+    save.packVersion = pack.version;
+    state.packVersion = pack.version;
   }
   if (save.packId !== pack.id || save.packVersion !== pack.version ||
     state?.packId !== pack.id || state?.packVersion !== pack.version) throw new Error('PACK_MISMATCH');
@@ -182,10 +199,12 @@ export function restore(json, pack) {
     !state.attempts || typeof state.attempts !== 'object' || Array.isArray(state.attempts) ||
     !Array.isArray(state.artifacts)) throw new Error('INVALID_SAVE');
   for (const [id, attempt] of Object.entries(state.attempts)) {
-    if (!taskIds.has(id) || !attempt || !['working', 'paused', 'submitted', 'revision', 'approved'].includes(attempt.status) ||
+    if (!tasksById.has(id) || !attempt || !['working', 'paused', 'submitted', 'revision', 'approved'].includes(attempt.status) ||
       typeof attempt.workspace !== 'string' || !Array.isArray(attempt.snapshots) ||
       attempt.snapshots.length > 8 || attempt.snapshots.some(item => typeof item !== 'string') ||
       (attempt.terminal !== undefined && !validTerminal(attempt.terminal)) ||
+      (attempt.networkObservations !== undefined &&
+        (!tasksById.get(id).networkConditions || !validNetworkObservations(attempt.networkObservations, pack.network))) ||
       !Array.isArray(attempt.dialogue) || attempt.dialogue.some(item => typeof item !== 'string') ||
       !Number.isSafeInteger(attempt.submissions) || attempt.submissions < 0 || attempt.submissions > 16 ||
       !Number.isSafeInteger(attempt.guidance) || attempt.guidance < 0 ||
@@ -197,7 +216,7 @@ export function restore(json, pack) {
     const npcSource = project?.deliverables.find(item =>
       artifact.id === project.id + ':' + item.id && artifact.taskId === item.taskId &&
       artifact.producer === 'npc:' + item.role && artifact.data === item.data);
-    if (!artifact || (!npcSource && (!taskIds.has(artifact.taskId) || artifact.projectId !== undefined)) ||
+    if (!artifact || (!npcSource && (!tasksById.has(artifact.taskId) || artifact.projectId !== undefined)) ||
       typeof artifact.id !== 'string' ||
       artifactIds.has(artifact.id) || artifact.kind !== 'workspace' || typeof artifact.data !== 'string' ||
       !Number.isSafeInteger(artifact.revision) || artifact.revision < 1 ||
