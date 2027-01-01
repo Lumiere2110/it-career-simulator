@@ -1,7 +1,7 @@
 {
   "status": "draft",
   "role": "database-engineer",
-  "phase": "practice",
+  "phase": "work",
   "prerequisites": [
     "DBE-01"
   ],
@@ -35,6 +35,7 @@
   "dialogue": [
     {
       "speaker": "npc:senior-dbe",
+      "name": "先輩エンジニア",
       "text": "移行前後で、件数と中身が一致することを確かめられるようにしておこう。"
     }
   ],

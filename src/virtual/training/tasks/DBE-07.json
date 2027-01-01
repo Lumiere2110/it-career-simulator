@@ -1,6 +1,6 @@
 {
   "role": "database-engineer",
-  "phase": "practice",
+  "phase": "work",
   "prerequisites": [
     "CT-06"
   ],
@@ -46,10 +46,12 @@
   "dialogue": [
     {
       "speaker": "npc:support",
+      "name": "サポート担当",
       "text": "お客様から、割引額が案内と違うと連絡がありました。12月1日から7日までの注文のようです。"
     },
     {
       "speaker": "npc:senior-dbe",
+      "name": "先輩エンジニア",
       "text": "本番データの修正です。対象の確認、取引、更新行数の確認、見直し、確定の順に進めましょう。"
     }
   ],

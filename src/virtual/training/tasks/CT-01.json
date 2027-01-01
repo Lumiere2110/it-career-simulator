@@ -1,6 +1,6 @@
 {
-  "role": "common",
-  "phase": "common-training",
+  "role": null,
+  "phase": "common",
   "prerequisites": [],
   "id": "CT-01",
   "title": "PC・ファイル管理",
@@ -37,6 +37,7 @@
   "dialogue": [
     {
       "speaker": "npc:trainer",
+      "name": "研修講師",
       "text": "仕事のファイルは、誰が見ても場所が分かるように置くのが基本です。"
     }
   ],

@@ -1,7 +1,7 @@
 {
   "status": "draft",
   "role": "database-engineer",
-  "phase": "practice",
+  "phase": "work",
   "prerequisites": [
     "DBE-01"
   ],
@@ -33,6 +33,7 @@
   "dialogue": [
     {
       "speaker": "npc:security",
+      "name": "セキュリティ担当",
       "text": "分析に氏名は不要です。メールアドレスは、ドメインだけ分かれば足ります。"
     }
   ],

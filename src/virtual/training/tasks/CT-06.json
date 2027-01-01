@@ -1,6 +1,6 @@
 {
-  "role": "common",
-  "phase": "common-training",
+  "role": null,
+  "phase": "common",
   "prerequisites": [],
   "id": "CT-06",
   "title": "データベース基礎",
@@ -52,6 +52,7 @@
   "dialogue": [
     {
       "speaker": "npc:trainer",
+      "name": "研修講師",
       "text": "SQL は「どう取り出すか」ではなく「何がほしいか」を書く言葉です。まず表の中身を眺めてみましょう。"
     }
   ],

@@ -25,7 +25,7 @@ runtime.execute(data.sessionId, revision, 'ls -l');
 | `readFile(id, path)`、`writeFile(id, revision, path, text)`、`removeFile(id, revision, path)` | エディターからの読み書き |
 | `openPull(id, revision, { title, body, source, target })`、`requestReview(id, revision, number)`、`mergePull(id, revision, number)` | 模擬 PR と NPC のレビュー |
 
-`profile: 'v1'` は[共通インターフェース v1](https://github.com/Lumiere2110/it-career-simulator/blob/codex/phase-0-technical-validation/phase0/COMMON-INTERFACE.md) の文法・コマンド・`data` だけに絞る。上の表の最初の4行だけを使える。既定の `training` は v1 の拡張案。
+`profile: 'v1'` は[共通インターフェース v1](../../phase0/COMMON-INTERFACE.md) の文法・コマンド・`data` だけに絞る。上の表の最初の4行だけを使える。既定の `training` は v1 の拡張案。
 
 ### v1 との違い（Codex の確認が必要）
 
@@ -73,6 +73,21 @@ const { code, results, inTransaction, notes } = db.execute('SELECT 1 AS one');
 - `ATTACH`、`VACUUM`、拡張の読み込み、設定を変える `PRAGMA` は `FORBIDDEN_SQL`。結果は 1000 行まで。
 - 中身は SQLite で、PostgreSQL ではない。利用者と権限、行ロック、並行する取引、デッドロックは再現できない。これらの業務は、疑似的な判定で完成扱いにせず保留する。
 
+## ゲーム基盤との接続（`adapter.mjs`）
+
+共通インターフェースが決まるまでの暫定アダプター。状態は JSON の文字列1つなので、`attempt.terminal` などにそのまま保存できる。
+
+| `src/core/terminal.mjs` | アダプター |
+| --- | --- |
+| `newTerminal()` | `adapter.create()` |
+| `command(state, workspace, line)` | `adapter.command(state, line)`。戻り値は同じ `{ code, data, state }` |
+| `validTerminal(state)` | `adapter.valid(state)` |
+| `evaluateTerminal(conditions, state, workspace)` | `adapter.evaluate(state)`。`passed`、`code`、`cases`、`hiddenFailures` に、助言の `comments` を足した形 |
+
+`adapter` は `createWorkspaceAdapter(task, cases, { network })` で業務ごとに作る。エディターの内容も仮想ファイルなので、`workspace` は渡さず `writeFile` と `readFile` を使う。SQL の業務は `evaluateSqlTask(cases, submission, engine, publicOnly)` で、同じ形の結果を返す。履歴は保存の対象外で、アダプターを通すと `history` は今の1行だけになる。
+
+職種 ID の `database-engineer` は仮の名前。`foundation-pack.json` の `roles` にはまだない。
+
 ## 研修と業務（`training/`）
 
 `tasks/` は画面に出してよいデータ、`cases/` は評価用のデータ。評価するときだけ `cases/` を読み込む。文字列の配列は、改行でつないで使う。
@@ -90,4 +105,4 @@ const { code, results, inTransaction, notes } = db.execute('SELECT 1 AS one');
 | 権限管理、同時実行制御、デッドロック | SQLite では再現できない | 保留 |
 | バックアップ・リストアの業務 | 機能（`dump`・`restore`）はある | 業務は未作成 |
 
-ADR 001 の教材パックにない項目は `review`、`steps`（CT-06）、`status: 'draft'`。評価器の ID は `virtual.sql` と `virtual.workspace`。正本は Gemini の `content/` なので、取り込むときに形式と文面を合わせる。
+`toPackTask(task)`（`adapter.mjs`）で、`fixtures/foundation-pack.json` の業務と同じ形になる。教材パックにない項目は `review`、`steps`（CT-06）、`status: 'draft'`。評価器の ID は `virtual.sql` と `virtual.workspace`。正本は Gemini の `content/` なので、取り込むときに形式と文面を合わせる。

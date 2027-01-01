@@ -1,6 +1,6 @@
 {
   "role": "database-engineer",
-  "phase": "practice",
+  "phase": "work",
   "prerequisites": [
     "CT-06"
   ],
@@ -53,10 +53,12 @@
   "dialogue": [
     {
       "speaker": "npc:sales-manager",
+      "name": "営業課長",
       "text": "来週の会議で使うので、月ごとの売上をまとめてもらえますか。取り消された注文は除いてください。"
     },
     {
       "speaker": "npc:senior-dbe",
+      "name": "先輩エンジニア",
       "text": "件数と金額の両方を出すときは、結合で行が増えていないか必ず確かめてね。"
     }
   ],

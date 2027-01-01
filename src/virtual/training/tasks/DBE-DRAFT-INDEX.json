@@ -1,7 +1,7 @@
 {
   "status": "draft",
   "role": "database-engineer",
-  "phase": "practice",
+  "phase": "work",
   "prerequisites": [
     "DBE-01"
   ],
@@ -33,6 +33,7 @@
   "dialogue": [
     {
       "speaker": "npc:app-engineer",
+      "name": "アプリ担当",
       "text": "注文履歴の画面が、注文の増加とともに遅くなっています。"
     }
   ],

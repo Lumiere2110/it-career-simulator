@@ -1,6 +1,6 @@
 {
-  "role": "common",
-  "phase": "common-training",
+  "role": null,
+  "phase": "common",
   "prerequisites": [],
   "id": "CT-02",
   "title": "OS・コマンド操作",
@@ -32,6 +32,7 @@
   "dialogue": [
     {
       "speaker": "npc:infra",
+      "name": "インフラ担当",
       "text": "夜間にエラーが出ているようです。ログと設定を集めてもらえますか。"
     }
   ],

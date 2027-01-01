@@ -1,6 +1,6 @@
 {
-  "role": "common",
-  "phase": "common-training",
+  "role": null,
+  "phase": "common",
   "prerequisites": [],
   "id": "CT-08",
   "title": "Git・チーム開発",
@@ -68,6 +68,7 @@
   "dialogue": [
     {
       "speaker": "npc:sato",
+      "name": "佐藤さん",
       "text": "さっき config.txt のサイト名を変えて main に入れました。同じファイルなので、競合するかもしれません。"
     }
   ],

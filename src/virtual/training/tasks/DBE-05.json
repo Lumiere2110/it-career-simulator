@@ -1,6 +1,6 @@
 {
   "role": "database-engineer",
-  "phase": "practice",
+  "phase": "work",
   "prerequisites": [
     "CT-06"
   ],
@@ -35,10 +35,12 @@
   "dialogue": [
     {
       "speaker": "npc:app-engineer",
+      "name": "アプリ担当",
       "text": "前のシステムでは、存在しない会員の貸出記録が残っていて困りました。"
     },
     {
       "speaker": "npc:senior-dbe",
+      "name": "先輩エンジニア",
       "text": "アプリ側の確認だけに頼らず、DB の制約で守りましょう。入るべきデータが入ることも確かめてね。"
     }
   ],

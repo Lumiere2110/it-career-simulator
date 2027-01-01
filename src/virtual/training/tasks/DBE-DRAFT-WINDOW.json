@@ -1,7 +1,7 @@
 {
   "status": "draft",
   "role": "database-engineer",
-  "phase": "practice",
+  "phase": "work",
   "prerequisites": [
     "DBE-01"
   ],
@@ -30,6 +30,7 @@
   "dialogue": [
     {
       "speaker": "npc:sales-manager",
+      "name": "営業課長",
       "text": "支店ごとの伸びを見たいので、累計と前月差を付けてください。"
     }
   ],
