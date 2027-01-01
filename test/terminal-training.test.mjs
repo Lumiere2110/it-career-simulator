@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createGame, dispatch, restore, serialize } from '../src/core/game.mjs';
-import { command, newTerminal } from '../src/core/terminal.mjs';
+import { command, evaluateTerminal, newTerminal } from '../src/core/terminal.mjs';
 
 const fixture = async file => JSON.parse(await readFile(new URL('../fixtures/' + file, import.meta.url), 'utf8'));
 const base = await fixture('foundation-pack.json');
@@ -82,4 +82,16 @@ test('v1 saves migrate and invalid terminal state is rejected', () => {
   const active = dispatch(advance, { type: 'start', taskId, expectedRevision: 1 }, pack).state;
   active.attempts[taskId].terminal = { ...newTerminal(), cwd: '/host' };
   assert.throws(() => restore(serialize(active), pack), /INVALID_SAVE/);
+});
+
+test('the capstone requires reading the file as well as visiting the root', () => {
+  let state = newTerminal();
+  const workspace = 'draft\n';
+  for (const line of ['cd /', 'pwd', 'cd /lab', stage, commit]) {
+    state = command(state, workspace, line).state;
+  }
+  const conditions = lessons.at(-1).terminalConditions;
+  assert.equal(evaluateTerminal(conditions, state, workspace).passed, false);
+  state = command(state, workspace, 'cat workspace.json').state;
+  assert.equal(evaluateTerminal(conditions, state, workspace).passed, true);
 });

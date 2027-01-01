@@ -94,6 +94,7 @@ export function validTerminal(state) {
 
 export function evaluateTerminal(conditions, state, workspace) {
   const cases = Object.entries(conditions).map(([id, expected]) => {
+    if (id === 'observedAll') return { id, passed: expected.every(item => state.observations.includes(item)) };
     let actual;
     switch (id) {
       case 'cwd': actual = state.cwd; break;

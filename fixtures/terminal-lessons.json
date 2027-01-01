@@ -233,7 +233,7 @@
     "dialogue": [],
     "evaluator": "terminal",
     "terminalConditions": {
-      "observed": "pwd:/",
+      "observedAll": ["pwd:/", "cat:/lab/workspace.json"],
       "head": "draft\n",
       "clean": true
     }
