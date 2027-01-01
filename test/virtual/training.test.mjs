@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
+import { CATALOG } from '../../src/virtual/training/catalog.mjs';
 import { evaluateSql, explainUnmet, reviewOf, workspaceScenario } from '../../src/virtual/training/evaluate.mjs';
 import { submissions } from './support/submissions.mjs';
 import { wasmEngine } from './support/wasm-engine.mjs';
@@ -111,4 +112,16 @@ test('教材データ：公開と非公開の対応、ID、反応文がそろっ
     else if (task.evaluator.id === 'virtual.sql') assert.ok(cases.cases.every(item => item.checks.length && item.checks.every(check => check.feedback)), id);
     else assert.ok(workspace(id).unmet().every(unmet => cases.feedback[unmet]), id);
   }
+});
+
+test('一覧：全教材の状態が合い、使える業務だけで順に進められる', () => {
+  assert.deepEqual(CATALOG.map(item => item.id + '.json').sort(), readdirSync(new URL('tasks/', directory)).sort());
+  const ready = new Set(CATALOG.filter(item => item.status === 'ready').map(item => item.id));
+  const done = new Set();
+  for (const { id, status } of CATALOG) assert.equal(load('tasks', id).status ?? 'ready', status, id);
+  for (let size = -1; size !== done.size;) {
+    size = done.size;
+    for (const id of ready) if (load('tasks', id).prerequisites.every(item => done.has(item))) done.add(id);
+  }
+  assert.deepEqual([...done].sort(), [...ready].sort());
 });

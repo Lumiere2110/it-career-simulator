@@ -36,10 +36,11 @@ export function createWorkspaceAdapter(task, cases, { network } = {}) {
     evaluate(state) {
       const { code, data } = withSession(state, id => runtime.evaluate(id, task.id));
       if (code !== 'OK') return { passed: false, code, cases: [], hiddenFailures: 0, comments: [] };
-      const ids = cases.condition.conditions.map(condition => condition.id);
+      // all の条件は、満たしていない子の ID だけが返る。
+      const met = ({ id, kind, conditions }) => kind === 'all' ? conditions.every(met) : !data.unmetConditionIds.includes(id);
       return {
         passed: data.status === 'passed', code: 'EVALUATED', hiddenFailures: 0,
-        cases: ids.map(id => ({ id, public: true, passed: !data.unmetConditionIds.includes(id) })),
+        cases: cases.condition.conditions.map(condition => ({ id: condition.id, public: true, passed: met(condition) })),
         comments: explainUnmet(cases, data.unmetConditionIds),
       };
     },

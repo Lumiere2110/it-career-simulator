@@ -2,6 +2,7 @@ import {
   allows, baseOf, childrenOf, copyPath, descendantsOf, fail, formatMode, join, makeDirectory, movePath, ok,
   parseMode, readFile, removePath, resolveExisting, resolvePath, writeFile,
 } from './fs.mjs';
+import { differencesText } from './differences.mjs';
 import { compileRegex, matchGlob } from './pattern.mjs';
 
 const usage = subject => fail('INVALID_ARGUMENT', subject);
@@ -220,7 +221,7 @@ const HELP = {
   uniq: 'uniq [-c] [path]  連続する同じ行をまとめる',
   wc: 'wc [-l] [-w] [-m] [path...]  行数・単語数・文字数を数える',
   history: 'history  入力したコマンドを表示する（保存はされない）',
-  help: 'help [command]  使い方を表示する',
+  help: 'help [command]  使い方を表示する。help differences で、実物との違いを読める',
   git: 'git <status|diff|add|commit|log|branch|switch|checkout|restore|merge|fetch|push|pull>',
 };
 
@@ -307,6 +308,7 @@ export const commands = {
   history: ({ history }, args) => args.length ? usage(args[0])
     : ok({ stdout: lines(history.map((line, i) => String(i + 1).padStart(5) + '  ' + line)) }),
   help({ network }, args) {
+    if (args.length === 1 && args[0] === 'differences') return ok({ stdout: differencesText() });
     const all = { ...HELP, ...network.commands };
     if (args.length > 1 || (args.length && !Object.hasOwn(all, args[0]))) return usage(args[0]);
     return ok({ stdout: lines(args.length ? [all[args[0]]] : Object.values(all)) });

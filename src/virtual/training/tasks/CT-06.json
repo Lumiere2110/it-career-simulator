@@ -56,6 +56,118 @@
       "text": "SQL は「どう取り出すか」ではなく「何がほしいか」を書く言葉です。まず表の中身を眺めてみましょう。"
     }
   ],
+  "lesson": {
+    "practice": {
+      "setup": [
+        "CREATE TABLE shelves (shelf_id INTEGER PRIMARY KEY, place TEXT NOT NULL);",
+        "CREATE TABLE books (book_id INTEGER PRIMARY KEY, title TEXT NOT NULL, shelf_id INTEGER REFERENCES shelves (shelf_id), price INTEGER NOT NULL);",
+        "INSERT INTO shelves VALUES (1, '1階'), (2, '2階'), (3, '倉庫');",
+        "INSERT INTO books VALUES (1, '辞書', 1, 3000), (2, '地図', 2, 1500), (3, '図鑑', 1, 4500), (4, '絵本', NULL, 1200);"
+      ]
+    },
+    "demo": [
+      {
+        "say": "表の中身を全部見るときは、SELECT * を使う。",
+        "run": "SELECT * FROM books"
+      },
+      {
+        "say": "必要な列だけを選ぶと、読みやすい。",
+        "run": "SELECT title, price FROM books"
+      },
+      {
+        "say": "WHERE で行を絞る。2000円以上の本だけにするよ。",
+        "run": "SELECT title, price FROM books WHERE price >= 2000"
+      },
+      {
+        "say": "ORDER BY で並べ替える。DESC を付けると大きい順。",
+        "run": "SELECT title, price FROM books ORDER BY price DESC"
+      },
+      {
+        "say": "2つの表は、共通の番号でつなぐ。棚のない絵本は出てこないことに注目してね。",
+        "run": "SELECT b.title, s.place FROM books b JOIN shelves s ON s.shelf_id = b.shelf_id"
+      },
+      {
+        "say": "LEFT JOIN にすると、相手がいない行も残る。",
+        "run": "SELECT b.title, s.place FROM books b LEFT JOIN shelves s ON s.shelf_id = b.shelf_id"
+      }
+    ],
+    "guided": [
+      {
+        "id": "cheap-books",
+        "prompt": "3000円以下の本の title と price を、安い順に出してみよう。",
+        "hint": "SELECT title, price FROM books WHERE price <= 3000 ORDER BY price です。",
+        "expected": {
+          "columns": [
+            "title",
+            "price"
+          ],
+          "rows": [
+            [
+              "絵本",
+              1200
+            ],
+            [
+              "地図",
+              1500
+            ],
+            [
+              "辞書",
+              3000
+            ]
+          ],
+          "options": {
+            "rowOrder": true
+          }
+        },
+        "praise": "「以下」は <= だね。境目の値もちゃんと入っているよ。"
+      },
+      {
+        "id": "first-floor",
+        "prompt": "1階にある本の title を出そう。棚の番号ではなく、place の「1階」で絞ってね。並び順は問わないよ。",
+        "hint": "books と shelves をつなぎ、WHERE s.place = '1階' で絞ります。",
+        "expected": {
+          "columns": [
+            "title"
+          ],
+          "rows": [
+            [
+              "辞書"
+            ],
+            [
+              "図鑑"
+            ]
+          ]
+        },
+        "praise": "つないだ先の列でも絞れるね。"
+      },
+      {
+        "id": "count-per-shelf",
+        "prompt": "棚ごとの本の数を出そう。列は place と book_count。本のない棚も 0 と出してね。並び順は問わないよ。",
+        "hint": "shelves から始めて LEFT JOIN books。count(b.book_id) AS book_count と GROUP BY s.shelf_id, s.place を使います。count(*) だと、本のない棚も1になります。",
+        "expected": {
+          "columns": [
+            "place",
+            "book_count"
+          ],
+          "rows": [
+            [
+              "1階",
+              2
+            ],
+            [
+              "2階",
+              1
+            ],
+            [
+              "倉庫",
+              0
+            ]
+          ]
+        },
+        "praise": "0件の棚も残せたね。集計では、ここがよく抜けるよ。"
+      }
+    ]
+  },
   "review": {
     "reviewer": "npc:trainer",
     "approved": "検索・結合・集計の基本ができています。"

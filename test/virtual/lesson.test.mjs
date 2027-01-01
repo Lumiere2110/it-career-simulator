@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { createDatabase } from '../../src/virtual/db/database.mjs';
+import { createLesson, directSql } from '../../src/virtual/training/lesson.mjs';
+import { submissions } from './support/submissions.mjs';
+import { wasmEngine } from './support/wasm-engine.mjs';
+
+const load = (kind, id) => JSON.parse(readFileSync(new URL(`../../src/virtual/training/${kind}/${id}.json`, import.meta.url), 'utf8'));
+const command = line => ({ type: 'operate', name: 'command', args: [line] });
+const write = (path, text) => ({ type: 'operate', name: 'writeFile', args: [path, text] });
+const answer = (step, text) => ({ type: 'operate', name: 'answer', args: [step, text] });
+
+function open(id) {
+  const lesson = createLesson({ task: load('tasks', id), cases: load('cases', id), sql: directSql(wasmEngine, createDatabase) });
+  let state = lesson.create();
+  const log = [];
+  return {
+    lesson, log, get state() { return state; },
+    async try(action) {
+      const before = JSON.stringify(state);
+      const result = await lesson.act(state, action);
+      assert.equal(JSON.stringify(state), before);
+      // 毎回、保存と復元を通す。
+      state = JSON.parse(JSON.stringify(result.state));
+      assert.equal(lesson.valid(state), true);
+      log.push(...result.events);
+      return result;
+    },
+    async act(action) { const result = await this.try(action); assert.equal(result.code, 'OK', JSON.stringify(action)); return result; },
+    async demo() { while (state.stage === 'demo') await this.act({ type: 'next' }); },
+  };
+}
+const said = result => result.events.filter(item => item.type === 'say').map(item => item.text).join('\n');
+
+const menu = lunch => `朝=パン\n昼=${lunch}\n夜=魚\n`;
+const guided = {
+  'CT-01': ['cd desk', 'cp photo.txt ../box', 'mv letter.txt ../box', 'rm junk.tmp'].map(command),
+  'CT-02': ['grep ERROR /srv/demo/web.log > error.txt', 'cp /srv/demo/conf/old/b.conf .', 'chmod 744 /srv/demo/start.sh'].map(command),
+  'CT-06': [answer('cheap-books', 'SELECT title, price FROM books WHERE price <= 3000 ORDER BY price'), answer('first-floor', "SELECT title FROM books WHERE shelf_id IN (SELECT shelf_id FROM shelves WHERE place = '1階')"),
+    answer('count-per-shelf', 'SELECT place, (SELECT count(*) FROM books b WHERE b.shelf_id = s.shelf_id) AS book_count FROM shelves s')],
+  'CT-08': [command('git switch -c feature/dinner'), write('menu.txt', menu('カレー')), command('git add .'), command('git commit -m 昼を変更'), command('git pull origin main'), write('menu.txt', menu('カレーうどん')),
+    command('git add .'), command('git commit'), command('git push'), { type: 'operate', name: 'openPull', args: [{ title: '昼を変更', source: 'feature/dinner', target: 'main' }] }],
+};
+const solo = {
+  'CT-01': ['mkdir documents/2026', 'mv inbox/report.txt inbox/minutes.txt documents/2026', 'cp inbox/budget.csv backup', 'rm inbox/old.tmp'].map(command),
+  'CT-06': Object.entries(submissions['CT-06'].right[0]).map(([step, sql]) => answer(step, sql)),
+};
+
+for (const id of Object.keys(guided)) {
+  test(`${id}：実演、誘導、自主作業、提出、修正まで進む`, async () => {
+    const run = open(id);
+    await run.demo();
+    assert.equal(run.state.stage, 'guided');
+    assert.ok(run.log.some(item => item.type === 'demo'));
+    const reached = [];
+    for (const action of guided[id]) { await run.act(action); reached.push(run.state.stage === 'guided' ? run.state.step : 'solo'); }
+    assert.deepEqual(reached, id === 'CT-08' ? [1, 1, 1, 2, 2, 2, 2, 3, 3, 'solo'] : id === 'CT-01' ? [1, 2, 3, 'solo'] : [1, 2, 'solo']);
+    assert.equal(run.state.stage, 'solo');
+    assert.equal(run.log.filter(item => item.type === 'step_done').length, load('tasks', id).lesson.guided.length);
+    await run.act({ type: 'submit' });
+    assert.equal((await run.try(command('pwd'))).code, 'INVALID_TRANSITION');
+    assert.ok(said(await run.act({ type: 'review' })).length > 0);
+    assert.equal(run.state.stage, 'revision');
+    if (!solo[id]) return;
+    for (const action of solo[id]) await run.act(action);
+    await run.act({ type: 'submit' });
+    assert.equal(said(await run.act({ type: 'review' })), load('tasks', id).review.approved);
+    assert.equal(run.state.stage, 'approved');
+    assert.equal(run.state.submissions, 2);
+  });
+}
+
+test('操作の誤りに応じて助言し、段階は進めない', async () => {
+  const files = open('CT-01');
+  await files.act({ type: 'skip' });
+  assert.match(said(await files.try(command('cd desc'))), /見つからない/);
+  await files.act(command('cd desk'));
+  assert.match(said(await files.act(command('mv photo.txt ../box'))), /mv は移動/);
+  assert.match(said(await files.act({ type: 'hint' })), /cp photo\.txt/);
+  await files.act(command('cp ../box/photo.txt .'));
+  assert.equal(files.state.step, 2);
+  await files.act({ type: 'restart' });
+  assert.equal(files.state.step, 0);
+
+  const shell = open('CT-02');
+  await shell.act({ type: 'skip' });
+  for (const line of ['cat /srv/demo/web.log > error.txt', 'grep ERROR /srv/demo/web.log > error.txt', 'cp /srv/demo/conf/old/b.conf .']) await shell.act(command(line));
+  assert.match(said(await shell.act(command('chmod 777 /srv/demo/start.sh'))), /危険/);
+
+  const sql = open('CT-06');
+  await sql.act({ type: 'skip' });
+  const wrong = await sql.try(answer('cheap-books', 'SELECT title price, FROM books'));
+  assert.deepEqual([wrong.code, sql.state.step], ['SYNTAX_ERROR', 0]);
+  assert.match(said(wrong), /書き方/);
+  assert.equal(JSON.parse(sql.state.practice)['cheap-books'], 'SELECT title price, FROM books');
+  await sql.act(answer('cheap-books', 'SELECT title, price FROM books WHERE price < 3000 ORDER BY price'));
+  assert.equal(sql.state.step, 0);
+  for (const action of [answer('nothing', 'SELECT 1'), command('pwd'), { type: 'operate', name: 'create', args: [] }, { type: 'x' }]) assert.equal((await sql.try(action)).code, 'INVALID_ACTION');
+});
+
+test('壊れた進行状態は受け付けない', async () => {
+  const run = open('CT-01');
+  const good = run.state;
+  for (const change of [{ stage: 'done' }, { step: 99 }, { step: -1 }, { version: 2 }, { work: '{}' }, { practice: good.work }, { submissions: 17 }, { stage: 'approved', report: { passed: false, comments: [] } }, { stage: 'submitted' }]) {
+    assert.equal(run.lesson.valid({ ...good, ...change }), false, JSON.stringify(change).slice(0, 80));
+  }
+  assert.equal(run.lesson.valid(null), false);
+});

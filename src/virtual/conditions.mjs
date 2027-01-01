@@ -21,6 +21,7 @@ const checks = {
   observed: (state, { probe, target, port, outcome }) => state.observations.some(item =>
     item.kind === probe && item.target === target && item.port === port && item.outcome === outcome),
 
+  cwd_equals: (state, { path }) => state.cwd === path,
   file_exists: (state, { path }) => fileText(state, path) !== undefined,
   directory_exists: (state, { path }) => state.nodes.get(path)?.type === 'directory',
   path_absent: (state, { path }) => !state.nodes.has(path),
