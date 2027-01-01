@@ -2,6 +2,8 @@ import { evaluateWorkspace } from '../programmer/evaluate.mjs';
 
 const phases = ['onboarding', 'common', 'placement', 'specialty', 'work'];
 const copy = structuredClone;
+const saveLimit = 4 * 1024 * 1024;
+const encoder = new TextEncoder();
 const terminal = new Set(['approved', 'submitted']);
 
 export function createGame({ mode, pack }) {
@@ -71,7 +73,7 @@ export function dispatch(state, action, pack) {
           attempt.status = 'paused';
           break;
         case 'edit':
-          if (typeof action.text !== 'string' || new TextEncoder().encode(action.text).length > 65536) {
+          if (typeof action.text !== 'string' || encoder.encode(action.text).length > 65536) {
             return error('INVALID_WORKSPACE');
           }
           attempt.workspace = action.text;
@@ -116,6 +118,7 @@ export function dispatch(state, action, pack) {
     }
   }
   next.revision++;
+  if (encoder.encode(saveJson(next)).length > saveLimit) return error('SAVE_LIMIT');
   return {
     code: 'OK', state: next,
     events: [{ type: action.type, revision: next.revision,
@@ -123,18 +126,23 @@ export function dispatch(state, action, pack) {
   };
 }
 
-export function serialize(state) {
+function saveJson(state) {
   const { packId, packVersion, revision } = state;
-  const json = JSON.stringify({ schemaVersion: 1, packId, packVersion, revision, state });
-  if (new TextEncoder().encode(json).length > 4 * 1024 * 1024) throw new Error('SAVE_LIMIT');
+  return JSON.stringify({ schemaVersion: 1, packId, packVersion, revision, state });
+}
+
+export function serialize(state) {
+  const json = saveJson(state);
+  if (encoder.encode(json).length > saveLimit) throw new Error('SAVE_LIMIT');
   return json;
 }
 
 export function restore(json, pack) {
-  if (typeof json !== 'string' || new TextEncoder().encode(json).length > 4 * 1024 * 1024) {
+  if (typeof json !== 'string' || encoder.encode(json).length > saveLimit) {
     throw new Error('INVALID_SAVE');
   }
-  const save = JSON.parse(json);
+  let save;
+  try { save = JSON.parse(json); } catch { throw new Error('INVALID_SAVE'); }
   if (save?.schemaVersion !== 1) throw new Error('UNSUPPORTED_SAVE_VERSION');
   const state = save.state;
   const roles = pack.roles.map(item => item.id);

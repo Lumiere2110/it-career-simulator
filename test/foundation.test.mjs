@@ -116,3 +116,19 @@ test('PJ-01 receives other-role mock deliverables and retains their origin on re
     assert.deepEqual(restore(serialize(run.state), pack), run.state);
   }
 });
+
+test('an update whose result cannot be saved is rejected atomically', () => {
+  const run = play();
+  run.act('advance');
+  const taskId = 'TR-DEMO';
+  run.act('start', { taskId });
+  const boundary = structuredClone(run.state);
+  boundary.artifacts = [{ data: 'x'.repeat(4 * 1024 * 1024 - serialize(boundary).length - 210) }];
+  const result = dispatch(boundary, {
+    type: 'edit', taskId, expectedRevision: boundary.revision, text: 'x'.repeat(512),
+  }, pack);
+  assert.equal(result.code, 'SAVE_LIMIT');
+  assert.equal(result.state, boundary);
+  assert.doesNotThrow(() => serialize(boundary));
+  assert.throws(() => restore('{', pack), /INVALID_SAVE/);
+});
