@@ -181,7 +181,7 @@ function readState(raw, scenario, network) {
   const seen = new Set();
   raw.observations.forEach(item => checkObservation(item, seen));
   return {
-    user: scenario.user, cwd: raw.cwd, nodes, git: raw.git && readGit(raw.git, scenario, readText),
+    user: scenario.user ?? 'trainee', cwd: raw.cwd, nodes, git: raw.git && readGit(raw.git, scenario, readText),
     network: raw.network.state, observations: raw.observations,
   };
 }
