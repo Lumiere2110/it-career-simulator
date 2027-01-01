@@ -1,4 +1,4 @@
-// テスト用の SQLite エンジン（Node.js 内蔵の node:sqlite）。:memory: だけを開く。
+// 比較用の SQLite エンジン（Node.js 内蔵の node:sqlite）。:memory: だけを開く。時間の制限はない。
 import { DatabaseSync } from 'node:sqlite';
 
 const simplify = value => typeof value === 'bigint'
@@ -8,6 +8,8 @@ export const nodeEngine = {
   open() {
     const db = new DatabaseSync(':memory:', { enableForeignKeyConstraints: true });
     return {
+      foreignKeys: on => db.exec('PRAGMA foreign_keys = ' + (on ? 'ON' : 'OFF')),
+      limitTime: () => {},
       run(sql, params, maxRows) {
         const statement = db.prepare(sql);
         statement.setReadBigInts(true);

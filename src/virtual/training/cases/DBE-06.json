@@ -1,0 +1,180 @@
+{
+  "taskId": "DBE-06",
+  "cases": [
+    {
+      "id": "sample",
+      "visible": true,
+      "setup": [
+        "CREATE TABLE monthly_sales (branch TEXT NOT NULL, month TEXT NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY (branch, month));",
+        "INSERT INTO monthly_sales VALUES ('富山', '2026-10', 100), ('富山', '2026-11', 150), ('富山', '2026-12', 120),",
+        "  ('金沢', '2026-10', 100), ('金沢', '2026-11', 80), ('金沢', '2026-12', 80), ('福井', '2026-10', 90), ('福井', '2026-11', 80), ('福井', '2026-12', 200);"
+      ],
+      "checks": [
+        {
+          "type": "unchanged",
+          "feedback": "調べるだけの業務ですが、元のデータが変わっています。"
+        },
+        {
+          "type": "result",
+          "columns": [
+            "branch",
+            "month",
+            "amount",
+            "month_rank",
+            "running_total",
+            "difference"
+          ],
+          "rows": [
+            [
+              "富山",
+              "2026-10",
+              100,
+              1,
+              100,
+              null
+            ],
+            [
+              "富山",
+              "2026-11",
+              150,
+              1,
+              250,
+              50
+            ],
+            [
+              "富山",
+              "2026-12",
+              120,
+              2,
+              370,
+              -30
+            ],
+            [
+              "福井",
+              "2026-10",
+              90,
+              3,
+              90,
+              null
+            ],
+            [
+              "福井",
+              "2026-11",
+              80,
+              2,
+              170,
+              -10
+            ],
+            [
+              "福井",
+              "2026-12",
+              200,
+              1,
+              370,
+              120
+            ],
+            [
+              "金沢",
+              "2026-10",
+              100,
+              1,
+              100,
+              null
+            ],
+            [
+              "金沢",
+              "2026-11",
+              80,
+              2,
+              180,
+              -20
+            ],
+            [
+              "金沢",
+              "2026-12",
+              80,
+              3,
+              260,
+              0
+            ]
+          ],
+          "options": {},
+          "feedback": "見本データの結果が一致しません。順位は月ごと、累計と前月差は支店ごとに区切ります。同額の順位も確かめてください。"
+        }
+      ]
+    },
+    {
+      "id": "unsorted",
+      "visible": false,
+      "setup": [
+        "CREATE TABLE monthly_sales (branch TEXT NOT NULL, month TEXT NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY (branch, month));",
+        "INSERT INTO monthly_sales VALUES ('B', '2027-01', 5), ('A', '2026-12', 7), ('B', '2026-12', 9), ('C', '2027-01', 5), ('D', '2027-01', -3), ('A', '2026-10', 7);"
+      ],
+      "checks": [
+        {
+          "type": "result",
+          "columns": [
+            "branch",
+            "month",
+            "amount",
+            "month_rank",
+            "running_total",
+            "difference"
+          ],
+          "rows": [
+            [
+              "A",
+              "2026-10",
+              7,
+              1,
+              7,
+              null
+            ],
+            [
+              "A",
+              "2026-12",
+              7,
+              2,
+              14,
+              0
+            ],
+            [
+              "B",
+              "2026-12",
+              9,
+              1,
+              9,
+              null
+            ],
+            [
+              "B",
+              "2027-01",
+              5,
+              1,
+              14,
+              -4
+            ],
+            [
+              "C",
+              "2027-01",
+              5,
+              1,
+              5,
+              null
+            ],
+            [
+              "D",
+              "2027-01",
+              -3,
+              3,
+              -3,
+              null
+            ]
+          ],
+          "options": {},
+          "feedback": "登録された順ではなく、月の順に計算してください。記録のない月は飛ばし、1つ前の記録と比べます。"
+        }
+      ]
+    }
+  ]
+}

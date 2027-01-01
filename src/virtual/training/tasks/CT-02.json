@@ -36,6 +36,111 @@
       "text": "夜間にエラーが出ているようです。ログと設定を集めてもらえますか。"
     }
   ],
+  "lesson": {
+    "practice": {
+      "cwd": "/home/trainee",
+      "files": {
+        "/srv/demo/web.log": "09:00 INFO start\n09:05 WARN slow\n09:10 INFO ok\n09:20 ERROR stop\n",
+        "/srv/demo/conf/a.conf": "mode=test\n",
+        "/srv/demo/conf/old/b.conf": "mode=live\n",
+        "/srv/demo/start.sh": "#!/bin/sh\necho start\n"
+      }
+    },
+    "demo": [
+      {
+        "say": "cat で、ファイルの中身を表示できる。まずログを見てみよう。",
+        "run": "cat /srv/demo/web.log"
+      },
+      {
+        "say": "長いログから必要な行だけを探すのが grep。WARN のある行を出すよ。",
+        "run": "grep WARN /srv/demo/web.log"
+      },
+      {
+        "say": "> を付けると、画面の代わりにファイルへ書く。同じ名前のファイルは上書きされるので注意。",
+        "run": "grep WARN /srv/demo/web.log > warn.txt"
+      },
+      {
+        "say": "| でつなぐと、前の結果を次のコマンドに渡せる。件数を数えるよ。",
+        "run": "grep INFO /srv/demo/web.log | wc -l"
+      },
+      {
+        "say": "ls -l で権限が見える。r は読む、w は書く、x は実行。左から所有者、グループ、その他の順。",
+        "run": "ls -l /srv/demo"
+      }
+    ],
+    "guided": [
+      {
+        "id": "save-error",
+        "prompt": "web.log から ERROR のある行を取り出して、error.txt に保存してみて。",
+        "hint": "grep ERROR /srv/demo/web.log > error.txt です。",
+        "done": {
+          "kind": "file_text_equals",
+          "path": "/home/trainee/error.txt",
+          "text": "09:20 ERROR stop\n"
+        },
+        "mistakes": [
+          {
+            "when": {
+              "kind": "file_contains",
+              "path": "/home/trainee/error.txt",
+              "text": "INFO"
+            },
+            "say": "関係のない行も入っているね。grep の後に探す文字を書いて、絞り込もう。"
+          }
+        ],
+        "praise": "必要な行だけを残せたね。"
+      },
+      {
+        "id": "find-conf",
+        "prompt": "/srv/demo/conf の中から mode=live と書かれたファイルを探して、ここ（/home/trainee）にコピーしよう。中にフォルダーもあるよ。",
+        "hint": "grep -r mode=live /srv/demo/conf で場所が分かります。見つけたファイルを cp でコピーします。最後の . は今いる場所です。",
+        "done": {
+          "kind": "file_text_equals",
+          "path": "/home/trainee/b.conf",
+          "text": "mode=live\n"
+        },
+        "mistakes": [
+          {
+            "when": {
+              "kind": "file_exists",
+              "path": "/home/trainee/a.conf"
+            },
+            "say": "a.conf は mode=test だよ。grep -r で、どのファイルに書かれているか見てみよう。"
+          }
+        ],
+        "praise": "フォルダーの中まで探せたね。"
+      },
+      {
+        "id": "make-runnable",
+        "prompt": "start.sh を、所有者が実行できるようにしよう。",
+        "hint": "chmod u+x /srv/demo/start.sh です。u は所有者、+x は実行の権限を足す、という意味です。",
+        "done": {
+          "kind": "mode_equals",
+          "path": "/srv/demo/start.sh",
+          "mode": "rwxr--r--"
+        },
+        "mistakes": [
+          {
+            "when": {
+              "kind": "mode_equals",
+              "path": "/srv/demo/start.sh",
+              "mode": "rwxrwxrwx"
+            },
+            "say": "777 は誰でも書き換えられる状態で、危険だよ。chmod 744 で、所有者だけが書けるようにしよう。"
+          },
+          {
+            "when": {
+              "kind": "mode_equals",
+              "path": "/srv/demo/start.sh",
+              "mode": "rwxr-xr-x"
+            },
+            "say": "ほかの人も実行できるようになったね。今回は所有者だけでいいので、chmod 744 にしてみよう。"
+          }
+        ],
+        "praise": "必要な権限だけを足せたね。"
+      }
+    ]
+  },
   "review": {
     "reviewer": "npc:trainer",
     "approved": "必要な情報を集め、権限も最小限にできています。"

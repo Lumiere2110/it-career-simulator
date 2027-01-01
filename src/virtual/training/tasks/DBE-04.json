@@ -1,0 +1,64 @@
+{
+  "role": "database-engineer",
+  "phase": "work",
+  "prerequisites": [
+    "DBE-05"
+  ],
+  "id": "DBE-04",
+  "title": "第3正規形への分割と ER 図",
+  "instructions": [
+    "1つの表 orders_flat に、注文・顧客・商品の情報がまとめて入っています。同じ顧客や商品が何度も出てくるため、片方だけ直すと食い違います。第3正規形の4つの表に分け、データを移してください。",
+    "",
+    "customers: customer_id（主キー）、email（必須・重複禁止）、name（必須）",
+    "products: product_code（主キー）、name（必須）、unit_price（必須）",
+    "orders: order_id（主キー）、ordered_on（必須）、customer_id（必須・customers を参照）",
+    "order_items: order_id（orders を参照）、line_no、product_code（必須・products を参照）、quantity（必須・1以上）。主キーは order_id と line_no の組",
+    "",
+    "・作った表と外部キーから ER 図ができます。",
+    "・単価は商品ごとに1つだけです。注文した時点の単価を残す設計は、この業務では扱いません。",
+    "・元の orders_flat は変更しません。"
+  ],
+  "starter": {
+    "engine": "sqlite",
+    "setup": [
+      "CREATE TABLE orders_flat (",
+      "  order_id INTEGER NOT NULL, line_no INTEGER NOT NULL, ordered_on TEXT NOT NULL, customer_email TEXT NOT NULL, customer_name TEXT NOT NULL,",
+      "  product_code TEXT NOT NULL, product_name TEXT NOT NULL, unit_price INTEGER NOT NULL, quantity INTEGER NOT NULL, PRIMARY KEY (order_id, line_no)",
+      ");",
+      "INSERT INTO orders_flat VALUES",
+      "  (1, 1, '2026-12-01', 'aoki@example.test', '青木', 'P-01', 'ノート', 200, 3), (1, 2, '2026-12-01', 'aoki@example.test', '青木', 'P-02', 'ペン', 120, 5),",
+      "  (2, 1, '2026-12-03', 'inoue@example.test', '井上', 'P-01', 'ノート', 200, 1), (3, 1, '2026-12-04', 'aoki@example.test', '青木', 'P-03', '付箋', 300, 2);"
+    ],
+    "editor": [
+      "BEGIN;",
+      "-- 参照される表から順に作り、データを移す",
+      "COMMIT;"
+    ]
+  },
+  "guidance": [
+    "主キーの一部だけで決まる列（product_code で決まる商品名など）と、主キー以外の列で決まる列（email で決まる顧客名など）を、別の表に出します。",
+    "外部キーの参照先が先に必要です。customers と products、orders、order_items の順に作ります。",
+    "INSERT INTO ... SELECT DISTINCT ... で、重複をまとめて移せます。customer_id は、INTEGER PRIMARY KEY なら省くと自動で番号が付きます（PostgreSQL では IDENTITY を指定します）。",
+    "名前が同じ別の顧客や商品があります。つなぐときは、名前ではなく email と product_code を使います。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:product-manager",
+      "name": "商品管理担当",
+      "text": "商品名を直したのに、古い名前のままの注文があると言われました。1か所で直せるようにできませんか。"
+    },
+    {
+      "speaker": "npc:senior-dbe",
+      "name": "先輩エンジニア",
+      "text": "分けた後で元の表を再現できるか、結合して確かめよう。"
+    }
+  ],
+  "review": {
+    "reviewer": "npc:senior-dbe",
+    "approved": "同じ情報が1か所にまとまり、関係も正しくつながっています。ER 図を設計資料に載せましょう。"
+  },
+  "evaluator": {
+    "id": "virtual.sql",
+    "cases": "DBE-04"
+  }
+}

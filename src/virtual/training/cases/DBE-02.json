@@ -1,0 +1,140 @@
+{
+  "taskId": "DBE-02",
+  "cases": [
+    {
+      "id": "sample",
+      "visible": true,
+      "setup": [
+        "CREATE TABLE customers (customer_id INTEGER PRIMARY KEY, name TEXT NOT NULL, left_on TEXT);",
+        "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers (customer_id), ordered_on TEXT NOT NULL, status TEXT NOT NULL);",
+        "INSERT INTO customers VALUES (1, '青木', NULL), (2, '井上', NULL), (3, '上田', '2026-06-30'), (4, '江口', NULL), (5, '小川', NULL);",
+        "INSERT INTO orders VALUES (1, 1, '2026-03-01', 'paid'), (2, 2, '2026-04-01', 'cancelled'), (3, NULL, '2026-05-01', 'paid'), (4, 4, '2025-12-31', 'paid');"
+      ],
+      "checks": [
+        {
+          "type": "unchanged",
+          "feedback": "調べるだけの業務ですが、元のデータが変わっています。"
+        },
+        {
+          "type": "result",
+          "columns": [
+            "customer_id",
+            "name"
+          ],
+          "rows": [
+            [
+              2,
+              "井上"
+            ],
+            [
+              4,
+              "江口"
+            ],
+            [
+              5,
+              "小川"
+            ]
+          ],
+          "options": {
+            "rowOrder": true
+          },
+          "feedback": "見本データの結果が一致しません。取り消しだけの顧客、注文のない顧客、退会した顧客の扱いを確かめてください。"
+        }
+      ]
+    },
+    {
+      "id": "boundaries",
+      "visible": false,
+      "setup": [
+        "CREATE TABLE customers (customer_id INTEGER PRIMARY KEY, name TEXT NOT NULL, left_on TEXT);",
+        "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers (customer_id), ordered_on TEXT NOT NULL, status TEXT NOT NULL);",
+        "INSERT INTO customers VALUES (10, 'A', NULL), (11, 'B', NULL), (12, 'C', NULL), (13, 'D', NULL);",
+        "INSERT INTO orders VALUES (1, 13, '2026-01-01', 'paid'), (2, 12, '2026-12-31', 'shipped'), (3, 11, '2027-01-01', 'paid');"
+      ],
+      "checks": [
+        {
+          "type": "result",
+          "columns": [
+            "customer_id",
+            "name"
+          ],
+          "rows": [
+            [
+              10,
+              "A"
+            ],
+            [
+              11,
+              "B"
+            ]
+          ],
+          "options": {
+            "rowOrder": true
+          },
+          "feedback": "期間の最初の日と最後の日の注文を確かめてください。どちらも2026年の購入です。"
+        }
+      ]
+    },
+    {
+      "id": "mixed",
+      "visible": false,
+      "setup": [
+        "CREATE TABLE customers (customer_id INTEGER PRIMARY KEY, name TEXT NOT NULL, left_on TEXT);",
+        "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers (customer_id), ordered_on TEXT NOT NULL, status TEXT NOT NULL);",
+        "INSERT INTO customers VALUES (22, 'B', NULL), (21, 'A', NULL), (20, 'C', '2026-01-10');",
+        "INSERT INTO orders VALUES (1, 21, '2026-02-01', 'cancelled'), (2, 21, '2026-02-02', 'paid'), (3, 22, '2026-02-01', 'cancelled'), (4, 22, '2026-03-01', 'cancelled');"
+      ],
+      "checks": [
+        {
+          "type": "result",
+          "columns": [
+            "customer_id",
+            "name"
+          ],
+          "rows": [
+            [
+              22,
+              "B"
+            ]
+          ],
+          "options": {
+            "rowOrder": true
+          },
+          "feedback": "取り消した注文と有効な注文の両方がある顧客や、取り消しが何件もある顧客を確かめてください。"
+        }
+      ]
+    },
+    {
+      "id": "no-orders",
+      "visible": false,
+      "setup": [
+        "CREATE TABLE customers (customer_id INTEGER PRIMARY KEY, name TEXT NOT NULL, left_on TEXT);",
+        "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers (customer_id), ordered_on TEXT NOT NULL, status TEXT NOT NULL);",
+        "INSERT INTO customers VALUES (31, 'A', NULL), (30, 'B', NULL);"
+      ],
+      "checks": [
+        {
+          "type": "result",
+          "columns": [
+            "customer_id",
+            "name"
+          ],
+          "rows": [
+            [
+              30,
+              "B"
+            ],
+            [
+              31,
+              "A"
+            ]
+          ],
+          "options": {
+            "rowOrder": true
+          },
+          "feedback": "注文が1件もないときは、退会していない全員が対象です。"
+        }
+      ]
+    }
+  ]
+}

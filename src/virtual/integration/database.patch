@@ -1,0 +1,265 @@
+diff --git a/main.mjs b/main.mjs
+index ebda9ce..e8cf7f9 100644
+--- a/main.mjs
++++ b/main.mjs
+@@ -1,4 +1,5 @@
+-import { createIntegratedPack, integratedIds } from './src/core/virtual-pack.mjs';
++import { createSqlClient } from './src/virtual/browser/sql-client.mjs';
++import { createIntegratedPack, databaseIds, integratedIds } from './src/core/virtual-pack.mjs';
+ import { createSqlJsEngine } from './src/virtual/db/engine-sqljs.mjs';
+ import { available, checkWorkspace, createGame, dispatch, restore, scopedTasks, serialize } from './src/core/game.mjs';
+ 
+@@ -54,6 +55,63 @@ async function slot(mode, value) {
+   });
+ }
+ 
++const database = createSqlClient({
++  workerUrl: new URL('./src/virtual/browser/sql-worker.mjs', import.meta.url),
++  wasmUrl: new URL('./src/virtual/db/vendor/sqlite3.wasm', import.meta.url),
++});
++
++function renderTable(parent, { columns, rows, truncated }) {
++  const table = node(parent, 'table');
++  const head = node(table, 'tr');
++  for (const column of columns) node(head, 'th', column);
++  for (const row of rows) {
++    const line = node(table, 'tr');
++    for (const value of row) node(line, 'td', value === null ? 'NULL' : String(value));
++  }
++  node(parent, 'p', rows.length + ' 行' + (truncated ? '（途中まで）' : ''));
++}
++
++// 手順のある業務の workspace は { 手順 ID: SQL } の JSON、ほかは SQL そのもの。
++const answersOf = task => pack.workerSql.get(task.id).task.steps
++  ? JSON.parse(state.attempts[task.id].workspace) : state.attempts[task.id].workspace;
++
++function renderDatabase(area, task) {
++  const { task: source, cases } = pack.workerSql.get(task.id);
++  const steps = source.steps ?? [{ id: null, title: 'SQL' }];
++  const chained = cases.cases.some(item => item.sequence);
++  const output = document.createElement('div');
++  output.setAttribute('aria-live', 'polite');
++  steps.forEach((step, index) => {
++    const editor = node(node(area, 'label', step.title), 'textarea');
++    editor.value = step.id ? answersOf(task)[step.id] : answersOf(task);
++    editor.oninput = () => update('edit', { taskId: task.id,
++      text: step.id ? JSON.stringify({ ...answersOf(task), [step.id]: editor.value }) : editor.value }, false);
++    button(area, step.title + 'を実行', async () => {
++      // 毎回、初期データから始める。続きの業務では、前の手順を先に動かす。
++      await database.reset(source.starter.setup.join('\n'));
++      if (chained) for (const before of steps.slice(0, index)) await database.execute(answersOf(task)[before.id]);
++      const result = await database.execute(editor.value);
++      output.replaceChildren();
++      for (const item of result.results ?? []) {
++        if (item.code !== 'OK') node(output, 'p', item.code + ' ' + (item.message ?? ''));
++        else if (item.kind === 'query') renderTable(output, item);
++        else node(output, 'p', item.changes === null ? '実行しました。' : item.changes + ' 行を変更しました。');
++      }
++      if (!result.results?.length) node(output, 'p', result.code);
++      for (const note of result.notes ?? []) node(output, 'p', 'PostgreSQL との違い: ' + note);
++    });
++  });
++  area.append(output);
++  for (const note of source.fidelity?.notes ?? []) node(area, 'p', '実物との違い: ' + note);
++}
++
++async function evaluateDatabase(task, publicOnly) {
++  const expectedRevision = state.revision;
++  const { code, report } = await database.evaluate(pack.workerSql.get(task.id).cases, answersOf(task), publicOnly);
++  return { expectedRevision, report: report ?? { passed: false, code: 'EVALUATED', cases: [], hiddenFailures: 0,
++    comments: ['評価を最後まで実行できませんでした（' + code + '）。'] } };
++}
++
+ function withSave(operation) {
+   return async () => {
+     try { await operation(); } catch (error) { status.textContent = '保存操作に失敗しました。' + error.message; }
+@@ -138,6 +196,7 @@ function render() {
+   if (!attempt) { button(area, '開始', () => act('start')); return; }
+   if (attempt.report) {
+     node(area, 'p', '評価 ' + (attempt.report.passed ? '合格' : '要修正') + '・' + attempt.report.code);
++    if (attempt.status === 'revision') for (const comment of attempt.report.comments ?? []) node(area, 'p', comment);
+   }
+   if (attempt.status === 'paused') { button(area, '再開', () => act('resume')); return; }
+   if (attempt.status === 'submitted') { button(area, '上司のレビューを受ける', () => act('review')); return; }
+@@ -175,7 +234,9 @@ function render() {
+       button(pulls, '模擬 PR を統合', () => pull('mergeVirtualPull', { number: Number(number.value) }));
+     }
+   }
+-  if (!task.networkConditions && !workspace) {
++  const workerSql = pack.workerSql.has(task.id);
++  if (workerSql) renderDatabase(area, task);
++  else if (!task.networkConditions && !workspace) {
+     const editor = node(area, 'textarea');
+     editor.setAttribute('aria-label', '作業領域');
+     editor.value = attempt.workspace;
+@@ -204,8 +265,8 @@ function render() {
+   }
+   for (const item of task.guidance.slice(0, attempt.guidance)) node(area, 'p', item.text);
+   button(area, '指導を受ける', () => act('hint'));
+-  button(area, '公開テスト', () => {
+-    const report = checkWorkspace(task, state.attempts[task.id], pack, true);
++  button(area, '公開テスト', async () => {
++    const report = workerSql ? (await evaluateDatabase(task, true)).report : checkWorkspace(task, state.attempts[task.id], pack, true);
+     status.textContent = '公開テスト ' + (report.passed ? '合格' : '要修正') + '・' + report.code;
+     if (!report.passed && report.cases.length) {
+       status.textContent += '・' + report.cases.filter(item => !item.passed).map(item => item.id).join(', ');
+@@ -215,7 +276,7 @@ function render() {
+   attempt.snapshots.forEach((_, index) => button(area, '復元 ' + (index + 1), () => act('restoreSnapshot', { index })));
+   button(area, '初期化', () => act('reset'));
+   button(area, '中断', () => act('pause'));
+-  button(area, attempt.submissions ? '再提出' : '提出', () => act('submit'));
++  button(area, attempt.submissions ? '再提出' : '提出', async () => act('submit', workerSql ? await evaluateDatabase(task, false) : {}));
+ }
+ 
+ try {
+@@ -231,7 +292,7 @@ try {
+     if (!response.ok) throw new Error(id + ' の教材を読み込めませんでした。');
+     return response.json();
+   }
+-  const records = new Map(await Promise.all(integratedIds.map(async id => [id, {
++  const records = new Map(await Promise.all([...integratedIds, ...databaseIds].map(async id => [id, {
+     task: await loadRecord(id, 'tasks'), cases: await loadRecord(id, 'cases'),
+   }])));
+   const sql = await globalThis.initSqlJs({ locateFile: () => '/sqlite/sql-wasm.wasm' });
+diff --git a/serve.mjs b/serve.mjs
+index aff420a..7deaa51 100644
+--- a/serve.mjs
++++ b/serve.mjs
+@@ -1,5 +1,6 @@
+ import { createServer } from 'node:http';
+ import { readFile } from 'node:fs/promises';
++import { databaseIds, integratedIds } from './src/core/virtual-pack.mjs';
+ 
+ const routes = new Map([
+   ['/', ['index.html', 'text/html; charset=utf-8']],
+@@ -21,9 +22,13 @@ const modules = [
+   'src/virtual/save.mjs', 'src/virtual/textdiff.mjs', 'src/virtual/training/evaluate.mjs',
+   'src/virtual/db/compare.mjs', 'src/virtual/db/database.mjs',
+   'src/virtual/db/engine-sqljs.mjs', 'src/virtual/db/statements.mjs',
++  'src/virtual/browser/sql-client.mjs', 'src/virtual/browser/sql-worker.mjs', 'src/virtual/db/engine-wasm.mjs',
++  'src/virtual/db/er.mjs', 'src/virtual/db/locks.mjs', 'src/virtual/db/vendor/sqlite3.mjs',
++  'src/virtual/training/catalog.mjs', 'src/virtual/training/evaluate-database.mjs',
+ ];
+ for (const file of modules) routes.set('/' + file, [file, 'text/javascript; charset=utf-8']);
+-for (const id of ['CT-01', 'CT-02', 'CT-06', 'CT-08']) {
++routes.set('/src/virtual/db/vendor/sqlite3.wasm', ['src/virtual/db/vendor/sqlite3.wasm', 'application/wasm']);
++for (const id of [...integratedIds, ...databaseIds]) {
+   for (const kind of ['tasks', 'cases']) {
+     const file = 'src/virtual/training/' + kind + '/' + id + '.json';
+     routes.set('/' + file, [file, 'application/json; charset=utf-8']);
+diff --git a/src/core/game.mjs b/src/core/game.mjs
+index 8f5b265..6b114f5 100644
+--- a/src/core/game.mjs
++++ b/src/core/game.mjs
+@@ -7,6 +7,10 @@ const copy = structuredClone;
+ const saveLimit = 4 * 1024 * 1024;
+ const encoder = new TextEncoder();
+ const terminal = new Set(['approved', 'submitted']);
++const validReport = report => report?.code === 'EVALUATED' && typeof report.passed === 'boolean' &&
++  Array.isArray(report.cases) && Number.isSafeInteger(report.hiddenFailures) &&
++  Array.isArray(report.comments) && report.comments.every(item => typeof item === 'string') &&
++  encoder.encode(JSON.stringify(report)).length <= 65536;
+ 
+ export function createGame({ mode, pack }) {
+   if (!['technical', 'player'].includes(mode)) throw new Error('Invalid mode');
+@@ -156,7 +160,9 @@ export function dispatch(state, action, pack) {
+           break;
+         case 'submit': {
+           if (attempt.submissions >= 16) return error('LIMIT_EXCEEDED');
+-          attempt.report = checkWorkspace(task, attempt, pack);
++          // The caller evaluates worker tasks first. An edit made meanwhile fails with REVISION_CONFLICT.
++          if (pack.workerSql?.has(task.id) && !validReport(action.report)) return error('EVALUATION_REQUIRED');
++          attempt.report = pack.workerSql?.has(task.id) ? copy(action.report) : checkWorkspace(task, attempt, pack);
+           attempt.status = 'submitted';
+           attempt.submissions++;
+           artifactId = task.id + '-' + attempt.submissions;
+@@ -248,6 +254,7 @@ export function restore(json, pack) {
+       !Array.isArray(attempt.dialogue) || attempt.dialogue.some(item => typeof item !== 'string') ||
+       !Number.isSafeInteger(attempt.submissions) || attempt.submissions < 0 || attempt.submissions > 16 ||
+       !Number.isSafeInteger(attempt.guidance) || attempt.guidance < 0 ||
++      (pack.workerSql?.has(id) && attempt.report && !validReport(attempt.report)) ||
+       (terminal.has(attempt.status) && typeof attempt.report?.passed !== 'boolean')) throw new Error('INVALID_SAVE');
+   }
+   const artifactIds = new Set();
+diff --git a/src/core/virtual-pack.mjs b/src/core/virtual-pack.mjs
+index 1f67a62..7a47209 100644
+--- a/src/core/virtual-pack.mjs
++++ b/src/core/virtual-pack.mjs
+@@ -1,4 +1,9 @@
+ import { createWorkspaceAdapter, evaluateSqlTask, toPackTask } from '../virtual/adapter.mjs';
++import { CATALOG } from '../virtual/training/catalog.mjs';
++
++// Free-form SQL runs in a worker with time and memory limits, so these tasks are evaluated before submission.
++export const databaseIds = CATALOG.filter(item => item.id.startsWith('DBE-') && item.status === 'ready').map(item => item.id);
++export const databaseRole = { id: 'database-engineer', name: 'データベースエンジニア' };
+ 
+ export const integratedIds = ['CT-01', 'CT-02', 'CT-06', 'CT-08'];
+ 
+@@ -59,9 +64,16 @@ export function createIntegratedPack(base, terminalLessons, networkLessons, reco
+   });
+   const networkTasks = networkLessons.tasks.map(task => task.id === 'TR-NET-01'
+     ? { ...task, integratedPrerequisites: ['CT-08'] } : task);
++  // Completing common training is enforced by the phase, so CT prerequisites are dropped here.
++  const databaseTasks = databaseIds.filter(id => records.has(id)).map(id => {
++    const { task } = records.get(id);
++    return { ...toPackTask(task), prerequisites: task.prerequisites.filter(item => !item.startsWith('CT-')) };
++  });
+   return {
+     ...base, version: 4, network: networkLessons.network, workspace, sql,
++    workerSql: new Map(databaseTasks.map(({ id }) => [id, records.get(id)])),
++    roles: databaseTasks.length ? [...base.roles, databaseRole] : base.roles,
+     tasks: [...base.tasks, ...terminalLessons.map(task => ({ ...task, track: 'legacy' })),
+-      ...tasks, ...networkTasks],
++      ...tasks, ...networkTasks, ...databaseTasks],
+   };
+ }
+diff --git a/test/database-training.test.mjs b/test/database-training.test.mjs
+new file mode 100644
+index 0000000..f17240e
+--- /dev/null
++++ b/test/database-training.test.mjs
+@@ -0,0 +1,44 @@
++import assert from 'node:assert/strict';
++import { readFile } from 'node:fs/promises';
++import { test } from 'node:test';
++import { createGame, dispatch, restore, serialize } from '../src/core/game.mjs';
++import { createIntegratedPack, databaseIds, integratedIds } from '../src/core/virtual-pack.mjs';
++
++const load = async file => JSON.parse(await readFile(new URL('../' + file, import.meta.url), 'utf8'));
++const records = new Map(await Promise.all([...integratedIds, ...databaseIds].map(async id => [id, {
++  task: await load('src/virtual/training/tasks/' + id + '.json'), cases: await load('src/virtual/training/cases/' + id + '.json'),
++}])));
++const pack = createIntegratedPack(await load('fixtures/foundation-pack.json'), await load('fixtures/terminal-lessons.json'), await load('fixtures/network-lessons.json'), records);
++const report = passed => ({ passed, code: 'EVALUATED', cases: [], hiddenFailures: passed ? 0 : 1, comments: passed ? [] : ['直してください。'] });
++
++test('every ready database task can be started, revised, approved and restored in order', () => {
++  let state = { ...createGame({ mode: 'player', pack }), phase: 'work', role: 'database-engineer' };
++  const run = (type, taskId, extra = {}) => {
++    const result = dispatch(state, { type, taskId, expectedRevision: state.revision, ...extra }, pack);
++    state = result.code === 'OK' ? restore(serialize(result.state), pack) : result.state;
++    return result.code;
++  };
++  assert.equal(run('start', 'DBE-02'), 'TASK_LOCKED');
++  assert.equal(run('start', 'DBE-01'), 'OK');
++  for (const bad of [undefined, {}, { ...report(true), passed: 1 }, { ...report(true), comments: [1] }, { ...report(true), comments: ['x'.repeat(70000)] }]) assert.equal(run('submit', 'DBE-01', { report: bad }), 'EVALUATION_REQUIRED');
++  const stale = state.revision;
++  assert.equal(run('edit', 'DBE-01', { text: 'SELECT 2' }), 'OK');
++  assert.equal(run('submit', 'DBE-01', { expectedRevision: stale, report: report(true) }), 'REVISION_CONFLICT');
++  for (const passed of [false, true]) {
++    assert.deepEqual([run('submit', 'DBE-01', { report: report(passed) }), run('review', 'DBE-01')], ['OK', 'OK']);
++    assert.equal(state.attempts['DBE-01'].status, passed ? 'approved' : 'revision');
++  }
++  const waiting = new Set(databaseIds.filter(id => id !== 'DBE-01'));
++  for (let size = -1; size !== waiting.size;) {
++    size = waiting.size;
++    for (const id of waiting) {
++      if (run('start', id) !== 'OK') continue;
++      assert.deepEqual([run('submit', id, { report: report(true) }), run('review', id)], ['OK', 'OK']);
++      waiting.delete(id);
++    }
++  }
++  assert.deepEqual([...waiting], []);
++  const save = JSON.parse(serialize(state));
++  save.state.attempts['DBE-01'].report.comments = [5];
++  assert.throws(() => restore(JSON.stringify(save), pack), /INVALID_SAVE/);
++});

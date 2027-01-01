@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import { compareResults, diffContents } from '../../src/virtual/db/compare.mjs';
 import { createDatabase, createDbClient } from '../../src/virtual/db/database.mjs';
 import { splitStatements } from '../../src/virtual/db/statements.mjs';
-import { nodeEngine } from './support/node-engine.mjs';
+import { wasmEngine } from './support/wasm-engine.mjs';
 
 const open = sql => {
-  const db = createDatabase(nodeEngine);
+  const db = createDatabase(wasmEngine);
   if (sql) assert.equal(db.execute(sql).code, 'OK');
   return db;
 };
@@ -72,14 +72,12 @@ test('壊れた控えや、SQL を仕込んだ控えは拒否し、今の DB を
   assert.equal(db.execute('SELECT * FROM items').results[0].rows.length, 2);
 });
 
-test('仮想 DB の外に出る操作と、終わらない検索を断る', () => {
+test('仮想 DB の外に出る操作を断る', () => {
   const db = open(SHOP);
   const refused = ["ATTACH 'C:/x.db' AS x", 'DETACH x', "VACUUM INTO 'x'", 'PRAGMA foreign_keys = OFF', 'PRAGMA foreign_keys(0)', 'PRAGMA journal_mode',
     "SELECT load_extension('x')", "SELECT \"load_extension\"('x')", "SELECT readfile('x')", 'SELECT randomblob(1000000000)', 'CREATE VIRTUAL TABLE x USING fts5(a)', "SELECT * FROM pragma_table_info('items')"];
   for (const sql of refused) assert.equal(db.execute(sql).code, 'FORBIDDEN_SQL', sql);
-  for (const sql of ['WITH RECURSIVE t AS (SELECT 1) SELECT * FROM t', 'WITH t AS (SELECT 1 x UNION ALL SELECT x + 1 FROM t) SELECT count(*) FROM t',
-    'WITH t(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM "t") SELECT x FROM t', 'CREATE VIEW v AS WITH t AS (SELECT 1 x UNION ALL SELECT x FROM t) SELECT * FROM t',
-    'GRANT ALL ON items TO x', 'TRUNCATE items']) assert.equal(db.execute(sql).code, 'UNSUPPORTED_SQL', sql);
+  for (const sql of ['GRANT ALL ON items TO x', 'TRUNCATE items']) assert.equal(db.execute(sql).code, 'UNSUPPORTED_SQL', sql);
   assert.equal(db.execute('WITH t AS (SELECT 1 AS t) SELECT t FROM t').code, 'OK');
   assert.equal(db.execute('PRAGMA table_info(items)').code, 'OK');
   const wide = db.execute(`INSERT INTO sales (amount) VALUES ${Array(1100).fill('(1)').join()}; SELECT * FROM sales`).results[1];
