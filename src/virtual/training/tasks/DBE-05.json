@@ -1,0 +1,53 @@
+{
+  "role": "database-engineer",
+  "phase": "practice",
+  "prerequisites": [
+    "CT-06"
+  ],
+  "id": "DBE-05",
+  "title": "DDL・整合性制約",
+  "instructions": [
+    "図書貸出システムの3つの表を作る DDL を書いてください。アプリに不具合があっても、誤ったデータが入らないように制約を付けます。",
+    "",
+    "members（会員）: member_id（主キー）、name（必須）、email（必須・重複禁止）",
+    "books（本）: book_id（主キー）、title（必須）、stock（必須・0 以上）",
+    "loans（貸出）: loan_id（主キー）、member_id（必須・会員を参照）、book_id（必須・本を参照）、loaned_on（必須）、returned_on（未返却なら NULL、返却日は貸出日以降）",
+    "",
+    "・番号は整数、日付は YYYY-MM-DD の文字列で保存します。",
+    "・貸出の記録が残っている会員と本は、削除できないようにします。"
+  ],
+  "starter": {
+    "engine": "sqlite",
+    "setup": [],
+    "editor": [
+      "CREATE TABLE members (",
+      "  member_id INTEGER PRIMARY KEY",
+      "  -- 続きを書く",
+      ");"
+    ]
+  },
+  "guidance": [
+    "必須は NOT NULL、重複禁止は UNIQUE、値の範囲は CHECK で表します。",
+    "参照は REFERENCES 表 (列) で表します。ON DELETE CASCADE を付けると、会員を消したときに貸出の記録も消えます。",
+    "CHECK は結果が NULL なら合格します。未返却（NULL）のために特別な条件を書く必要はありません。",
+    "SQLite は日付の正しさを検査しません。PostgreSQL では DATE 型を使うと、存在しない日付を拒否できます。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:app-engineer",
+      "text": "前のシステムでは、存在しない会員の貸出記録が残っていて困りました。"
+    },
+    {
+      "speaker": "npc:senior-dbe",
+      "text": "アプリ側の確認だけに頼らず、DB の制約で守りましょう。入るべきデータが入ることも確かめてね。"
+    }
+  ],
+  "review": {
+    "reviewer": "npc:senior-dbe",
+    "approved": "正しいデータは入り、誤ったデータは制約で止まっています。よい設計です。"
+  },
+  "evaluator": {
+    "id": "virtual.sql",
+    "cases": "DBE-05"
+  }
+}

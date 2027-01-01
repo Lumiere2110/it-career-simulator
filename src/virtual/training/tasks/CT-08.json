@@ -1,0 +1,82 @@
+{
+  "role": "common",
+  "phase": "common-training",
+  "prerequisites": [],
+  "id": "CT-08",
+  "title": "Git・チーム開発",
+  "instructions": [
+    "社内サイトの色を変える作業を、チームの手順で進めてください。",
+    "",
+    "1. feature/color ブランチを作る。",
+    "2. config.txt の color を green に変え、CHANGELOG.md に変更内容（green という語を含む1行）を書き足す。",
+    "3. コミットして push する。",
+    "4. main に向けた PR を作り、レビューを受ける。",
+    "5. 承認されたら main に統合する。",
+    "",
+    "作業中に、佐藤さんが main の config.txt を変更しました。佐藤さんの変更（title）も残してください。main に直接 push はできません。"
+  ],
+  "starter": {
+    "scenarioVersion": 1,
+    "workspace": {
+      "cwd": "/work/site",
+      "git": {
+        "root": "/work/site",
+        "commits": [
+          {
+            "key": "base",
+            "author": "佐藤",
+            "message": "最初の設定",
+            "files": {
+              "/work/site/config.txt": "title=研修サイト\ncolor=blue\nlang=ja\n",
+              "/work/site/CHANGELOG.md": "- 公開\n"
+            }
+          },
+          {
+            "key": "title",
+            "parents": [
+              "base"
+            ],
+            "author": "佐藤",
+            "message": "サイト名を変更",
+            "files": {
+              "/work/site/config.txt": "title=社内研修サイト\ncolor=blue\nlang=ja\n",
+              "/work/site/CHANGELOG.md": "- 公開\n"
+            }
+          }
+        ],
+        "branches": {
+          "main": "base"
+        },
+        "remote": {
+          "main": "title"
+        },
+        "tracking": {
+          "main": "base"
+        },
+        "protected": [
+          "main"
+        ]
+      }
+    }
+  },
+  "guidance": [
+    "git switch -c <名前> で、ブランチを作って切り替えます。",
+    "git pull origin main で、main の新しい変更を自分のブランチに取り込めます。",
+    "競合すると <<<<<<<、=======、>>>>>>> の印が入ります。両方の変更を残すように編集し、印を消してから add と commit をします。",
+    "レビューで指摘を受けたら、直して push し、もう一度レビューを頼みます。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:sato",
+      "text": "さっき config.txt のサイト名を変えて main に入れました。同じファイルなので、競合するかもしれません。"
+    }
+  ],
+  "review": {
+    "reviewer": "npc:sato",
+    "approved": "両方の変更が残っています。ありがとうございます！"
+  },
+  "evaluator": {
+    "id": "virtual.workspace",
+    "cases": "CT-08"
+  }
+}

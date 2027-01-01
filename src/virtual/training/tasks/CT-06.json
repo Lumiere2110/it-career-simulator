@@ -1,0 +1,66 @@
+{
+  "role": "common",
+  "phase": "common-training",
+  "prerequisites": [],
+  "id": "CT-06",
+  "title": "データベース基礎",
+  "instructions": [
+    "社員と部署の表を使って、3つの検索を書いてください。元のデータは変更しません。"
+  ],
+  "steps": [
+    {
+      "id": "filter",
+      "prompt": "2026-01-01 以降に入社した社員の name と hired_on を、入社日の古い順に表示する。"
+    },
+    {
+      "id": "join",
+      "prompt": "部署に所属している社員の name と、部署名 department を表示する。未所属の社員は表示しない。並び順は問わない。"
+    },
+    {
+      "id": "aggregate",
+      "prompt": "すべての部署の名前 department と、所属人数 member_count を表示する。0 人の部署も表示する。並び順は問わない。"
+    }
+  ],
+  "starter": {
+    "engine": "sqlite",
+    "setup": [
+      "CREATE TABLE departments (department_id INTEGER PRIMARY KEY, name TEXT NOT NULL);",
+      "CREATE TABLE employees (employee_id INTEGER PRIMARY KEY, name TEXT NOT NULL, department_id INTEGER REFERENCES departments (department_id), hired_on TEXT NOT NULL);",
+      "INSERT INTO departments VALUES (1, '開発'), (2, '営業'), (3, '総務');",
+      "INSERT INTO employees VALUES (1, '青木', 1, '2024-04-01'), (2, '井上', 2, '2025-04-01'), (3, '上田', 1, '2026-04-01'), (4, '江口', NULL, '2026-10-01');"
+    ],
+    "editor": {
+      "filter": [
+        "SELECT name, hired_on",
+        "FROM employees;"
+      ],
+      "join": [
+        "SELECT",
+        "FROM employees;"
+      ],
+      "aggregate": [
+        "SELECT",
+        "FROM departments;"
+      ]
+    }
+  },
+  "guidance": [
+    "WHERE は行の絞り込み、ORDER BY は並べ替えです。",
+    "AS を使うと、列に別の名前を付けられます。",
+    "COUNT(*) は行を数えます。COUNT(列) は NULL でない値だけを数えます。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:trainer",
+      "text": "SQL は「どう取り出すか」ではなく「何がほしいか」を書く言葉です。まず表の中身を眺めてみましょう。"
+    }
+  ],
+  "review": {
+    "reviewer": "npc:trainer",
+    "approved": "検索・結合・集計の基本ができています。"
+  },
+  "evaluator": {
+    "id": "virtual.sql",
+    "cases": "CT-06"
+  }
+}

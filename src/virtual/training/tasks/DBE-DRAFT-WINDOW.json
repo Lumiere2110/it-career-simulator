@@ -1,0 +1,44 @@
+{
+  "status": "draft",
+  "role": "database-engineer",
+  "phase": "practice",
+  "prerequisites": [
+    "DBE-01"
+  ],
+  "id": "DBE-DRAFT-WINDOW",
+  "title": "支店別の累計と前月差（ウィンドウ関数）",
+  "instructions": [
+    "monthly_sales から、支店ごとの累計と前月差を求めてください。",
+    "",
+    "列は branch、month、amount、running_total（その月までの累計）、difference（1つ前の記録との差。最初の月は NULL）です。並び順は問いません。"
+  ],
+  "starter": {
+    "engine": "sqlite",
+    "setup": [
+      "CREATE TABLE monthly_sales (branch TEXT NOT NULL, month TEXT NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY (branch, month));",
+      "INSERT INTO monthly_sales VALUES ('富山', '2026-10', 100), ('富山', '2026-11', 150), ('富山', '2026-12', 120), ('金沢', '2026-11', 80), ('金沢', '2026-12', 80);"
+    ],
+    "editor": [
+      "SELECT branch, month, amount",
+      "FROM monthly_sales;"
+    ]
+  },
+  "guidance": [
+    "SUM(...) OVER (PARTITION BY ... ORDER BY ...) で累計を出せます。",
+    "LAG(列) OVER (...) で1つ前の行の値を取れます。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:sales-manager",
+      "text": "支店ごとの伸びを見たいので、累計と前月差を付けてください。"
+    }
+  ],
+  "review": {
+    "reviewer": "npc:senior-dbe",
+    "approved": "支店ごとに区切って計算できています。"
+  },
+  "evaluator": {
+    "id": "virtual.sql",
+    "cases": "DBE-DRAFT-WINDOW"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "role": "common",
+  "phase": "common-training",
+  "prerequisites": [],
+  "id": "CT-02",
+  "title": "OS・コマンド操作",
+  "instructions": [
+    "アプリの調査を手伝ってください。/srv/app の中の元のファイルは、権限を除いて変更しません。",
+    "",
+    "・/srv/app/logs/app.log から ERROR を含む行だけを取り出し、/home/trainee/errors.txt に保存する。",
+    "・/srv/app/conf 以下で debug=true と書かれた設定ファイルをすべて探し、/home/trainee/review フォルダーにコピーする。",
+    "・/srv/app/scripts/backup.sh を、所有者が実行できるようにする。ほかの人に書き込みの権限は与えない。"
+  ],
+  "starter": {
+    "scenarioVersion": 1,
+    "workspace": {
+      "cwd": "/home/trainee",
+      "files": {
+        "/srv/app/logs/app.log": "2026-12-20 INFO start\n2026-12-20 ERROR db timeout\n2026-12-21 INFO retry\n2026-12-21 ERROR disk full\n2026-12-22 WARN slow\n2026-12-22 ERROR db timeout\n",
+        "/srv/app/conf/web.conf": "port=80\ndebug=true\n",
+        "/srv/app/conf/mail.conf": "port=25\ndebug=false\n",
+        "/srv/app/conf/batch/night.conf": "hour=2\ndebug=true\n",
+        "/srv/app/scripts/backup.sh": "#!/bin/sh\necho backup\n"
+      }
+    }
+  },
+  "guidance": [
+    "grep は、指定した文字を含む行を表示します。> を付けると、画面の代わりにファイルへ書き込みます。",
+    "grep -r を使うと、フォルダーの中をまとめて探せます。",
+    "ls -l で権限を確かめられます。chmod u+x は、所有者の実行権限だけを加えます。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:infra",
+      "text": "夜間にエラーが出ているようです。ログと設定を集めてもらえますか。"
+    }
+  ],
+  "review": {
+    "reviewer": "npc:trainer",
+    "approved": "必要な情報を集め、権限も最小限にできています。"
+  },
+  "evaluator": {
+    "id": "virtual.workspace",
+    "cases": "CT-02"
+  }
+}

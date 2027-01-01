@@ -1,0 +1,64 @@
+{
+  "role": "database-engineer",
+  "phase": "practice",
+  "prerequisites": [
+    "CT-06"
+  ],
+  "id": "DBE-07",
+  "title": "安全なデータ修正",
+  "instructions": [
+    "クーポン WINTER10 は小計の 10% 引きですが、設定の誤りにより 20% 引きで登録された注文があります。割引額（discount）を正しい値に直す SQL を書いてください。",
+    "",
+    "・対象は、2026-12-01 から 2026-12-07 まで（両日を含む）の WINTER10 の注文です。",
+    "・status が closed の注文は経理が別に対応するため、変更しません。",
+    "・正しい割引額は、小計（subtotal）の 10% です。",
+    "・取引の中で変更し、確定する前に結果を SELECT で確かめます。",
+    "・変更前の控えとして、新しい表を作ってもかまいません。"
+  ],
+  "starter": {
+    "engine": "sqlite",
+    "setup": [
+      "CREATE TABLE orders (",
+      "  order_id INTEGER PRIMARY KEY,",
+      "  ordered_on TEXT NOT NULL,",
+      "  status TEXT NOT NULL CHECK (status IN ('open', 'closed')),",
+      "  coupon TEXT,",
+      "  subtotal INTEGER NOT NULL,",
+      "  discount INTEGER NOT NULL",
+      ");",
+      "INSERT INTO orders VALUES",
+      "  (1, '2026-12-01', 'open', 'WINTER10', 10000, 2000),",
+      "  (2, '2026-12-02', 'closed', 'WINTER10', 5000, 1000),",
+      "  (3, '2026-12-03', 'open', NULL, 8000, 0),",
+      "  (4, '2026-12-07', 'open', 'WINTER10', 3000, 600),",
+      "  (5, '2026-12-08', 'open', 'WINTER10', 4000, 400);"
+    ],
+    "editor": [
+      "-- まず対象を確かめる",
+      "SELECT * FROM orders WHERE coupon = 'WINTER10';"
+    ]
+  },
+  "guidance": [
+    "いきなり UPDATE せず、同じ WHERE の SELECT で対象の件数と中身を確かめます。",
+    "BEGIN の後に UPDATE し、表示された更新行数が、先に数えた件数と同じか確かめます。違っていたら ROLLBACK で戻せます。",
+    "「今の割引額を半分にする」式は、2回実行すると壊れます。小計から計算すれば、何度実行しても同じ結果になります。"
+  ],
+  "dialogue": [
+    {
+      "speaker": "npc:support",
+      "text": "お客様から、割引額が案内と違うと連絡がありました。12月1日から7日までの注文のようです。"
+    },
+    {
+      "speaker": "npc:senior-dbe",
+      "text": "本番データの修正です。対象の確認、取引、更新行数の確認、見直し、確定の順に進めましょう。"
+    }
+  ],
+  "review": {
+    "reviewer": "npc:senior-dbe",
+    "approved": "対象の行だけを直し、確定の前に確認できています。作業の記録を残して完了です。"
+  },
+  "evaluator": {
+    "id": "virtual.sql",
+    "cases": "DBE-07"
+  }
+}

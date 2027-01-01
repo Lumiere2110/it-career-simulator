@@ -1,0 +1,66 @@
+// 課題の判定。状態と観測だけを見る。入力した文字列や回数は使わない。
+// v1 で確定した型に、研修用の型を加えている（docs は README.md）。
+import { ancestorsOf, headId, headTree, status, treeOf } from './git.mjs';
+import { formatMode } from './fs.mjs';
+
+const MAX_DEPTH = 16;
+const sameTree = (a, b) => a.size === b.size && [...a].every(([path, text]) => b.get(path) === text);
+const fileText = (state, path) => state.nodes.get(path)?.type === 'file' ? state.nodes.get(path).text : undefined;
+const sortedLines = text => text?.split('\n').filter(Boolean).sort().join('\n');
+
+function refTree(state, { branch, remote }) {
+  const { git } = state;
+  const id = remote ? git?.remote?.branches.get(branch) : git?.branches.get(branch);
+  return id ? treeOf(git, id) : null;
+}
+
+const checks = {
+  head_text_equals: (state, { path, text }) => state.git !== null && headTree(state.git).get(path) === text,
+  index_clean: state => state.git !== null && state.git.conflicts.size === 0
+    && sameTree(headTree(state.git), state.git.index),
+  observed: (state, { probe, target, port, outcome }) => state.observations.some(item =>
+    item.kind === probe && item.target === target && item.port === port && item.outcome === outcome),
+
+  file_exists: (state, { path }) => fileText(state, path) !== undefined,
+  directory_exists: (state, { path }) => state.nodes.get(path)?.type === 'directory',
+  path_absent: (state, { path }) => !state.nodes.has(path),
+  file_text_equals: (state, { path, text }) => fileText(state, path) === text,
+  file_contains: (state, { path, text }) => fileText(state, path)?.includes(text) ?? false,
+  file_lines_equal_any_order: (state, { path, text }) => sortedLines(fileText(state, path)) === sortedLines(text),
+  mode_equals: (state, { path, mode }) =>
+    state.nodes.has(path) && formatMode(state.nodes.get(path)).slice(1) === mode,
+  work_tree_clean: state => state.git !== null && status(state).length === 0,
+  current_branch: (state, { branch }) => state.git?.head.branch === branch,
+  branch_exists: (state, condition) => refTree(state, condition) !== null,
+  branch_text_equals: (state, condition) => refTree(state, condition)?.get(condition.path) === condition.text,
+  branch_contains: (state, condition) => refTree(state, condition)?.get(condition.path)?.includes(condition.text) ?? false,
+  branch_lacks: (state, condition) => {
+    const tree = refTree(state, condition);
+    return tree !== null && !(tree.get(condition.path) ?? '').includes(condition.text);
+  },
+  // 履歴を保ったまま統合したか（リモートの先頭が HEAD の祖先か）。
+  head_includes_remote: (state, { branch }) => {
+    const id = state.git?.remote?.branches.get(branch);
+    return Boolean(id) && ancestorsOf(state.git, headId(state.git)).has(id);
+  },
+  pull_status: (state, { source, target, status: wanted }) => state.git?.remote?.pulls.some(pull =>
+    pull.source === source && pull.target === target && pull.status === wanted) ?? false,
+};
+
+export function assertCondition(node, seen = new Set(), depth = 1) {
+  if (typeof node?.id !== 'string' || seen.has(node.id)) throw new Error('condition id is missing or duplicated');
+  seen.add(node.id);
+  if (depth > MAX_DEPTH) throw new Error('condition is nested too deeply: ' + node.id);
+  if (node.kind === 'all' || node.kind === 'any') {
+    if (!node.conditions?.length) throw new Error('empty condition group: ' + node.id);
+    node.conditions.forEach(child => assertCondition(child, seen, depth + 1));
+  } else if (!Object.hasOwn(checks, node.kind ?? '')) throw new Error('unknown condition kind: ' + node.kind);
+}
+
+export function unmetConditions(node, state) {
+  if (node.kind === 'all') return node.conditions.flatMap(child => unmetConditions(child, state));
+  const met = node.kind === 'any'
+    ? node.conditions.some(child => unmetConditions(child, state).length === 0)
+    : checks[node.kind](state, node);
+  return met ? [] : [node.id];
+}

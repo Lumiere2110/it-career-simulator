@@ -1,0 +1,143 @@
+{
+  "taskId": "DBE-DRAFT-MIGRATION",
+  "cases": [
+    {
+      "id": "sample",
+      "visible": true,
+      "setup": [
+        "CREATE TABLE orders_old (order_id INTEGER PRIMARY KEY, customer_email TEXT NOT NULL, customer_name TEXT NOT NULL, amount INTEGER NOT NULL);",
+        "INSERT INTO orders_old VALUES (1, 'a@example.test', '青木', 100), (2, 'b@example.test', '井上', 200), (3, 'a@example.test', '青木', 300);"
+      ],
+      "checks": [
+        {
+          "type": "changes",
+          "allowNewTables": true,
+          "changes": [],
+          "feedback": "元の orders_old が変わっています。確認が終わるまで残してください。"
+        },
+        {
+          "type": "state",
+          "sql": "SELECT o.order_id, c.email, c.name, o.amount FROM orders o JOIN customers c ON c.customer_id = o.customer_id",
+          "columns": [
+            "order_id",
+            "email",
+            "name",
+            "amount"
+          ],
+          "rows": [
+            [
+              1,
+              "a@example.test",
+              "青木",
+              100
+            ],
+            [
+              2,
+              "b@example.test",
+              "井上",
+              200
+            ],
+            [
+              3,
+              "a@example.test",
+              "青木",
+              300
+            ]
+          ],
+          "feedback": "移行後の注文が元の内容と一致しません。抜けた行や、別の顧客につながった行がないか確かめてください。"
+        },
+        {
+          "type": "state",
+          "sql": "SELECT count(*) AS n FROM customers",
+          "columns": [
+            "n"
+          ],
+          "rows": [
+            [
+              2
+            ]
+          ],
+          "feedback": "同じ顧客が何度も登録されています。email ごとに1行にしてください。"
+        }
+      ]
+    },
+    {
+      "id": "same-name",
+      "visible": false,
+      "setup": [
+        "CREATE TABLE orders_old (order_id INTEGER PRIMARY KEY, customer_email TEXT NOT NULL, customer_name TEXT NOT NULL, amount INTEGER NOT NULL);",
+        "INSERT INTO orders_old VALUES (8, 'x@example.test', '佐藤', 1), (9, 'y@example.test', '佐藤', 2);"
+      ],
+      "checks": [
+        {
+          "type": "state",
+          "sql": "SELECT o.order_id, c.email, c.name, o.amount FROM orders o JOIN customers c ON c.customer_id = o.customer_id",
+          "columns": [
+            "order_id",
+            "email",
+            "name",
+            "amount"
+          ],
+          "rows": [
+            [
+              8,
+              "x@example.test",
+              "佐藤",
+              1
+            ],
+            [
+              9,
+              "y@example.test",
+              "佐藤",
+              2
+            ]
+          ],
+          "feedback": "移行後の注文が元の内容と一致しません。抜けた行や、別の顧客につながった行がないか確かめてください。"
+        },
+        {
+          "type": "state",
+          "sql": "SELECT count(*) AS n FROM customers",
+          "columns": [
+            "n"
+          ],
+          "rows": [
+            [
+              2
+            ]
+          ],
+          "feedback": "同じ顧客が何度も登録されています。email ごとに1行にしてください。"
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "visible": false,
+      "setup": [
+        "CREATE TABLE orders_old (order_id INTEGER PRIMARY KEY, customer_email TEXT NOT NULL, customer_name TEXT NOT NULL, amount INTEGER NOT NULL);",
+        "INSERT INTO orders_old VALUES (1, 'a@example.test', '青木', 100), (2, 'b@example.test', '井上', 200), (3, 'a@example.test', '青木', 300);"
+      ],
+      "checks": [
+        {
+          "type": "probes",
+          "feedback": "移行先の表に、重複や存在しない顧客を防ぐ制約が足りません。",
+          "probes": [
+            {
+              "id": "email",
+              "sql": "INSERT INTO customers (customer_id, email, name) VALUES (99, 'a@example.test', 'x')",
+              "expect": [
+                "UNIQUE_VIOLATION"
+              ]
+            },
+            {
+              "id": "customer",
+              "sql": "INSERT INTO orders (order_id, customer_id, amount) VALUES (99, 98, 1)",
+              "expect": [
+                "FOREIGN_KEY_VIOLATION"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
