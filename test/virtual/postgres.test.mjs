@@ -10,10 +10,11 @@ const ROLES = 'CREATE ROLE order_app; CREATE ROLE report_reader;';
 const APP = 'GRANT SELECT, INSERT, UPDATE ON orders TO order_app; GRANT SELECT ON customers TO order_app;';
 const READER = 'GRANT SELECT ON orders TO report_reader; GRANT SELECT (customer_id, city) ON customers TO report_reader;';
 
-test('DBE-08：必要な権限だけのロールは合格し、多すぎても少なすぎても不合格になる', { skip: process.env.PGLITE ? false : 'PGLITE の指定がない' }, async () => {
+test('DBE-08：必要な権限だけのロールは合格し、多すぎても少なすぎても不合格になる', { skip: process.env.PGLITE ? false : 'PGLITE の指定がない' }, async t => {
   const { PGlite } = await import(process.env.PGLITE);
   // 起動に時間がかかるので、1つのサーバーを毎回初期化して使う。管理者に昇格できるロールも消す。
   const server = await PGlite.create();
+  t.after(() => server.close());
   const open = async () => {
     await server.exec(`DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT USAGE ON SCHEMA public TO PUBLIC;
       DO $$ DECLARE r text; BEGIN FOR r IN SELECT rolname FROM pg_roles WHERE rolname IN ('order_app', 'report_reader') LOOP

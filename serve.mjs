@@ -19,7 +19,7 @@ routes.set('/assets/ui/career-office.css', ['assets/ui/career-office.css', 'text
 
 const modules = [
   'src/ui/career-shell.mjs', 'src/ui/office-3d.mjs', 'src/ui/window-manager.mjs', 'src/ui/mentor-demo.mjs',
-  'src/core/trial-curriculum.mjs', 'src/programmer/career-rules.mjs', 'src/network/generator.mjs', 'src/core/network-career.mjs', 'src/network/cli-adapter.mjs', 'src/network/ipv4.mjs',
+  'src/core/advanced-dbe.mjs', 'src/core/trial-curriculum.mjs', 'src/programmer/career-rules.mjs', 'src/network/generator.mjs', 'src/core/network-career.mjs', 'src/network/cli-adapter.mjs', 'src/network/ipv4.mjs',
   'src/network/model.mjs', 'src/network/simulator.mjs', 'src/network/jobs/index.mjs',
   'src/network/jobs/advanced-jobs.mjs', 'src/network/jobs/common-training.mjs',
   'src/network/jobs/pilot-jobs.mjs', 'src/network/jobs/project-network.mjs',
@@ -33,7 +33,7 @@ const modules = [
   'src/virtual/db/engine-sqljs.mjs', 'src/virtual/db/statements.mjs',
 ];
 for (const file of modules) routes.set('/' + file, [file, 'text/javascript; charset=utf-8']);
-for (const id of ['CT-01', 'CT-02', 'CT-06', 'CT-08', 'DBE-01', 'DBE-02', 'DBE-03', 'DBE-04', 'DBE-05', 'DBE-06', 'DBE-07', 'DBE-09', 'DBE-10', 'DBE-12', 'DBE-14', 'DBE-15']) {
+for (const id of ['CT-01', 'CT-02', 'CT-06', 'CT-08', 'DBE-01', 'DBE-02', 'DBE-03', 'DBE-04', 'DBE-05', 'DBE-06', 'DBE-07', 'DBE-09', 'DBE-10', 'DBE-11', 'DBE-12', 'DBE-13', 'DBE-14', 'DBE-15']) {
   for (const kind of ['tasks', 'cases']) {
     const file = 'src/virtual/training/' + kind + '/' + id + '.json';
     routes.set('/' + file, [file, 'application/json; charset=utf-8']);
