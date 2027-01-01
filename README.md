@@ -1,10 +1,10 @@
 # IT Career Simulator
 
-ゲーム基盤の技術検証版 0.7.0。Node.js が必要。リポジトリのルートで依存を導入し、 `node serve.mjs` を実行し、ブラウザーで <http://127.0.0.1:4173/> を開く。サーバーは起動用ファイルをループバックだけで配信する。業務の仮想コマンドと評価器は OS やネットワークを利用しない。
+試験版 0.8.0。Node.js 26 で npm ci --ignore-scripts の後に npm start を実行し、ブラウザーで <http://127.0.0.1:4173/> を開く。3DオフィスからPCへ入り、共通研修と3職種の業務を体験できる。
 
 ```text
 npm ci --ignore-scripts
-node --test phase0/phase0.mjs test/*.test.mjs test/virtual/*.test.mjs
+npm test
 ```
 
 - [決定済みの技術選定・担当表](docs/ADR-001.md)
@@ -22,3 +22,5 @@ node --test phase0/phase0.mjs test/*.test.mjs test/virtual/*.test.mjs
 - [DBE 12業務と SQL 実行環境の検証](docs/DBE-RELEASE.md)
 
 - [ネットワーク職種と職種間連携](docs/NETWORK-CAREER.md)
+
+- [試験版 0.8.0 の収録範囲・更新履歴・検証結果](docs/TRIAL-0.8.md)

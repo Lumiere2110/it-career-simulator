@@ -13,19 +13,20 @@ export function createGame({ mode, pack }) {
   return {
     packId: pack.id, packVersion: pack.version, revision: 0,
     mode, phase: phases[0], role: null, attempts: {}, artifacts: [],
-    ...(pack.version >= 4 && { trainingTrack: 'integrated' }),
+    ...(pack.version >= 4 && { trainingTrack: pack.version >= 8 ? 'career' : 'integrated' }),
   };
 }
 
 export function scopedTasks(state, pack) {
   return pack.tasks.filter(task => task.phase === state.phase &&
-    (!task.track || task.track === state.trainingTrack) &&
+    (task.tracks ? task.tracks.includes(state.trainingTrack) : !task.track || task.track === state.trainingTrack) &&
     (task.role === null || task.role === state.role));
 }
 
 export function available(state, task, pack) {
   return scopedTasks(state, pack).includes(task) &&
-    (state.mode === 'technical' || Object.hasOwn(state.attempts, task.id) || ((state.trainingTrack === 'integrated' && task.integratedPrerequisites) ||
+    (state.mode === 'technical' || Object.hasOwn(state.attempts, task.id) || ((state.trainingTrack === 'career' && task.careerPrerequisites) ||
+      (state.trainingTrack === 'integrated' && task.integratedPrerequisites) ||
       (state.trainingTrack === 'legacy' && task.legacyPrerequisites) || task.prerequisites).every(id => state.attempts[id]?.status === 'approved'));
 }
 
@@ -247,10 +248,10 @@ export function restore(json, pack) {
   try { save = JSON.parse(json); } catch { throw new Error('INVALID_SAVE'); }
   if (save?.schemaVersion !== 1) throw new Error('UNSUPPORTED_SAVE_VERSION');
   const state = save.state;
-  const roles = pack.roles.map(item => item.id);
+  const roles = (pack.previousRoles ?? pack.roles).map(item => item.id);
   const tasksById = new Map(pack.tasks.map(item => [item.id, item]));
   // Additive training packs preserve existing task IDs and do not rewind completed phases.
-  const previousVersions = pack.version === 7 ? [1, 2, 3, 4, 5, 6] : pack.version === 6 ? [1, 2, 3, 4, 5] : pack.version === 5 ? [1, 2, 3, 4] : pack.version === 4 ? [1, 2, 3] : pack.version === 3 ? [1, 2] : pack.version === 2 ? [1] : [];
+  const previousVersions = pack.version === 8 ? [1, 2, 3, 4, 5, 6, 7] : pack.version === 7 ? [1, 2, 3, 4, 5, 6] : pack.version === 6 ? [1, 2, 3, 4, 5] : pack.version === 5 ? [1, 2, 3, 4] : pack.version === 4 ? [1, 2, 3] : pack.version === 3 ? [1, 2] : pack.version === 2 ? [1] : [];
   if (pack.id === 'foundation' && previousVersions.includes(save.packVersion) &&
     save.packId === pack.id && state?.packVersion === save.packVersion) {
     save.packVersion = pack.version;
@@ -260,7 +261,7 @@ export function restore(json, pack) {
   if (save.packId !== pack.id || save.packVersion !== pack.version ||
     state?.packId !== pack.id || state?.packVersion !== pack.version) throw new Error('PACK_MISMATCH');
   if (!Number.isSafeInteger(state.revision) || state.revision < 0 || save.revision !== state.revision ||
-    (pack.version >= 4 && !['legacy', 'integrated'].includes(state.trainingTrack)) ||
+    (pack.version >= 4 && !['legacy', 'integrated', 'career'].includes(state.trainingTrack)) ||
     !phases.includes(state.phase) || !['technical', 'player'].includes(state.mode) ||
     (state.role !== null && !roles.includes(state.role)) ||
     !state.attempts || typeof state.attempts !== 'object' || Array.isArray(state.attempts) ||

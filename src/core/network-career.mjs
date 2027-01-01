@@ -1,3 +1,4 @@
+import { generateNetworkJob } from '../network/generator.mjs';
 import { createNetworkCliProvider } from '../network/cli-adapter.mjs';
 import { NetworkSimulator } from '../network/simulator.mjs';
 import { validateNetworkState } from '../network/model.mjs';
@@ -75,7 +76,10 @@ function command(job, text, line) {
 }
 
 export function addNetworkCareer(pack) {
-  const networkJobs = new Map(ALL_NETWORK_CATALOG.map(job => [job.id, {
+  const jobs = [...ALL_NETWORK_CATALOG, ...[
+    [301, 'gateway_wrong'], [509, 'dhcp_fault'], [812, 'compound_fault'],
+  ].map(([seed, faultType]) => generateNetworkJob({ seed, faultType }))];
+  const networkJobs = new Map(jobs.map(job => [job.id, {
     validate: text => simulation(job, text) !== null,
     evaluate: text => evaluate(job, text),
     command: (text, line) => command(job, text, line),
@@ -87,10 +91,10 @@ export function addNetworkCareer(pack) {
       catch { return { code: 'INVALID_TOPOLOGY' }; }
     },
   }]));
-  const tasks = ALL_NETWORK_CATALOG.map(job => {
+  const tasks = jobs.map(job => {
     const index = ALL_NE_JOBS.indexOf(job);
     const prerequisites = job.phase === 'common' ? [job.id === 'CT-05' ? 'TR-NET-03' : 'CT-05']
-      : index > 0 ? [ALL_NE_JOBS[index - 1].id] : job.projectId ? ['NE-15'] : [];
+      : index > 0 ? [ALL_NE_JOBS[index - 1].id] : (job.projectId || job.generated) ? ['NE-15'] : [];
     return {
       id: job.id, role: job.phase === 'common' ? null : 'network-engineer', phase: job.phase,
       projectId: job.projectId, title: job.title, prerequisites, evaluator: 'virtual.network',

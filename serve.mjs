@@ -14,8 +14,12 @@ const routes = new Map([
   ['/fixtures/foundation-pack.json', ['fixtures/foundation-pack.json', 'application/json; charset=utf-8']],
 ]);
 
+routes.set('/assets/ui/desktop-ui.css', ['assets/ui/desktop-ui.css', 'text/css; charset=utf-8']);
+routes.set('/assets/ui/career-office.css', ['assets/ui/career-office.css', 'text/css; charset=utf-8']);
+
 const modules = [
-  'src/core/network-career.mjs', 'src/network/cli-adapter.mjs', 'src/network/ipv4.mjs',
+  'src/ui/career-shell.mjs', 'src/ui/office-3d.mjs', 'src/ui/window-manager.mjs', 'src/ui/mentor-demo.mjs',
+  'src/core/trial-curriculum.mjs', 'src/programmer/career-rules.mjs', 'src/network/generator.mjs', 'src/core/network-career.mjs', 'src/network/cli-adapter.mjs', 'src/network/ipv4.mjs',
   'src/network/model.mjs', 'src/network/simulator.mjs', 'src/network/jobs/index.mjs',
   'src/network/jobs/advanced-jobs.mjs', 'src/network/jobs/common-training.mjs',
   'src/network/jobs/pilot-jobs.mjs', 'src/network/jobs/project-network.mjs',
@@ -35,6 +39,7 @@ for (const id of ['CT-01', 'CT-02', 'CT-06', 'CT-08', 'DBE-01', 'DBE-02', 'DBE-0
     routes.set('/' + file, [file, 'application/json; charset=utf-8']);
   }
 }
+routes.set('/fixtures/trial-lessons.json', ['fixtures/trial-lessons.json', 'application/json; charset=utf-8']);
 routes.set('/fixtures/dbe-variants.json', ['fixtures/dbe-variants.json', 'application/json; charset=utf-8']);
 routes.set('/src/virtual/db/vendor/sqlite3.wasm', ['src/virtual/db/vendor/sqlite3.wasm', 'application/wasm']);
 routes.set('/sqlite/sql-wasm.js', ['node_modules/sql.js/dist/sql-wasm.js', 'text/javascript; charset=utf-8']);
@@ -48,7 +53,7 @@ createServer(async (request, response) => {
     response.writeHead(200, {
       'Content-Type': entry[1],
       'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+      'Content-Security-Policy': "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
     }).end(bytes);
   } catch {
     response.writeHead(500).end();

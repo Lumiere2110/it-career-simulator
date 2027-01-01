@@ -129,7 +129,7 @@ export const PILOT_NETWORK_JOBS = [
     techTags: ['ping', 'ip addr', 'ip route', 'デフォルトゲートウェイ', '障害切り分け'],
     summary:
       '業務PC (PC-OPS) から社内サーバー (10.20.2.10) へ通信できない障害が発生しています。ping と IP/経路設定確認で原因（誤ったデフォルトゲートウェイ）を特定し、設定を修正して復旧確認および業務報告を行ってください。',
-    simplificationDisclosure: '初期環境にはゲートウェイ設定誤り以外の意図しない追加障害は含まれていません。',
+    simplificationDisclosure: '初期環境にはゲートウェイ設定誤り以外の意図しない追加障害は含まれていません。同一サブネットの 10.20.1.1 には誤ったデフォルトゲートウェイを経由せずに到達できます。',
     defaultProbe: { srcDeviceId: 'PC-OPS', dstIp: '10.20.2.10', protocol: 'ICMP', dstPort: null },
     demoSteps: [
       { title: 'pingで疎通不可を確認', caption: 'ターミナルで `ping 10.20.2.10` または構成図トレースを実行し、通信がどこで止まるか見ます。', appId: 'terminal', selector: '[data-term-input]' },
@@ -180,8 +180,10 @@ export const PILOT_NETWORK_JOBS = [
     evaluate(sim, reportText = '') {
       const icmp = sim.tracePacket({ srcDeviceId: 'PC-OPS', dstIp: '10.20.2.10', protocol: 'ICMP' });
       const http = sim.tracePacket({ srcDeviceId: 'PC-OPS', dstIp: '10.20.2.10', protocol: 'TCP', dstPort: 80 });
+      const local = sim.tracePacket({ srcDeviceId: 'PC-OPS', dstIp: '10.20.1.1', protocol: 'ICMP' });
       const gwOk = sim.getDevice('PC-OPS')?.gateway === '10.20.1.1';
       const requiredChecks = [
+        { id: 'local', required: true, label: '同一サブネット内の疎通を維持', ok: local.delivered, detail: local.delivered ? '到達OK' : local.stoppedReason },
         { id: 'gw', required: true, label: 'PC-OPS のデフォルトゲートウェイが RTR-EDGE (10.20.1.1) を向いている', ok: gwOk, detail: gwOk ? '10.20.1.1' : `現在: ${sim.getDevice('PC-OPS')?.gateway || '未設定'}` },
         { id: 'icmp', required: true, label: 'PC-OPS → APP-SRV (10.20.2.10) のICMP疎通復旧', ok: icmp.delivered, detail: icmp.delivered ? '到達OK' : icmp.stoppedReason },
         { id: 'http', required: true, label: 'PC-OPS → APP-SRV のTCP/80疎通復旧', ok: http.delivered, detail: http.delivered ? '到達OK' : http.stoppedReason },
@@ -214,7 +216,7 @@ export const PILOT_NETWORK_JOBS = [
     objectiveLocation: 'server_room',
     techTags: ['ACL', 'ステートフルFW', 'ステートレスACL', '戻り通信', 'DNS (UDP/53)', '暗黙拒否'],
     summary:
-      '社内PCからDMZ Web (TCP/80, 443) とDNS (UDP/53) の通信を往路・復路とも成立させつつ、機密DB (TCP/5432) およびDMZ管理SSH (TCP/22) への通信は拒否を維持してください。`permit any any` 等の不要な全許可はセキュリティ違反として不合格になります。',
+      '社内PCからDMZ Web (TCP/80, 443) とDNS (UDP/53) の通信を往路・復路とも成立させつつ、機密DB (TCP/5432) およびDMZ管理SSH (TCP/22) への通信は拒否を維持してください。DMZ Web から DB への TCP/5432 とその復路も維持します。`permit any any` 等の不要な全許可はセキュリティ違反として不合格になります。',
     simplificationDisclosure: 'EDGE-FW-01 はステートフル（往路許可で戻り自動許可）、RTR-INTERNAL はステートレス（往路・復路の両方を明示許可＋末尾暗黙拒否）として評価します。',
     defaultProbe: { srcDeviceId: 'PC-USER', dstIp: '10.0.20.10', protocol: 'TCP', dstPort: 80 },
     demoSteps: [
@@ -267,6 +269,7 @@ export const PILOT_NETWORK_JOBS = [
             mode: 'stateful',
             defaultAction: 'deny',
             rules: [
+              { id: 'FW-ALLOW-WEB-DB', direction: 'in', action: 'permit', protocol: 'TCP', srcCidr: '10.0.20.10/32', dstCidr: '10.0.30.10/32', dstPort: 5432, enabled: true, description: 'DMZ Web から DB への接続' },
               { id: 'FW-DENY-DB', direction: 'in', action: 'deny', protocol: 'TCP', srcCidr: '10.0.10.0/24', dstCidr: '10.0.30.10/32', dstPort: 5432, enabled: true, description: '社内→DB直接接続は遮断' },
               { id: 'FW-DENY-SSH', direction: 'in', action: 'deny', protocol: 'TCP', srcCidr: '10.0.10.0/24', dstCidr: '10.0.20.10/32', dstPort: 22, enabled: true, description: '社内一般PC→DMZ SSH遮断' },
               { id: 'FW-ALLOW-HTTP', direction: 'in', action: 'permit', protocol: 'TCP', srcCidr: '10.0.10.0/24', dstCidr: '10.0.20.10/32', dstPort: 80, enabled: false, description: '許可依頼: DMZ HTTP' },
@@ -323,6 +326,7 @@ export const PILOT_NETWORK_JOBS = [
       const allowHttp = sim.tracePacket({ srcDeviceId: 'PC-USER', dstIp: '10.0.20.10', protocol: 'TCP', dstPort: 80 });
       const allowHttps = sim.tracePacket({ srcDeviceId: 'PC-USER', dstIp: '10.0.20.10', protocol: 'TCP', dstPort: 443 });
       const allowDns = sim.resolveHostname('PC-USER', 'portal.dmz.local');
+      const webDb = sim.tracePacket({ srcDeviceId: 'DMZ-WEB', dstIp: '10.0.30.10', protocol: 'TCP', dstPort: 5432 });
       const denyDb = sim.tracePacket({ srcDeviceId: 'PC-USER', dstIp: '10.0.30.10', protocol: 'TCP', dstPort: 5432 });
       const denySsh = sim.tracePacket({ srcDeviceId: 'PC-USER', dstIp: '10.0.20.10', protocol: 'TCP', dstPort: 22 });
       const denyExtraPort = sim.tracePacket({ srcDeviceId: 'PC-USER', dstIp: '10.0.20.10', protocol: 'TCP', dstPort: 8080 });
@@ -340,6 +344,7 @@ export const PILOT_NETWORK_JOBS = [
         { id: 'http', required: true, label: '許可: PC-USER → DMZ-WEB (TCP/80) 往路・復路', ok: allowHttp.delivered, detail: allowHttp.delivered ? '許可OK' : allowHttp.stoppedReason },
         { id: 'https', required: true, label: '許可: PC-USER → DMZ-WEB (TCP/443) 往路・復路', ok: allowHttps.delivered, detail: allowHttps.delivered ? '許可OK' : allowHttps.stoppedReason },
         { id: 'dns', required: true, label: '許可: PC-USER → DMZ-DNS (UDP/53 名前解決)', ok: allowDns.ok, detail: allowDns.ok ? `解決OK (${allowDns.ip})` : allowDns.error },
+        { id: 'web-db', required: true, label: '許可: DMZ Web → DB (TCP/5432) 往路・復路', ok: webDb.delivered, detail: webDb.delivered ? '到達OK' : webDb.stoppedReason },
         { id: 'deny-db', required: true, label: '拒否: PC-USER → DB-SRV (TCP/5432) 遮断維持', ok: !denyDb.delivered, detail: !denyDb.delivered ? '遮断維持OK' : 'DB通信が許可されています' },
         { id: 'deny-ssh', required: true, label: '拒否: PC-USER → DMZ-WEB (TCP/22 SSH) 遮断維持', ok: !denySsh.delivered, detail: !denySsh.delivered ? '遮断維持OK' : '不要なSSHが許可されています' },
         { id: 'no-overpermit', required: true, label: '最小権限: 不要ポート(8080)や permit any any が許可されていない', ok: !overPermissive && !denyExtraPort.delivered, detail: !overPermissive && !denyExtraPort.delivered ? '最小権限OK' : '過剰な許可ルール（any許可または不要ポート許可）が検出されました' },

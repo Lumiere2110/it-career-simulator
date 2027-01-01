@@ -1,3 +1,4 @@
+import { dbeIds } from '../../src/core/dbe-plans.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -21,7 +22,7 @@ async function loadRealPack() {
   const term = readJson('fixtures/terminal-lessons.json');
   const net = readJson('fixtures/network-lessons.json');
   const records = new Map(
-    integratedIds.map(id => [
+    [...integratedIds, ...dbeIds].map(id => [
       id,
       {
         task: readJson(`src/virtual/training/tasks/${id}.json`),

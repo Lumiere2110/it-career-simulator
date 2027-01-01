@@ -1,3 +1,4 @@
+import { dbeIds } from '../core/dbe-plans.mjs';
 // Production UI Entry Module — connects directly to Codex (src/core) + Claude Code (src/virtual) + Antigravity (src/network & src/ui)
 import { createIntegratedPack, integratedIds } from '../core/virtual-pack.mjs';
 import { createSqlJsEngine } from '../virtual/db/engine-sqljs.mjs';
@@ -27,7 +28,7 @@ async function loadCodexIntegratedPack() {
   const [base, termLessons, netLessons] = await Promise.all([baseRes.json(), termRes.json(), netRes.json()]);
   const records = new Map(
     await Promise.all(
-      integratedIds.map(async id => {
+      [...integratedIds, ...dbeIds].map(async id => {
         const [t, c] = await Promise.all([
           fetch(`/src/virtual/training/tasks/${id}.json`).then(r => r.json()),
           fetch(`/src/virtual/training/cases/${id}.json`).then(r => r.json()),

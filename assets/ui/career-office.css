@@ -1,0 +1,20 @@
+#title-game { padding: 1rem 1.4rem; }
+#status { position: fixed; z-index: 2200; inset: auto 1rem 3.5rem auto; margin: 0; max-width: min(35rem, 85vw); }
+#status:not(:empty) { background: #172554; color: #fff; padding: .55rem .8rem; border-radius: .35rem; }
+#app, .os-win-body { padding: .65rem; }
+#app section, .career-panel { padding: .65rem; margin: .4rem 0; border: 1px solid var(--border); border-radius: .35rem; background: var(--bg-surface); }
+#app button, .career-panel button { margin: .2rem; padding: .35rem .6rem; border: 1px solid var(--border-strong); border-radius: .3rem; background: var(--bg-secondary); color: var(--text); cursor: pointer; }
+#app button:hover, .career-panel button:hover { background: var(--brand-soft); }
+#app :focus-visible, .career-panel :focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+#app textarea, .career-panel textarea { display: block; width: 100%; min-height: 9rem; padding: .45rem; font-family: var(--font-mono); }
+#app pre, .career-panel pre { overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.career-panel td, .career-panel th { padding: .2rem .45rem; border: 1px solid var(--border); }
+.career-panel table { border-collapse: collapse; }
+.desktop-icon > span:first-child { font-size: 21px; }
+.launcher-head, .window-actions { display: flex; align-items: center; gap: 4px; }
+.launcher-head { justify-content: space-between; }
+.os-win-head > strong { font-size: 13px; }
+.demo-row { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
+.demo-row-wide { justify-content: space-between; }
+.demo-step-title { color: var(--brand); font-weight: 700; }
+.demo-preview { padding: .4rem .55rem; background: var(--code-bg); color: var(--code-text); overflow: auto; border-radius: .3rem; }

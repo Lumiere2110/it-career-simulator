@@ -36,12 +36,12 @@ export function createDesktopWindowManager({ areaEl, iconsEl, taskbarEl, launche
 
   function renderIconsAndLauncher() {
     iconsEl.innerHTML = PRODUCTION_APPS.map(
-      a => `<button type="button" class="desktop-icon" data-open-app="${a.id}"><span style="font-size:21px;">${a.icon}</span><span>${a.title}</span></button>`,
+      a => `<button type="button" class="desktop-icon" data-open-app="${a.id}"><span>${a.icon}</span><span>${a.title}</span></button>`,
     ).join('');
     iconsEl.querySelectorAll('[data-open-app]').forEach(btn => btn.addEventListener('click', () => openApp(btn.dataset.openApp)));
 
     launcherEl.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center;">
+      <div class="launcher-head">
         <strong>業務アプリランチャー（11種）</strong>
         <span class="badge badge-info">WorkOS</span>
       </div>
@@ -82,7 +82,18 @@ export function createDesktopWindowManager({ areaEl, iconsEl, taskbarEl, launche
     }
   }
 
+  function fitViewport(win) {
+    const width = areaEl.clientWidth;
+    const height = areaEl.clientHeight;
+    if (!width || !height || win.maximized) return;
+    win.w = Math.min(win.w, width);
+    win.h = Math.min(win.h, height);
+    win.x = Math.max(0, Math.min(win.x, width - win.w));
+    win.y = Math.max(0, Math.min(win.y, height - win.h));
+  }
+
   function applyGeo(win) {
+    fitViewport(win);
     win.el.style.left = `${win.x}px`;
     win.el.style.top = `${win.y}px`;
     win.el.style.width = `${win.w}px`;
@@ -192,8 +203,8 @@ export function createDesktopWindowManager({ areaEl, iconsEl, taskbarEl, launche
       el.dataset.winApp = id;
       el.innerHTML = `
         <div class="os-win-head">
-          <strong style="font-size:13px;">${meta.icon} ${meta.title}</strong>
-          <div style="display:flex; gap:3px;">
+          <strong>${meta.icon} ${meta.title}</strong>
+          <div class="window-actions">
             <button type="button" class="win-btn" data-act="left" title="左半分">◧</button>
             <button type="button" class="win-btn" data-act="right" title="右半分">◨</button>
             <button type="button" class="win-btn" data-act="min" title="最小化">_</button>
@@ -204,10 +215,10 @@ export function createDesktopWindowManager({ areaEl, iconsEl, taskbarEl, launche
         <div class="os-win-body"></div>
         <div class="os-win-resize"></div>
       `;
-      const cw = Math.max(720, areaEl.clientWidth || 1000);
-      const ch = Math.max(460, areaEl.clientHeight || 600);
-      const w = Math.min(meta.w, cw - 36);
-      const h = Math.min(meta.h, ch - 28);
+      const cw = areaEl.clientWidth || 1000;
+      const ch = areaEl.clientHeight || 600;
+      const w = Math.min(meta.w, Math.max(1, cw - 36));
+      const h = Math.min(meta.h, Math.max(1, ch - 28));
       const x = Math.min(cw - w - 8, 110 + (cascade % 5) * 24);
       const y = Math.min(ch - h - 8, 14 + (cascade % 5) * 20);
       cascade += 1;
@@ -270,12 +281,7 @@ export function createDesktopWindowManager({ areaEl, iconsEl, taskbarEl, launche
     const ch = areaEl.clientHeight;
     if (!cw || !ch) return;
     for (const win of windows.values()) {
-      if (win.maximized) continue;
-      win.w = Math.min(win.w, Math.max(340, cw - 12));
-      win.h = Math.min(win.h, Math.max(220, ch - 12));
-      win.x = Math.min(win.x, Math.max(0, cw - win.w));
-      win.y = Math.min(win.y, Math.max(0, ch - win.h));
-      applyGeo(win);
+      if (!win.maximized) applyGeo(win);
     }
   });
 

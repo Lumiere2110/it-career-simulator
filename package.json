@@ -1,1 +1,12 @@
-{"name":"it-career-simulator","version":"0.7.0","private":true,"dependencies":{"sql.js":"1.13.0"}}
+{
+  "name": "it-career-simulator",
+  "version": "0.8.0",
+  "private": true,
+  "dependencies": {
+    "sql.js": "1.13.0"
+  },
+  "scripts": {
+    "start": "node serve.mjs",
+    "test": "node --test phase0/phase0.mjs \"test/*.test.mjs\" \"test/virtual/*.test.mjs\" \"test/network/*.test.mjs\" \"test/ui/*.test.mjs\" prototypes/phase0-ui-ux-3d/tests/verify_phase0.test.mjs"
+  }
+}

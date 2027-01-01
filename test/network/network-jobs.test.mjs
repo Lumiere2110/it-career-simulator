@@ -64,6 +64,8 @@ test('NE-02：意図しない追加障害がなく、ゲートウェイ修正の
   const job = findJob('NE-02');
   const sim = new NetworkSimulator(job.initialTopology);
   assert.equal(sim.state.links.every(l => l.up !== false), true);
+  assert.equal(sim.tracePacket({ srcDeviceId: 'PC-OPS', dstIp: '10.20.1.1', protocol: 'ICMP' }).delivered, true);
+  assert.equal(sim.tracePacket({ srcDeviceId: 'PC-OPS', dstIp: '10.20.2.10', protocol: 'ICMP' }).delivered, false);
   sim.updateDevice('PC-OPS', { gateway: '10.20.1.1' });
   const res = job.evaluate(sim, 'PC-OPSのGW誤り(10.20.1.254)を10.20.1.1へ修正しpingとHTTP復旧を確認');
   assert.equal(res.passed, true);
@@ -94,6 +96,8 @@ test('NE-09：往路/復路・DNS・最小権限評価を行い、permit any any
   // ステートレス復路ルールを有効化 → 合格
   for (const r of simOk.getDevice('RTR-INTERNAL').acl.rules) r.enabled = true;
   assert.equal(job.evaluate(simOk).passed, true);
+  simOk.getDevice('EDGE-FW-01').acl.rules.find(rule => rule.id === 'FW-ALLOW-WEB-DB').enabled = false;
+  assert.equal(job.evaluate(simOk).checks.find(check => check.id === 'web-db').ok, false);
 });
 
 test('残り12業務（NE-03〜08, NE-10〜15）がすべて暫定明記かつ解決可能である', () => {

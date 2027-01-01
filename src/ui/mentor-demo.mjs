@@ -123,22 +123,22 @@ export function createMentorDemoController({
     const preview = buildDemoPreview(step);
 
     captionBarEl.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
-        <div style="display:flex; align-items:center; gap:8px;">
+      <div class="demo-row demo-row-wide">
+        <div class="demo-row">
           <span class="badge badge-info">上司実演（隔離環境・作業内容は変更されません）</span>
-          <strong style="font-size:12px;">Step ${state.stepIndex + 1} / ${steps.length}</strong>
+          <strong>Step ${state.stepIndex + 1} / ${steps.length}</strong>
         </div>
-        <div style="display:flex; gap:5px; align-items:center;">
-          <label style="font-size:11.5px;"><input type="checkbox" data-demo-auto ${state.autoMode ? 'checked' : ''} /> 自動進行</label>
+        <div class="demo-row">
+          <label><input type="checkbox" data-demo-auto ${state.autoMode ? 'checked' : ''} /> 自動進行</label>
           <button type="button" class="btn btn-subtle btn-xs" data-demo-restart>最初から</button>
           <button type="button" class="btn btn-subtle btn-xs" data-demo-close>閉じる</button>
         </div>
       </div>
-      <div style="font-size:13px; font-weight:700; color:var(--brand);">${step.title || ''}</div>
-      <p style="margin:3px 0 8px; font-size:13.5px;">${step.caption || ''}</p>
-      ${preview ? `<pre style="margin:0 0 8px; padding:7px 9px; background:#141c26; color:#e6edf3; border-radius:6px; font-size:11.5px; overflow:auto;">${preview}</pre>` : ''}
-      <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-        <div style="display:flex; gap:6px;">
+      <div class="demo-step-title"></div>
+      <p data-demo-caption></p>
+      ${preview ? `<pre class="demo-preview"></pre>` : ''}
+      <div class="demo-row demo-row-wide">
+        <div class="demo-row">
           <button type="button" class="btn btn-secondary btn-xs" data-demo-prev ${state.stepIndex <= 0 ? 'disabled' : ''}>◀ 前へ</button>
           <button type="button" class="btn btn-secondary btn-xs" data-demo-play>${state.playing ? '一時停止' : '再生'}</button>
           <button type="button" class="btn btn-secondary btn-xs" data-demo-next>${state.stepIndex >= steps.length - 1 ? '実演終了' : '次へ ▶'}</button>
@@ -152,6 +152,12 @@ export function createMentorDemoController({
       if (!state.autoMode) { clearTimer(); state.playing = false; render(); }
     });
     captionBarEl.querySelector('[data-demo-restart]')?.addEventListener('click', () => applyStep(0, state.autoMode));
+    const title = captionBarEl.querySelector('.demo-step-title');
+    if (title) title.textContent = step.title ?? '';
+    const caption = captionBarEl.querySelector('[data-demo-caption]');
+    if (caption) caption.textContent = step.caption ?? '';
+    const content = captionBarEl.querySelector('.demo-preview');
+    if (content) content.textContent = preview;
     captionBarEl.querySelector('[data-demo-close]')?.addEventListener('click', () => stop(false));
     captionBarEl.querySelector('[data-demo-prev]')?.addEventListener('click', () => applyStep(state.stepIndex - 1, false));
     captionBarEl.querySelector('[data-demo-play]')?.addEventListener('click', () => {
