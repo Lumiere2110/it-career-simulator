@@ -1,5 +1,6 @@
 // 実際のブラウザーで、SQL の実行・停止・復元・評価を確かめる。run.mjs から開く。
 import { createWorkspaceAdapter } from '../../adapter.mjs';
+import { createLesson } from '../../training/lesson.mjs';
 import { createSqlClient } from '../../browser/sql-client.mjs';
 
 const results = [];
@@ -84,6 +85,21 @@ await check('端末の業務を開始から合格まで進める', async () => {
   expect(adapter.evaluate(state).passed, false);
   for (const line of lines) { const result = adapter.command(state, line); expect(result.code, 'OK', line); state = result.state; }
   expect([adapter.valid(state), adapter.evaluate(state).passed], [true, true]);
+});
+await check('CT-06 の研修を、実演から合格まで進める', async () => {
+  const { task, cases, answers } = data.lesson;
+  const lesson = createLesson({ task, cases, sql: client });
+  let state = lesson.create();
+  const act = async action => { const result = await lesson.act(state, action); expect(result.code, 'OK', JSON.stringify(action)); state = result.state; return result; };
+  const answer = (step, sql) => act({ type: 'operate', name: 'answer', args: [step, sql] });
+  while (state.stage === 'demo') await act({ type: 'next' });
+  await answer('cheap-books', 'SELECT title, price FROM books WHERE price <= 3000 ORDER BY price');
+  expect([state.stage, state.step], ['guided', 1]);
+  await act({ type: 'skip' });
+  for (const [step, sql] of Object.entries(answers)) await answer(step, sql);
+  await act({ type: 'submit' });
+  await act({ type: 'review' });
+  expect([state.stage, lesson.valid(JSON.parse(JSON.stringify(state)))], ['approved', true]);
 });
 client.close();
 

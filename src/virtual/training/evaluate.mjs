@@ -128,7 +128,7 @@ export function evaluateSql({ cases, submission, engine, extension = {} }) {
       if (run.code !== 'OK') {
         return report(false, run.code, run.feedback ? run.feedback : item.visible
           ? `SQL を最後まで実行できませんでした（${run.code}）。${run.results?.at(-1)?.message ?? ''}`.trim()
-          : `別のデータでは、SQL を最後まで実行できませんでした（${run.code}）。`);
+          : `別のデータでは、SQL を最後まで実行できませんでした（${run.code}）。${item.errorHint ?? ''}`);
       }
       if (run.inTransaction) return report(false, 'TRANSACTION_OPEN', '取引が開いたままです。COMMIT か ROLLBACK で終えてください。');
       const context = { database, before, run, events: database.events() };

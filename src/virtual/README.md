@@ -65,14 +65,53 @@ const { code, results, inTransaction, notes } = db.execute('SELECT 1 AS one');
 - `createDbClient(db)` は、プログラム実行環境に渡す窓口。1文ずつ、値は `?` で渡す。
 - `compareResults` は列名・行順・許容差を切り替えて結果を比べる。`diffContents` は2つの `contents()` から、変わった行を求める。
 
-`engine` は `{ open() → { run(sql, params, maxRows) → { columns, rows, truncated }, inTransaction(), close() } }`。テストでは Node.js 内蔵の SQLite を使う。
+- `erModel(db.schema())`（`er.mjs`）は、ER 図の箱と線になるデータを返す。`simulateLocks`（`locks.mjs`）は、行ロックの待ち合いを調べる教材用の模擬。
 
-### 制約
+### エンジン
 
-- **ブラウザー用のエンジンは未検証。** `engine-sqljs.mjs` は sql.js の公開 API に沿って書いたが、まだ動かしていない。ADR 001 は、SQLite WASM の採用を配布と隔離の検証後としている。
-- **長い検索を途中で止められない。** 再帰する CTE と巨大なデータを作る関数は断るが、大きな直積などは止められない。画面に組み込むときは Worker で動かし、時間を超えたら Worker ごと作り直す必要がある。
-- `ATTACH`、`VACUUM`、拡張の読み込み、設定を変える `PRAGMA` は `FORBIDDEN_SQL`。結果は 1000 行まで。
-- 中身は SQLite で、PostgreSQL ではない。利用者と権限、行ロック、並行する取引、デッドロックは再現できない。これらの業務は、疑似的な判定で完成扱いにせず保留する。
+| ファイル | 用途 |
+| --- | --- |
+| `engine-wasm.mjs` | 公式の SQLite WASM 3.55.0（`vendor/` に同梱）。自由に書いた SQL はこれで動かす。Node.js のテストもこれを使う |
+| `engine-sqljs.mjs` | ゲームの CT-06 が使っている sql.js。時間とメモリの制限がないので、固定した検索だけに使う |
+| `test/virtual/support/node-engine.mjs` | Node.js 内蔵の SQLite。結果の比較用 |
+
+公式版を選んだのは、実行中の検索を止める機能、操作ごとの許可の確認、メモリの上限を使えるため。sql.js の公開 API には、どれもない。
+
+形は `{ open() → { run(sql, params, maxRows) → { columns, rows, truncated, steps }, inTransaction(), limitTime(ms), foreignKeys(on), close() } }`。`steps` は SQLite の命令数で、処理量の評価に使う。
+
+### ブラウザーで動かす（`browser/`）
+
+```js
+const client = createSqlClient({ workerUrl, wasmUrl });
+await client.reset(setupSql);
+await client.execute('SELECT ...');             // { code, results, inTransaction, notes }
+await client.evaluate(cases, submission, true); // { code, report }。true なら公開ケースだけ
+```
+
+ほかに `schema()`、`er()`、`dump()`、`restore(dump)`、`close()`。今の `serve.mjs` の CSP のままで動く。
+
+| 制限 | 値 | 超えたとき |
+| --- | --- | --- |
+| 1回の実行時間 | 1 秒 | `TIME_LIMIT`。DB はそのまま使える |
+| 応答のない Worker | 実行 5 秒、評価 20 秒 | `WORKER_TIMEOUT`。Worker を作り直し、最後に確定した状態へ戻す。取引中の変更は消える |
+| メモリ | 64 MiB | `MEMORY_LIMIT` |
+| 結果 | 1000 行、約 1 MiB | `truncated: true` |
+| 1つの値、SQL、文の数、控え | 1 MB、64 KiB、200 文、1 MiB | `LIMIT_EXCEEDED`、SQL の長さだけは `INVALID_INPUT`。1 MiB を超える DB は、強制停止の後に以前の控えまで戻る |
+
+Worker だけを安全の境界にはしていない。次の順に確かめる。
+
+1. `statements.mjs` が、`ATTACH`、`VACUUM`、拡張の読み込み、設定を変える `PRAGMA` を実行前に断る。
+2. SQLite の authorizer が、1 をすり抜けた操作も断る。
+3. DB はメモリ上だけに開く。ブラウザーの保存領域を使う部品は読み込まない。
+4. CSP が、ほかのサイトへの通信を止める。
+
+残る危険: SQLite の WASM 自体に欠陥があって Worker の中で任意のコードが動くと、同じサイトの通信と IndexedDB（ゲームの保存データ）には届く。より強く分けるには、別オリジンの iframe が要る。
+
+実際のブラウザーでの確認: `node src/virtual/tools/browser-check/run.mjs "<Firefox か Chrome の実行ファイル>"`
+
+### SQLite と PostgreSQL
+
+中身は SQLite で、利用者と権限、MVCC、行ロック、並行する取引、WAL は再現できない。PostgreSQL が要る DBE-08 は `training/evaluate-postgres.mjs` で評価する。PGlite 0.6.4（ブラウザーで動く PostgreSQL 19、約 16 MB）で検証したが、同梱していない。PGlite は `statement_timeout` が効かず、接続も1つなので、デッドロックの再現には使えない。
 
 ## ゲーム基盤との接続（`adapter.mjs`）
 
@@ -87,7 +126,9 @@ CT-01・02・08 のゲームへの接続に使っている（[統合の記録](.
 
 `adapter` は `createWorkspaceAdapter(task, cases, { network })` で業務ごとに作る。エディターの内容も仮想ファイルなので、`workspace` は渡さず `writeFile` と `readFile` を使う。SQL の業務は `evaluateSqlTask(cases, submission, engine, publicOnly)` で、同じ形の結果を返す。履歴は保存の対象外で、アダプターを通すと `history` は今の1行だけになる。
 
-職種 ID の `database-engineer` は仮の名前。`foundation-pack.json` の `roles` にはまだない。
+DBE の業務をゲームに入れる差分案は [`integration/database.patch`](integration/database.patch)。職種 `database-engineer`（仮の ID）、12 業務、SQL の入力と結果の表、Worker での評価を足す。保存データの版は変えない。
+
+ゲームのサーバーは決めたファイルだけを配信する。`adapter.mjs` などから新しいファイルを読み込むときは `serve.mjs` の一覧にも要る。抜けは `served-modules.test.mjs` で見つかる。
 
 ## 研修と業務（`training/`）
 
@@ -97,13 +138,28 @@ CT-01・02・08 のゲームへの接続に使っている（[統合の記録](.
 - ワークスペース: `workspaceScenario(task, cases)` を `createRuntime` に渡し、`evaluate` で判定する。`explainUnmet` で、足りない点を文にする。
 - レビュー: `reviewOf(task, evaluation)` が、SQL の評価結果を NPC の指摘に変える。
 
+- 共通研修の進行: `createLesson({ task, cases, sql })`（`lesson.mjs`）。実演、誘導、自主作業、提出、レビュー、修正の状態と、NPC の発言などのできごとを返す。使い方はファイルの冒頭にある。
+- 実物との違いの資料: `help differences` と、`commands.mjs` の `DIFFERENCES`。業務ごとの違いは、教材の `fidelity` にある。
+
+状態の一覧は `catalog.mjs`。
+
 | ID | 内容 | 状態 |
 | --- | --- | --- |
-| CT-01、CT-02、CT-06、CT-08 | ファイル管理、コマンド、DB 基礎、Git・チーム開発 | 実装済み |
-| DBE-01、DBE-05、DBE-07 | 月次売上集計、DDL・整合性制約、安全なデータ修正 | 実装済み |
-| DBE-DRAFT-WINDOW、-MASKING、-INDEX、-MIGRATION | ウィンドウ関数、個人情報を隠す VIEW、索引と実行計画、正規化と移行 | 試作。正式な番号の割り当て待ち |
-| 残りの DBE 業務 | 番号ごとの業務名と要件がリポジトリにない | 未着手 |
-| 権限管理、同時実行制御、デッドロック | SQLite では再現できない | 保留 |
-| バックアップ・リストアの業務 | 機能（`dump`・`restore`）はある | 業務は未作成 |
+| CT-01、CT-02、CT-06、CT-08 | ファイル管理、コマンド、DB 基礎、Git・チーム開発 | 実装・検証済み |
+| DBE-01 | 月次売上集計 | 実装・検証済み |
+| DBE-02 | 未購入顧客の抽出 | 実装・検証済み |
+| DBE-03 | データ品質チェック | 実装・検証済み |
+| DBE-04 | 第3正規形と ER 図 | 実装・検証済み |
+| DBE-05 | DDL と整合性制約 | 実装・検証済み |
+| DBE-06 | ランキング・累計・前月差 | 実装・検証済み |
+| DBE-07 | 安全なデータ修正 | 実装・検証済み |
+| DBE-08 | 最小権限のロール | 教材と評価は PGlite で検証済み。PostgreSQL の同梱が決まるまで、ゲームでは動かない |
+| DBE-09 | 論理削除と VIEW | 実装・検証済み |
+| DBE-10 | 実行計画と索引 | 実装・検証済み。実行計画は SQLite のもの |
+| DBE-11 | デッドロック | 模擬。本物の同時実行ではなく、承認待ち |
+| DBE-12 | 段階的なスキーマ移行 | 実装・検証済み。移行中のロックは再現しない |
+| DBE-13 | バックアップと時点指定の復旧 | 模擬。WAL による PITR ではなく、承認待ち |
+| DBE-14 | 個人情報のマスキング | 実装・検証済み。元の表の権限は扱わない |
+| DBE-15 | 複合的な性能障害 | 実装・検証済み。処理量は SQLite の命令数で測る |
 
-`toPackTask(task)`（`adapter.mjs`）で、`fixtures/foundation-pack.json` の業務と同じ形になる。教材パックにない項目は `review`、`steps`（CT-06）、`status: 'draft'`。評価器の ID は `virtual.sql` と `virtual.workspace`。正本は Gemini の `content/` なので、取り込むときに形式と文面を合わせる。
+`toPackTask(task)`（`adapter.mjs`）で、`fixtures/foundation-pack.json` の業務と同じ形になる。教材パックにない項目は `review`、`steps`、`status`、`fidelity`、`lesson`。評価器の ID は `virtual.sql`、`virtual.workspace`、`virtual.postgres`。正本は Gemini の `content/` なので、取り込むときに形式と文面を合わせる。

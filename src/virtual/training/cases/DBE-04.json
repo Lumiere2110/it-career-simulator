@@ -150,6 +150,7 @@
     {
       "id": "same-name",
       "visible": false,
+      "errorHint": "名前が同じ別の顧客や、名前が同じ別の商品がある場合を確かめてください。",
       "setup": [
         "CREATE TABLE orders_flat (",
         "  order_id INTEGER NOT NULL, line_no INTEGER NOT NULL, ordered_on TEXT NOT NULL, customer_email TEXT NOT NULL, customer_name TEXT NOT NULL,",
