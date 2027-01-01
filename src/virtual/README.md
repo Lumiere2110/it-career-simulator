@@ -74,26 +74,9 @@ const { code, results, inTransaction, notes } = db.execute('SELECT 1 AS one');
 - `ATTACH`、`VACUUM`、拡張の読み込み、設定を変える `PRAGMA` は `FORBIDDEN_SQL`。結果は 1000 行まで。
 - 中身は SQLite で、PostgreSQL ではない。利用者と権限、行ロック、並行する取引、デッドロックは再現できない。これらの業務は、疑似的な判定で完成扱いにせず保留する。
 
-## 今の端末の置き換え（`foundation.mjs`）
-
-`command` と `validTerminal` だけを差し替えると、TR-LAB の研修で全コマンドを使える。判定条件、教材、以前の保存データはそのまま使える。差分案は [`integration/terminal.patch`](integration/terminal.patch)。
-
-| 項目 | `src/core/terminal.mjs` | `foundation.mjs` |
-| --- | --- | --- |
-| コマンド | `pwd`、`cd`、`cat`、`git status`・`add`・`commit` | 左に加え、`help` に出るすべて |
-| 構文 | 空白区切りだけ | 引用符、パイプ、リダイレクト、`*`、`?` |
-| ファイル | `/lab/workspace.json` の1つ | 512 件まで。ディレクトリと権限あり |
-| Git | 直前のコミットだけ | 履歴、差分、ブランチ、統合、取り消し |
-| コミットメッセージ | 英数字1語 | 空白と日本語も可 |
-| 端末からの編集 | できない | できる。結果の `workspace` をエディターに戻す |
-| 状態 | 5項目 | 同じ5項目と `save` |
-| `git push` など | `UNSUPPORTED_COMMAND` | 同じ（この端末にリモートはない） |
-
-今の端末が受け付ける操作を 1,500 回ずつ行い、結果コード、`data`、5項目、判定が一致することをテストしている。
-
 ## ゲーム基盤との接続（`adapter.mjs`）
 
-共通インターフェースが決まるまでの暫定アダプター。状態は JSON の文字列1つなので、`attempt.terminal` などにそのまま保存できる。
+CT-01・02・08 のゲームへの接続に使っている（[統合の記録](../../docs/VIRTUAL-INTEGRATION.md)）。状態は JSON の文字列1つなので、`attempt.terminal` などにそのまま保存できる。
 
 | `src/core/terminal.mjs` | アダプター |
 | --- | --- |

@@ -13,17 +13,19 @@ export function createGame({ mode, pack }) {
   return {
     packId: pack.id, packVersion: pack.version, revision: 0,
     mode, phase: phases[0], role: null, attempts: {}, artifacts: [],
+    ...(pack.version >= 4 && { trainingTrack: 'integrated' }),
   };
 }
 
-function scopedTasks(state, pack) {
+export function scopedTasks(state, pack) {
   return pack.tasks.filter(task => task.phase === state.phase &&
+    (!task.track || task.track === state.trainingTrack) &&
     (task.role === null || task.role === state.role));
 }
 
 export function available(state, task, pack) {
   return scopedTasks(state, pack).includes(task) &&
-    (state.mode === 'technical' || task.prerequisites.every(id => state.attempts[id]?.status === 'approved'));
+    (state.mode === 'technical' || ((state.trainingTrack === 'integrated' && task.integratedPrerequisites) || task.prerequisites).every(id => state.attempts[id]?.status === 'approved'));
 }
 
 export function dispatch(state, action, pack) {
@@ -32,6 +34,7 @@ export function dispatch(state, action, pack) {
   const next = copy(state);
   const task = pack.tasks.find(item => item.id === action.taskId);
   const attempt = task && next.attempts[task.id];
+  const workspace = task && pack.workspace?.get(task.id);
   let artifactId;
   let data;
   if (action.type === 'advance') {
@@ -65,6 +68,7 @@ export function dispatch(state, action, pack) {
       next.attempts[task.id] = {
         status: 'working', workspace: task.starter, guidance: 0, dialogue: [],
         snapshots: [], submissions: 0, report: null,
+        ...(workspace && { virtualState: workspace.create() }),
       };
     } else if (action.type === 'resume' && attempt?.status === 'paused') {
       attempt.status = 'working';
@@ -72,7 +76,31 @@ export function dispatch(state, action, pack) {
       attempt.status = attempt.report.passed ? 'approved' : 'revision';
     } else if (attempt && !terminal.has(attempt.status) && attempt.status !== 'paused') {
       switch (action.type) {
+        case 'writeVirtualFile':
+        case 'openVirtualPull':
+        case 'requestVirtualReview':
+        case 'mergeVirtualPull': {
+          if (!workspace) return error('TERMINAL_UNAVAILABLE');
+          const operations = {
+            writeVirtualFile: () => workspace.writeFile(attempt.virtualState, action.path, action.text),
+            openVirtualPull: () => workspace.openPull(attempt.virtualState, action.pull),
+            requestVirtualReview: () => workspace.requestReview(attempt.virtualState, action.number),
+            mergeVirtualPull: () => workspace.mergePull(attempt.virtualState, action.number),
+          };
+          const result = operations[action.type]();
+          if (result.code !== 'OK') return error(result.code);
+          attempt.virtualState = result.state;
+          data = result.data;
+          break;
+        }
         case 'command': {
+          if (workspace) {
+            const executed = workspace.command(attempt.virtualState, action.line);
+            if (executed.code !== 'OK') return error(executed.code);
+            attempt.virtualState = executed.state;
+            data = executed.data;
+            break;
+          }
           if (!task.terminalConditions && !task.networkConditions && task.role !== 'programmer') {
             return error('TERMINAL_UNAVAILABLE');
           }
@@ -111,18 +139,20 @@ export function dispatch(state, action, pack) {
           break;
         case 'reset':
           attempt.workspace = task.starter;
+          if (workspace) attempt.virtualState = workspace.create();
           delete attempt.terminal;
           delete attempt.networkObservations;
           break;
         case 'snapshot':
           if (attempt.snapshots.length >= 8) return error('LIMIT_EXCEEDED');
-          attempt.snapshots.push(attempt.workspace);
+          attempt.snapshots.push(workspace ? attempt.virtualState : attempt.workspace);
           break;
         case 'restoreSnapshot':
           if (!Number.isInteger(action.index) || !Object.hasOwn(attempt.snapshots, action.index)) {
             return error('UNKNOWN_SNAPSHOT');
           }
-          attempt.workspace = attempt.snapshots[action.index];
+          if (workspace) attempt.virtualState = attempt.snapshots[action.index];
+          else attempt.workspace = attempt.snapshots[action.index];
           break;
         case 'submit': {
           if (attempt.submissions >= 16) return error('LIMIT_EXCEEDED');
@@ -132,7 +162,7 @@ export function dispatch(state, action, pack) {
           artifactId = task.id + '-' + attempt.submissions;
           next.artifacts.push({
             id: artifactId, taskId: task.id, producer: state.role ?? 'employee',
-            revision: state.revision + 1, kind: 'workspace', data: attempt.workspace,
+            revision: state.revision + 1, kind: 'workspace', data: workspace ? attempt.virtualState : attempt.workspace,
           });
           break;
         }
@@ -153,6 +183,10 @@ export function dispatch(state, action, pack) {
 }
 
 export function checkWorkspace(task, attempt, pack, publicOnly = false) {
+  const workspace = pack.workspace?.get(task.id);
+  if (workspace) return workspace.evaluate(attempt.virtualState);
+  const sql = pack.sql?.get(task.id);
+  if (sql) return sql(attempt.workspace, publicOnly);
   if (task.networkConditions) {
     return assessNetwork(task.networkConditions, attempt.networkObservations ?? []);
   }
@@ -185,23 +219,29 @@ export function restore(json, pack) {
   const roles = pack.roles.map(item => item.id);
   const tasksById = new Map(pack.tasks.map(item => [item.id, item]));
   // Additive training packs preserve existing task IDs and do not rewind completed phases.
-  const previousVersions = pack.version === 3 ? [1, 2] : pack.version === 2 ? [1] : [];
+  const previousVersions = pack.version === 4 ? [1, 2, 3] : pack.version === 3 ? [1, 2] : pack.version === 2 ? [1] : [];
   if (pack.id === 'foundation' && previousVersions.includes(save.packVersion) &&
     save.packId === pack.id && state?.packVersion === save.packVersion) {
     save.packVersion = pack.version;
     state.packVersion = pack.version;
+    if (pack.version === 4) state.trainingTrack = 'legacy';
   }
   if (save.packId !== pack.id || save.packVersion !== pack.version ||
     state?.packId !== pack.id || state?.packVersion !== pack.version) throw new Error('PACK_MISMATCH');
   if (!Number.isSafeInteger(state.revision) || state.revision < 0 || save.revision !== state.revision ||
+    (pack.version === 4 && !['legacy', 'integrated'].includes(state.trainingTrack)) ||
     !phases.includes(state.phase) || !['technical', 'player'].includes(state.mode) ||
     (state.role !== null && !roles.includes(state.role)) ||
     !state.attempts || typeof state.attempts !== 'object' || Array.isArray(state.attempts) ||
     !Array.isArray(state.artifacts)) throw new Error('INVALID_SAVE');
   for (const [id, attempt] of Object.entries(state.attempts)) {
+    const workspace = pack.workspace?.get(id);
     if (!tasksById.has(id) || !attempt || !['working', 'paused', 'submitted', 'revision', 'approved'].includes(attempt.status) ||
       typeof attempt.workspace !== 'string' || !Array.isArray(attempt.snapshots) ||
       attempt.snapshots.length > 8 || attempt.snapshots.some(item => typeof item !== 'string') ||
+      (workspace && (!workspace.valid(attempt.virtualState) ||
+        !Array.isArray(attempt.snapshots) || !attempt.snapshots.every(snapshot => workspace.valid(snapshot)))) ||
+      (!workspace && attempt.virtualState !== undefined) ||
       (attempt.terminal !== undefined && !validTerminal(attempt.terminal)) ||
       (attempt.networkObservations !== undefined &&
         (!tasksById.get(id).networkConditions || !validNetworkObservations(attempt.networkObservations, pack.network))) ||
