@@ -1,3 +1,4 @@
+import { command, evaluateTerminal, newTerminal, validTerminal } from './terminal.mjs';
 import { evaluateWorkspace } from '../programmer/evaluate.mjs';
 
 const phases = ['onboarding', 'common', 'placement', 'specialty', 'work'];
@@ -31,6 +32,7 @@ export function dispatch(state, action, pack) {
   const task = pack.tasks.find(item => item.id === action.taskId);
   const attempt = task && next.attempts[task.id];
   let artifactId;
+  let data;
   if (action.type === 'advance') {
     const phaseIndex = phases.indexOf(state.phase);
     if (phaseIndex === phases.length - 1 || (state.phase === 'placement' && !state.role) ||
@@ -69,6 +71,16 @@ export function dispatch(state, action, pack) {
       attempt.status = attempt.report.passed ? 'approved' : 'revision';
     } else if (attempt && !terminal.has(attempt.status) && attempt.status !== 'paused') {
       switch (action.type) {
+        case 'command': {
+          if (!task.terminalConditions && task.role !== 'programmer') return error('TERMINAL_UNAVAILABLE');
+          const current = attempt.terminal ?? newTerminal();
+          const execution = command(current, attempt.workspace, action.line);
+          if (execution.code !== 'OK') return error(execution.code);
+          data = execution.data;
+          if (execution.state === current) return { code: 'OK', state, events: [], data };
+          attempt.terminal = execution.state;
+          break;
+        }
         case 'pause':
           attempt.status = 'paused';
           break;
@@ -87,6 +99,7 @@ export function dispatch(state, action, pack) {
           break;
         case 'reset':
           attempt.workspace = task.starter;
+          delete attempt.terminal;
           break;
         case 'snapshot':
           if (attempt.snapshots.length >= 8) return error('LIMIT_EXCEEDED');
@@ -100,7 +113,7 @@ export function dispatch(state, action, pack) {
           break;
         case 'submit': {
           if (attempt.submissions >= 16) return error('LIMIT_EXCEEDED');
-          attempt.report = evaluateWorkspace(task, attempt.workspace, pack.cases?.[task.id] ?? []);
+          attempt.report = checkWorkspace(task, attempt, pack);
           attempt.status = 'submitted';
           attempt.submissions++;
           artifactId = task.id + '-' + attempt.submissions;
@@ -120,10 +133,18 @@ export function dispatch(state, action, pack) {
   next.revision++;
   if (encoder.encode(saveJson(next)).length > saveLimit) return error('SAVE_LIMIT');
   return {
-    code: 'OK', state: next,
+    code: 'OK', state: next, ...(data && { data }),
     events: [{ type: action.type, revision: next.revision,
       ...(task && { taskId: task.id }), ...(artifactId && { artifactId }) }],
   };
+}
+
+export function checkWorkspace(task, attempt, pack, publicOnly = false) {
+  if (task.terminalConditions) {
+    return evaluateTerminal(task.terminalConditions, attempt.terminal ?? newTerminal(), attempt.workspace);
+  }
+  const cases = pack.cases?.[task.id] ?? [];
+  return evaluateWorkspace(task, attempt.workspace, publicOnly ? cases.filter(item => item.public) : cases);
 }
 
 function saveJson(state) {
@@ -147,6 +168,12 @@ export function restore(json, pack) {
   const state = save.state;
   const roles = pack.roles.map(item => item.id);
   const taskIds = new Set(pack.tasks.map(item => item.id));
+  // V2 adds training without renaming existing task IDs. Already completed phases keep their progress.
+  if (pack.id === 'foundation' && pack.version === 2 &&
+    save.packId === pack.id && save.packVersion === 1 && state?.packVersion === 1) {
+    save.packVersion = 2;
+    state.packVersion = 2;
+  }
   if (save.packId !== pack.id || save.packVersion !== pack.version ||
     state?.packId !== pack.id || state?.packVersion !== pack.version) throw new Error('PACK_MISMATCH');
   if (!Number.isSafeInteger(state.revision) || state.revision < 0 || save.revision !== state.revision ||
@@ -158,6 +185,7 @@ export function restore(json, pack) {
     if (!taskIds.has(id) || !attempt || !['working', 'paused', 'submitted', 'revision', 'approved'].includes(attempt.status) ||
       typeof attempt.workspace !== 'string' || !Array.isArray(attempt.snapshots) ||
       attempt.snapshots.length > 8 || attempt.snapshots.some(item => typeof item !== 'string') ||
+      (attempt.terminal !== undefined && !validTerminal(attempt.terminal)) ||
       !Array.isArray(attempt.dialogue) || attempt.dialogue.some(item => typeof item !== 'string') ||
       !Number.isSafeInteger(attempt.submissions) || attempt.submissions < 0 || attempt.submissions > 16 ||
       !Number.isSafeInteger(attempt.guidance) || attempt.guidance < 0 ||

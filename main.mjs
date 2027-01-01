@@ -1,5 +1,4 @@
-import { evaluateWorkspace } from './src/programmer/evaluate.mjs';
-import { available, createGame, dispatch, restore, serialize } from './src/core/game.mjs';
+import { available, checkWorkspace, createGame, dispatch, restore, serialize } from './src/core/game.mjs';
 
 const root = document.querySelector('#app');
 const status = document.querySelector('#status');
@@ -30,6 +29,7 @@ function update(type, extra = {}, redraw = true) {
   state = result.state;
   status.textContent = result.code === 'OK' ? '' : result.code;
   if (redraw) render();
+  return result;
 }
 
 const store = new Promise((resolve, reject) => {
@@ -145,6 +145,23 @@ function render() {
   editor.setAttribute('aria-label', '作業領域の JSON');
   editor.value = attempt.workspace;
   editor.oninput = () => update('edit', { taskId: task.id, text: editor.value }, false);
+  if (task.terminalConditions || task.role === 'programmer') {
+    const form = node(area, 'form');
+    const label = node(form, 'label', '仮想端末 ');
+    const input = node(label, 'input');
+    input.autocomplete = 'off';
+    input.maxLength = 256;
+    input.placeholder = 'pwd';
+    node(form, 'button', '実行').type = 'submit';
+    const output = node(area, 'pre');
+    output.setAttribute('aria-live', 'polite');
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const result = update('command', { taskId: task.id, line: input.value }, false);
+      output.textContent = result.data ? JSON.stringify(result.data, null, 2) : result.code;
+      input.select();
+    });
+  }
   for (const choice of task.dialogue) {
     button(area, choice.label, () => act('talk', { choice: choice.id }));
     if (attempt.dialogue.includes(choice.id)) node(area, 'p', choice.reply);
@@ -152,7 +169,7 @@ function render() {
   for (const item of task.guidance.slice(0, attempt.guidance)) node(area, 'p', item.text);
   button(area, '指導を受ける', () => act('hint'));
   button(area, '公開テスト', () => {
-    const report = evaluateWorkspace(task, state.attempts[task.id].workspace, pack.cases[task.id].filter(item => item.public));
+    const report = checkWorkspace(task, state.attempts[task.id], pack, true);
     status.textContent = '公開テスト ' + (report.passed ? '合格' : '要修正') + '・' + report.code;
   });
   button(area, 'スナップショット', () => act('snapshot'));
@@ -165,7 +182,10 @@ function render() {
 try {
   const response = await fetch('./fixtures/foundation-pack.json');
   if (!response.ok) throw new Error('教材を読み込めませんでした。');
-  pack = await response.json();
+  const base = await response.json();
+  const lessonsResponse = await fetch('./fixtures/terminal-lessons.json');
+  if (!lessonsResponse.ok) throw new Error('共通研修の教材を読み込めませんでした。');
+  pack = { ...base, version: 2, tasks: [...base.tasks, ...await lessonsResponse.json()] };
   render();
 } catch (error) {
   status.textContent = error.message;
