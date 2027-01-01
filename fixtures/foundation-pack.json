@@ -1,0 +1,309 @@
+{
+  "schemaVersion": 1,
+  "id": "foundation",
+  "version": 1,
+  "roles": [
+    {
+      "id": "programmer",
+      "name": "プログラマー"
+    },
+    {
+      "id": "infrastructure",
+      "name": "インフラ担当（仮）"
+    },
+    {
+      "id": "qa",
+      "name": "QA担当（仮）"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "TR-DEMO",
+      "role": null,
+      "phase": "common",
+      "title": "研修用ワークスペース",
+      "instructions": "確認項目を読み、confirm を true にしてください。",
+      "starter": "{\n  \"kind\": \"orientation\",\n  \"confirm\": false\n}",
+      "evaluator": "orientation",
+      "prerequisites": [],
+      "guidance": [
+        {
+          "mode": "demonstration",
+          "text": "確認項目を読み、confirm を true にしてください。"
+        },
+        {
+          "mode": "pair",
+          "text": "初期データの各項目を仕様書と照合し、必要な値を変更してください。"
+        },
+        {
+          "mode": "independent",
+          "text": "提出して評価結果を確認し、必要に応じて修正してください。"
+        }
+      ],
+      "dialogue": [
+        {
+          "id": "ask",
+          "label": "上司に進め方を聞く",
+          "reply": "仕様を確認し、公開ケースから順に試してください。"
+        }
+      ]
+    },
+    {
+      "id": "PG-02",
+      "role": "programmer",
+      "phase": "work",
+      "title": "料金計算",
+      "instructions": "入力金額（整数円）の10%を計算し、1円未満を切り捨てます。教材の暫定仕様です。",
+      "starter": "{\n  \"kind\": \"fee\",\n  \"ratePercent\": 0,\n  \"rounding\": \"floor\"\n}",
+      "evaluator": "fee",
+      "prerequisites": [],
+      "guidance": [
+        {
+          "mode": "demonstration",
+          "text": "入力金額（整数円）の10%を計算し、1円未満を切り捨てます。教材の暫定仕様です。"
+        },
+        {
+          "mode": "pair",
+          "text": "初期データの各項目を仕様書と照合し、必要な値を変更してください。"
+        },
+        {
+          "mode": "independent",
+          "text": "提出して評価結果を確認し、必要に応じて修正してください。"
+        }
+      ],
+      "dialogue": [
+        {
+          "id": "ask",
+          "label": "上司に進め方を聞く",
+          "reply": "仕様を確認し、公開ケースから順に試してください。"
+        }
+      ]
+    },
+    {
+      "id": "PG-04",
+      "role": "programmer",
+      "phase": "work",
+      "title": "商品検索REST API",
+      "instructions": "検索語をトリムし、大文字小文字を無視した部分一致で検索します。空の検索語は400、検索結果が空でも正しい検索語なら200を返します。",
+      "starter": "{\n  \"kind\": \"search\",\n  \"match\": \"exact\",\n  \"emptyQuery\": \"bad_request\"\n}",
+      "evaluator": "search",
+      "prerequisites": [
+        "PG-02"
+      ],
+      "guidance": [
+        {
+          "mode": "demonstration",
+          "text": "検索語をトリムし、大文字小文字を無視した部分一致で検索します。空の検索語は400、検索結果が空でも正しい検索語なら200を返します。"
+        },
+        {
+          "mode": "pair",
+          "text": "初期データの各項目を仕様書と照合し、必要な値を変更してください。"
+        },
+        {
+          "mode": "independent",
+          "text": "提出して評価結果を確認し、必要に応じて修正してください。"
+        }
+      ],
+      "dialogue": [
+        {
+          "id": "ask",
+          "label": "上司に進め方を聞く",
+          "reply": "仕様を確認し、公開ケースから順に試してください。"
+        }
+      ]
+    },
+    {
+      "id": "PG-06",
+      "role": "programmer",
+      "phase": "work",
+      "title": "SQLインジェクション修正",
+      "instructions": "ユーザー検索を固定の findUserByName 文と input.name のパラメーターに分離します。入力された名前は検索データとしてのみ扱います。",
+      "starter": "{\n  \"kind\": \"parameterized_lookup\",\n  \"statement\": \"findUserByName\",\n  \"bind\": \"\"\n}",
+      "evaluator": "parameterized_lookup",
+      "prerequisites": [
+        "PG-04"
+      ],
+      "guidance": [
+        {
+          "mode": "demonstration",
+          "text": "ユーザー検索を固定の findUserByName 文と input.name のパラメーターに分離します。入力された名前は検索データとしてのみ扱います。"
+        },
+        {
+          "mode": "pair",
+          "text": "初期データの各項目を仕様書と照合し、必要な値を変更してください。"
+        },
+        {
+          "mode": "independent",
+          "text": "提出して評価結果を確認し、必要に応じて修正してください。"
+        }
+      ],
+      "dialogue": [
+        {
+          "id": "ask",
+          "label": "上司に進め方を聞く",
+          "reply": "仕様を確認し、公開ケースから順に試してください。"
+        }
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "id": "PJ-01",
+      "title": "商品販売管理システム（連携検証）",
+      "deliverables": [
+        { "id": "search-api", "taskId": "PG-04", "role": "programmer", "title": "検索 API の契約", "data": "{\"method\":\"GET\",\"path\":\"/products\",\"statuses\":[200,400]}" },
+        { "id": "staging", "taskId": "PJ-01-INFRA-FIXTURE", "role": "infrastructure", "title": "仮想環境の引き渡し", "data": "{\"environment\":\"virtual-staging\",\"externalNetwork\":false}" },
+        { "id": "checks", "taskId": "PJ-01-QA-FIXTURE", "role": "qa", "title": "QA の確認項目", "data": "{\"checks\":[\"empty-query\",\"case-insensitive-search\"]}" }
+      ]
+    }
+  ],
+  "cases": {
+    "TR-DEMO": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {},
+        "expected": true
+      }
+    ],
+    "PG-02": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "amount": 1000
+        },
+        "expected": 100
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "amount": 129
+        },
+        "expected": 12
+      },
+      {
+        "id": "case-3",
+        "public": false,
+        "input": {
+          "amount": 0
+        },
+        "expected": 0
+      }
+    ],
+    "PG-04": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "products": [
+            {
+              "id": 1,
+              "name": "Apple"
+            },
+            {
+              "id": 2,
+              "name": "Pear"
+            }
+          ],
+          "query": " AP "
+        },
+        "expected": {
+          "status": 200,
+          "body": [
+            {
+              "id": 1,
+              "name": "Apple"
+            }
+          ]
+        }
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "products": [
+            {
+              "id": 1,
+              "name": "Apple"
+            },
+            {
+              "id": 2,
+              "name": "Pear"
+            }
+          ],
+          "query": " "
+        },
+        "expected": {
+          "status": 400,
+          "body": []
+        }
+      },
+      {
+        "id": "case-3",
+        "public": false,
+        "input": {
+          "products": [
+            {
+              "id": 1,
+              "name": "Apple"
+            },
+            {
+              "id": 2,
+              "name": "Pear"
+            }
+          ],
+          "query": "melon"
+        },
+        "expected": {
+          "status": 200,
+          "body": []
+        }
+      }
+    ],
+    "PG-06": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "users": [
+            {
+              "id": 1,
+              "name": "O'Neil"
+            },
+            {
+              "id": 2,
+              "name": "Aoi"
+            }
+          ],
+          "name": "O'Neil"
+        },
+        "expected": [
+          {
+            "id": 1,
+            "name": "O'Neil"
+          }
+        ]
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "users": [
+            {
+              "id": 1,
+              "name": "O'Neil"
+            },
+            {
+              "id": 2,
+              "name": "Aoi"
+            }
+          ],
+          "name": "unknown"
+        },
+        "expected": []
+      }
+    ]
+  }
+}

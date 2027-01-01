@@ -1,0 +1,180 @@
+import { evaluateWorkspace } from '../programmer/evaluate.mjs';
+
+const phases = ['onboarding', 'common', 'placement', 'specialty', 'work'];
+const copy = structuredClone;
+const saveLimit = 4 * 1024 * 1024;
+const encoder = new TextEncoder();
+const terminal = new Set(['approved', 'submitted']);
+
+export function createGame({ mode, pack }) {
+  if (!['technical', 'player'].includes(mode)) throw new Error('Invalid mode');
+  return {
+    packId: pack.id, packVersion: pack.version, revision: 0,
+    mode, phase: phases[0], role: null, attempts: {}, artifacts: [],
+  };
+}
+
+function scopedTasks(state, pack) {
+  return pack.tasks.filter(task => task.phase === state.phase &&
+    (task.role === null || task.role === state.role));
+}
+
+export function available(state, task, pack) {
+  return scopedTasks(state, pack).includes(task) &&
+    (state.mode === 'technical' || task.prerequisites.every(id => state.attempts[id]?.status === 'approved'));
+}
+
+export function dispatch(state, action, pack) {
+  const error = code => ({ code, state, events: [] });
+  if (action.expectedRevision !== state.revision) return error('REVISION_CONFLICT');
+  const next = copy(state);
+  const task = pack.tasks.find(item => item.id === action.taskId);
+  const attempt = task && next.attempts[task.id];
+  let artifactId;
+  if (action.type === 'advance') {
+    const phaseIndex = phases.indexOf(state.phase);
+    if (phaseIndex === phases.length - 1 || (state.phase === 'placement' && !state.role) ||
+      !scopedTasks(state, pack).every(item => state.attempts[item.id]?.status === 'approved')) {
+      return error('PHASE_LOCKED');
+    }
+    next.phase = phases[phaseIndex + 1];
+  } else if (action.type === 'selectRole') {
+    if (state.phase !== 'placement' || !pack.roles.some(role => role.id === action.role)) {
+      return error('INVALID_ROLE');
+    }
+    next.role = action.role;
+  } else if (action.type === 'requestNpcArtifact') {
+    const project = pack.projects.find(item => item.id === action.projectId);
+    const deliverable = project?.deliverables.find(item => item.id === action.deliverableId);
+    if (state.phase !== 'work' || !state.role || !deliverable || deliverable.role === state.role) {
+      return error('NPC_ARTIFACT_UNAVAILABLE');
+    }
+    artifactId = project.id + ':' + deliverable.id;
+    if (state.artifacts.some(item => item.id === artifactId)) return error('ARTIFACT_ALREADY_AVAILABLE');
+    next.artifacts.push({
+      id: artifactId, taskId: deliverable.taskId, projectId: project.id,
+      producer: 'npc:' + deliverable.role, revision: state.revision + 1,
+      kind: 'workspace', data: deliverable.data,
+    });
+  } else {
+    if (!task || !available(state, task, pack)) return error('TASK_LOCKED');
+    if (action.type === 'start' && !attempt) {
+      next.attempts[task.id] = {
+        status: 'working', workspace: task.starter, guidance: 0, dialogue: [],
+        snapshots: [], submissions: 0, report: null,
+      };
+    } else if (action.type === 'resume' && attempt?.status === 'paused') {
+      attempt.status = 'working';
+    } else if (action.type === 'review' && attempt?.status === 'submitted') {
+      attempt.status = attempt.report.passed ? 'approved' : 'revision';
+    } else if (attempt && !terminal.has(attempt.status) && attempt.status !== 'paused') {
+      switch (action.type) {
+        case 'pause':
+          attempt.status = 'paused';
+          break;
+        case 'edit':
+          if (typeof action.text !== 'string' || encoder.encode(action.text).length > 65536) {
+            return error('INVALID_WORKSPACE');
+          }
+          attempt.workspace = action.text;
+          break;
+        case 'hint':
+          attempt.guidance = Math.min(attempt.guidance + 1, task.guidance.length);
+          break;
+        case 'talk':
+          if (!task.dialogue.some(choice => choice.id === action.choice)) return error('UNKNOWN_CHOICE');
+          if (!attempt.dialogue.includes(action.choice)) attempt.dialogue.push(action.choice);
+          break;
+        case 'reset':
+          attempt.workspace = task.starter;
+          break;
+        case 'snapshot':
+          if (attempt.snapshots.length >= 8) return error('LIMIT_EXCEEDED');
+          attempt.snapshots.push(attempt.workspace);
+          break;
+        case 'restoreSnapshot':
+          if (!Number.isInteger(action.index) || !Object.hasOwn(attempt.snapshots, action.index)) {
+            return error('UNKNOWN_SNAPSHOT');
+          }
+          attempt.workspace = attempt.snapshots[action.index];
+          break;
+        case 'submit': {
+          if (attempt.submissions >= 16) return error('LIMIT_EXCEEDED');
+          attempt.report = evaluateWorkspace(task, attempt.workspace, pack.cases?.[task.id] ?? []);
+          attempt.status = 'submitted';
+          attempt.submissions++;
+          artifactId = task.id + '-' + attempt.submissions;
+          next.artifacts.push({
+            id: artifactId, taskId: task.id, producer: state.role ?? 'employee',
+            revision: state.revision + 1, kind: 'workspace', data: attempt.workspace,
+          });
+          break;
+        }
+        default:
+          return error('INVALID_ACTION');
+      }
+    } else {
+      return error('INVALID_TRANSITION');
+    }
+  }
+  next.revision++;
+  if (encoder.encode(saveJson(next)).length > saveLimit) return error('SAVE_LIMIT');
+  return {
+    code: 'OK', state: next,
+    events: [{ type: action.type, revision: next.revision,
+      ...(task && { taskId: task.id }), ...(artifactId && { artifactId }) }],
+  };
+}
+
+function saveJson(state) {
+  const { packId, packVersion, revision } = state;
+  return JSON.stringify({ schemaVersion: 1, packId, packVersion, revision, state });
+}
+
+export function serialize(state) {
+  const json = saveJson(state);
+  if (encoder.encode(json).length > saveLimit) throw new Error('SAVE_LIMIT');
+  return json;
+}
+
+export function restore(json, pack) {
+  if (typeof json !== 'string' || encoder.encode(json).length > saveLimit) {
+    throw new Error('INVALID_SAVE');
+  }
+  let save;
+  try { save = JSON.parse(json); } catch { throw new Error('INVALID_SAVE'); }
+  if (save?.schemaVersion !== 1) throw new Error('UNSUPPORTED_SAVE_VERSION');
+  const state = save.state;
+  const roles = pack.roles.map(item => item.id);
+  const taskIds = new Set(pack.tasks.map(item => item.id));
+  if (save.packId !== pack.id || save.packVersion !== pack.version ||
+    state?.packId !== pack.id || state?.packVersion !== pack.version) throw new Error('PACK_MISMATCH');
+  if (!Number.isSafeInteger(state.revision) || state.revision < 0 || save.revision !== state.revision ||
+    !phases.includes(state.phase) || !['technical', 'player'].includes(state.mode) ||
+    (state.role !== null && !roles.includes(state.role)) ||
+    !state.attempts || typeof state.attempts !== 'object' || Array.isArray(state.attempts) ||
+    !Array.isArray(state.artifacts)) throw new Error('INVALID_SAVE');
+  for (const [id, attempt] of Object.entries(state.attempts)) {
+    if (!taskIds.has(id) || !attempt || !['working', 'paused', 'submitted', 'revision', 'approved'].includes(attempt.status) ||
+      typeof attempt.workspace !== 'string' || !Array.isArray(attempt.snapshots) ||
+      attempt.snapshots.length > 8 || attempt.snapshots.some(item => typeof item !== 'string') ||
+      !Array.isArray(attempt.dialogue) || attempt.dialogue.some(item => typeof item !== 'string') ||
+      !Number.isSafeInteger(attempt.submissions) || attempt.submissions < 0 || attempt.submissions > 16 ||
+      !Number.isSafeInteger(attempt.guidance) || attempt.guidance < 0 ||
+      (terminal.has(attempt.status) && typeof attempt.report?.passed !== 'boolean')) throw new Error('INVALID_SAVE');
+  }
+  const artifactIds = new Set();
+  for (const artifact of state.artifacts) {
+    const project = artifact && pack.projects.find(item => item.id === artifact.projectId);
+    const npcSource = project?.deliverables.find(item =>
+      artifact.id === project.id + ':' + item.id && artifact.taskId === item.taskId &&
+      artifact.producer === 'npc:' + item.role && artifact.data === item.data);
+    if (!artifact || (!npcSource && (!taskIds.has(artifact.taskId) || artifact.projectId !== undefined)) ||
+      typeof artifact.id !== 'string' ||
+      artifactIds.has(artifact.id) || artifact.kind !== 'workspace' || typeof artifact.data !== 'string' ||
+      !Number.isSafeInteger(artifact.revision) || artifact.revision < 1 ||
+      artifact.revision > state.revision) throw new Error('INVALID_SAVE');
+    artifactIds.add(artifact.id);
+  }
+  return state;
+}
