@@ -251,7 +251,7 @@ export function restore(json, pack) {
   const roles = (pack.previousRoles ?? pack.roles).map(item => item.id);
   const tasksById = new Map(pack.tasks.map(item => [item.id, item]));
   // Additive training packs preserve existing task IDs and do not rewind completed phases.
-  const previousVersions = pack.version === 8 ? [1, 2, 3, 4, 5, 6, 7] : pack.version === 7 ? [1, 2, 3, 4, 5, 6] : pack.version === 6 ? [1, 2, 3, 4, 5] : pack.version === 5 ? [1, 2, 3, 4] : pack.version === 4 ? [1, 2, 3] : pack.version === 3 ? [1, 2] : pack.version === 2 ? [1] : [];
+  const previousVersions = pack.version === 9 ? [1, 2, 3, 4, 5, 6, 7, 8] : pack.version === 8 ? [1, 2, 3, 4, 5, 6, 7] : pack.version === 7 ? [1, 2, 3, 4, 5, 6] : pack.version === 6 ? [1, 2, 3, 4, 5] : pack.version === 5 ? [1, 2, 3, 4] : pack.version === 4 ? [1, 2, 3] : pack.version === 3 ? [1, 2] : pack.version === 2 ? [1] : [];
   if (pack.id === 'foundation' && previousVersions.includes(save.packVersion) &&
     save.packId === pack.id && state?.packVersion === save.packVersion) {
     save.packVersion = pack.version;

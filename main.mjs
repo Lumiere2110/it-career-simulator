@@ -1,3 +1,4 @@
+import { addAdvancedDbe, advancedDbeIds } from './src/core/advanced-dbe.mjs';
 import { addTrialCurriculum } from './src/core/trial-curriculum.mjs';
 import { createOfficeShell } from './src/ui/career-shell.mjs';
 import { addNetworkCareer } from './src/core/network-career.mjs';
@@ -308,9 +309,10 @@ function renderWorkspace() {
     output.setAttribute('aria-live', 'polite');
     const run = inspectOnly => {
       const value = inspectOnly ? '{}' : state.attempts[task.id].workspace;
-      const { code, schema, results } = pack.databasePreview.get(task.id)(value);
+      const { code, schema, results, note } = pack.databasePreview.get(task.id)(value);
       output.replaceChildren();
       node(output, 'p', inspectOnly && code === 'CHOOSE_PLAN_OPTIONS' ? '初期スキーマ' : 'SQL 実行結果 ' + code);
+      if (note) node(output, 'p', note);
       node(output, 'pre', JSON.stringify(schema, null, 2));
       for (const item of results) {
         if (item.kind !== 'query') {
@@ -436,7 +438,7 @@ try {
     if (!response.ok) throw new Error(id + ' の教材を読み込めませんでした。');
     return response.json();
   }
-  const records = new Map(await Promise.all([...integratedIds, ...dbeIds].map(async id => [id, {
+  const records = new Map(await Promise.all([...integratedIds, ...dbeIds, ...advancedDbeIds].map(async id => [id, {
     task: await loadRecord(id, 'tasks'), cases: await loadRecord(id, 'cases'),
   }])));
   const sql = await globalThis.initSqlJs({ locateFile: () => '/sqlite/sql-wasm.wasm' });
@@ -451,7 +453,7 @@ try {
     }));
   const trial = await fetch('/fixtures/trial-lessons.json');
   if (!trial.ok) throw new Error('試験版教材を読み込めませんでした。');
-  pack = addTrialCurriculum(integrated, await trial.json(), dbeEngine);
+  pack = addAdvancedDbe(addTrialCurriculum(integrated, await trial.json(), dbeEngine), records, dbeEngine);
   render();
 } catch (error) {
   status.textContent = error.message;
