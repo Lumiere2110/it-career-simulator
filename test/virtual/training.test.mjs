@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { CATALOG } from '../../src/virtual/training/catalog.mjs';
+import { databaseExtension } from '../../src/virtual/training/evaluate-database.mjs';
 import { evaluateSql, explainUnmet, reviewOf, workspaceScenario } from '../../src/virtual/training/evaluate.mjs';
 import { submissions } from './support/submissions.mjs';
 import { wasmEngine } from './support/wasm-engine.mjs';
@@ -9,7 +10,7 @@ import { openWorkspace } from './support/workspace.mjs';
 
 const directory = new URL('../../src/virtual/training/', import.meta.url);
 const load = (kind, id) => JSON.parse(readFileSync(new URL(`${kind}/${id}.json`, directory), 'utf8'));
-const evaluate = (id, submission) => evaluateSql({ cases: load('cases', id), submission, engine: wasmEngine });
+const evaluate = (id, submission) => evaluateSql({ cases: load('cases', id), submission, engine: wasmEngine, extension: databaseExtension });
 
 for (const [id, { right, wrong }] of Object.entries(submissions)) {
   test(`${id}：書き方の違う正解は合格し、よくある誤りは不合格になる`, () => {

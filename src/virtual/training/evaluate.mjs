@@ -1,14 +1,12 @@
 // 研修の評価。提出した SQL の文字列ではなく、新しい DB で動かした結果と状態を比べる。
 import { createDatabase } from '../db/database.mjs';
 import { compareResults, diffContents } from '../db/compare.mjs';
-import { erModel } from '../db/er.mjs';
-import { simulateLocks, statementsWithoutLocks } from '../db/locks.mjs';
 
 // JSON では複数行の文字列を行の配列で書ける。
 export const text = value => Array.isArray(value) ? value.join('\n') : value;
 
-const pass = { passed: true, reason: null };
-const reject = reason => ({ passed: false, reason });
+export const pass = { passed: true, reason: null };
+export const reject = reason => ({ passed: false, reason });
 const expectedRows = check => ({ columns: check.columns, rows: check.rows });
 
 const checks = {
@@ -95,36 +93,7 @@ const checks = {
     }
     return pass;
   },
-
-  // 表どうしの関係（ER 図の線）。
-  relations({ database }, check) {
-    const { relations } = erModel(database.schema());
-    const missing = check.relations.find(({ from, columns, to }) => !relations.some(item => item.from.toLowerCase() === from
-      && item.to.toLowerCase() === to && item.columns.join().toLowerCase() === columns.join()));
-    return missing ? reject(`MISSING_RELATION:${missing.from}-${missing.to}`) : pass;
-  },
 };
-
-// 複数の取引を同時に動かす業務。ロックの競合は模擬で調べ、最終状態は1つずつ動かして確かめる。
-function runLocks(item, submission, database) {
-  const sessions = Object.fromEntries(item.sessions.map(name => [name, submission?.[name] ?? '']));
-  for (const name of item.sessions) if (!sessions[name].trim()) return { code: 'EMPTY_SQL', step: name };
-  const locks = simulateLocks(sessions, database);
-  if (locks.code !== 'OK') return { code: locks.code, step: locks.session };
-  if (locks.deadlock) return { code: 'DEADLOCK', feedback: item.feedback.deadlock };
-  for (const name of item.order) {
-    // 確定するたびに不変条件を調べ、取引を途中で分けた解決を見つける。
-    for (const statement of statementsWithoutLocks(sessions[name])) {
-      const { code, inTransaction } = database.execute(statement);
-      if (code !== 'OK') return { code, step: name };
-      if (inTransaction) continue;
-      if (!compareResults(database.execute(text(item.invariant.sql)).results[0], item.invariant).equal) {
-        return { code: 'INVARIANT_BROKEN', step: name, feedback: item.feedback.invariant };
-      }
-    }
-  }
-  return { code: 'OK', results: [], inTransaction: false };
-}
 
 // 1ケースの操作を順に行う。sequence は { step }（提出した SQL）と { sql, feedback }（ほかのアプリの操作）の並び。
 function runSequence(item, pick, database) {
@@ -139,8 +108,10 @@ function runSequence(item, pick, database) {
 }
 
 // submission は SQL の文字列、または { 手順 ID: SQL }。
+// extension は、追加の評価（evaluate-database.mjs）。
 // 非公開ケースは合否と feedback だけを返し、入力と期待値は返さない。
-export function evaluateSql({ cases, submission, engine }) {
+export function evaluateSql({ cases, submission, engine, extension = {} }) {
+  const available = { ...checks, ...extension.checks };
   const results = cases.cases.map(item => {
     const pick = step => typeof submission === 'string' ? submission : submission?.[step] ?? '';
     const report = (passed, reason, feedback) => ({
@@ -153,7 +124,7 @@ export function evaluateSql({ cases, submission, engine }) {
       if (setup.code !== 'OK') throw new Error(`invalid case ${item.id}: ${setup.results.at(-1)?.message}`);
       const before = database.contents();
       database.clearEvents();
-      const run = item.sessions ? runLocks(item, submission, database) : runSequence(item, pick, database);
+      const run = item.sessions ? extension.runSessions(item, submission, database) : runSequence(item, pick, database);
       if (run.code !== 'OK') {
         return report(false, run.code, run.feedback ? run.feedback : item.visible
           ? `SQL を最後まで実行できませんでした（${run.code}）。${run.results?.at(-1)?.message ?? ''}`.trim()
@@ -162,7 +133,7 @@ export function evaluateSql({ cases, submission, engine }) {
       if (run.inTransaction) return report(false, 'TRANSACTION_OPEN', '取引が開いたままです。COMMIT か ROLLBACK で終えてください。');
       const context = { database, before, run, events: database.events() };
       for (const check of item.checks) {
-        const { passed, reason } = checks[check.type](context, check);
+        const { passed, reason } = available[check.type](context, check);
         if (!passed) return report(false, reason, check.feedback);
       }
       return report(true);

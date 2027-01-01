@@ -48,9 +48,10 @@ export function createWorkspaceAdapter(task, cases, { network } = {}) {
 }
 
 // SQL を提出する業務。publicOnly は、提出前の試し実行に使う。
-export function evaluateSqlTask(cases, submission, engine, publicOnly = false) {
+// extension は、DBE-04 と DBE-11 の評価に要る training/evaluate-database.mjs の databaseExtension。
+export function evaluateSqlTask(cases, submission, engine, publicOnly = false, extension = undefined) {
   const selected = publicOnly ? { ...cases, cases: cases.cases.filter(item => item.visible) } : cases;
-  const { status, results } = evaluateSql({ cases: selected, submission, engine });
+  const { status, results } = evaluateSql({ cases: selected, submission, engine, extension });
   return {
     passed: status === 'passed', code: 'EVALUATED',
     cases: results.filter(item => item.visible).map(item => ({ id: item.caseId, public: true, passed: item.passed })),

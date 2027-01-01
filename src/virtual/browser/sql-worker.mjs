@@ -3,6 +3,7 @@ import { createDatabase } from '../db/database.mjs';
 import { createWasmEngine } from '../db/engine-wasm.mjs';
 import { erModel } from '../db/er.mjs';
 import { evaluateSqlTask } from '../adapter.mjs';
+import { databaseExtension } from '../training/evaluate-database.mjs';
 
 let engine;
 let database;
@@ -35,7 +36,7 @@ const methods = {
     const result = database.restore(dump);
     return { ...result, checkpoint: result.code === 'OK' ? checkpoint() : undefined };
   },
-  evaluate: (cases, submission, publicOnly) => ({ code: 'OK', report: evaluateSqlTask(cases, submission, engine, publicOnly) }),
+  evaluate: (cases, submission, publicOnly) => ({ code: 'OK', report: evaluateSqlTask(cases, submission, engine, publicOnly, databaseExtension) }),
 };
 
 self.onmessage = async ({ data: { id, method, args } }) => {

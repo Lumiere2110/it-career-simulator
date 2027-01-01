@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { evaluateSqlTask } from '../../adapter.mjs';
+import { databaseExtension } from '../../training/evaluate-database.mjs';
 import { createWasmEngine } from '../../db/engine-wasm.mjs';
 import { submissions } from '../../../../test/virtual/support/submissions.mjs';
 
@@ -19,7 +20,7 @@ const engine = await createWasmEngine({ wasm: read('db/vendor/sqlite3.wasm'), no
 const expected = JSON.stringify({
   sql: Object.entries(submissions).map(([id, { right, wrong }]) => {
     const cases = load('cases', id);
-    return { id, cases, submissions: [...right, ...wrong.map(item => item[0])].map(submission => ({ submission, report: evaluateSqlTask(cases, submission, engine) })) };
+    return { id, cases, submissions: [...right, ...wrong.map(item => item[0])].map(submission => ({ submission, report: evaluateSqlTask(cases, submission, engine, false, databaseExtension) })) };
   }),
   workspace: { task: load('tasks', 'CT-02'), cases: load('cases', 'CT-02'), lines: ['grep ERROR /srv/app/logs/app.log > errors.txt', 'mkdir review',
     'cp /srv/app/conf/web.conf /srv/app/conf/batch/night.conf review', 'chmod u+x /srv/app/scripts/backup.sh'] },
