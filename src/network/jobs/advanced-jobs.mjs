@@ -2,6 +2,15 @@
 // 【重要】Geminiの正式教材仕様到着後に差し替え可能な暫定仕様（provisional: true）として分離実装。
 // 業務IDは仕様通りに厳密維持し、未確定の暫定教材は formalStatus: 'provisional_pending_gemini' と明記する。
 import * as IPv4 from '../ipv4.mjs';
+import { NetworkSimulator } from '../simulator.mjs';
+
+function hasOverPermissiveAcl(fw) {
+  if (!fw?.acl || !Array.isArray(fw.acl.rules) || fw.acl.defaultAction === 'permit') return true;
+  return fw.acl.rules.some(
+    r => r.enabled !== false && (r.action === 'permit' || r.action === 'allow') &&
+      (!r.dstPort || r.dstPort === 'any') && (!r.dstCidr || r.dstCidr === 'any'),
+  );
+}
 
 export const ADVANCED_NETWORK_JOBS = [
   // NE-03: DHCP
@@ -35,11 +44,14 @@ export const ADVANCED_NETWORK_JOBS = [
     },
     evaluate(sim) {
       sim.recomputeControlPlane();
-      const ip = sim.getInterface('PC-DHCP', 'eth0')?.ip;
-      const leased = Boolean(ip && IPv4.isIpInCidr(ip, '10.30.1.0/24'));
+      const pcIf = sim.getInterface('PC-DHCP', 'eth0');
+      const dhcpCfg = sim.getDevice('SRV-DHCP')?.dhcpServer;
+      const ip = pcIf?.ip;
+      const dhcpModeOk = Boolean(pcIf?.dhcpClient === true && dhcpCfg?.enabled === true);
+      const leased = Boolean(dhcpModeOk && ip && IPv4.isIpInCidr(ip, '10.30.1.0/24'));
       const ping = sim.tracePacket({ srcDeviceId: 'PC-DHCP', dstIp: '10.30.2.10', protocol: 'ICMP' });
       const checks = [
-        { id: 'lease', required: true, label: 'DHCPによる10.30.1.0/24アドレス取得', ok: leased, detail: leased ? ip : '未取得' },
+        { id: 'lease', required: true, label: 'DHCPによる10.30.1.0/24アドレス自動取得（固定IP回避不可）', ok: leased, detail: leased ? ip : !dhcpModeOk ? 'DHCPクライアント/サーバーを有効にして自動取得してください' : '未取得' },
         { id: 'ping', required: true, label: 'PC-DHCP → SRV-03 疎通', ok: ping.delivered, detail: ping.delivered ? 'OK' : ping.stoppedReason },
       ];
       return { passed: checks.every(c => c.ok), checks, reviewComments: checks.every(c => c.ok) ? [{ severity: 'good', required: false, message: 'DHCPリースとGW配布を確認しました。' }] : checks.filter(c => !c.ok).map(c => ({ severity: 'must_fix', required: true, message: c.detail })) };
@@ -78,10 +90,18 @@ export const ADVANCED_NETWORK_JOBS = [
       ],
     },
     evaluate(sim) {
+      const trunkOk =
+        sim.getInterface('SW-A', 'gi0/1')?.vlanMode === 'trunk' &&
+        sim.getInterface('SW-B', 'gi0/1')?.vlanMode === 'trunk' &&
+        sim.getInterface('SW-A', 'fa0/1')?.accessVlan === 10 &&
+        sim.getInterface('SW-B', 'fa0/1')?.accessVlan === 10 &&
+        sim.getInterface('SW-A', 'fa0/2')?.accessVlan === 20 &&
+        sim.getInterface('SW-B', 'fa0/2')?.accessVlan === 20;
       const v10 = sim.tracePacket({ srcDeviceId: 'PC-V10-A', dstIp: '10.40.10.12', protocol: 'ICMP' });
       const v20 = sim.tracePacket({ srcDeviceId: 'PC-V20-A', dstIp: '10.40.10.22', protocol: 'ICMP' });
       const iso = sim.tracePacket({ srcDeviceId: 'PC-V10-A', dstIp: '10.40.10.22', protocol: 'ICMP' });
       const checks = [
+        { id: 'trunk', required: true, label: 'スイッチ間トランクとVLAN10/20割り当て整合', ok: trunkOk, detail: trunkOk ? 'VLAN10/20トランクOK' : 'トランク設定またはVLAN10/20割り当てが仕様外です' },
         { id: 'v10', required: true, label: 'VLAN10間（SW跨ぎ）疎通', ok: v10.delivered, detail: v10.delivered ? 'OK' : v10.stoppedReason },
         { id: 'v20', required: true, label: 'VLAN20間（SW跨ぎ）疎通', ok: v20.delivered, detail: v20.delivered ? 'OK' : v20.stoppedReason },
         { id: 'iso', required: true, label: 'VLAN10 ⇔ VLAN20 のL2分離維持', ok: !iso.delivered, detail: !iso.delivered ? '分離OK' : '異VLANが混在しています' },
@@ -128,8 +148,13 @@ export const ADVANCED_NETWORK_JOBS = [
     },
     evaluate(sim) {
       const res = sim.tracePacket({ srcDeviceId: 'PC-V10', dstIp: '10.50.20.10', protocol: 'ICMP' });
-      const checks = [{ id: 'inter-vlan', required: true, label: 'VLAN10 ⇔ VLAN20 疎通', ok: res.delivered, detail: res.delivered ? 'OK' : res.stoppedReason }];
-      return { passed: res.delivered, checks, reviewComments: res.delivered ? [{ severity: 'good', required: false, message: 'VLAN間ルーティングを確認しました。' }] : [{ severity: 'must_fix', required: true, message: res.stoppedReason }] };
+      const viaRouter = (res.forwardHops || []).some(h => h.deviceId === 'RTR-ROAS');
+      const vlanSep = sim.getInterface('SW-05', 'fa0/1')?.accessVlan === 10 && sim.getInterface('SW-05', 'fa0/2')?.accessVlan === 20;
+      const checks = [
+        { id: 'vlan-sep', required: true, label: 'VLAN10/VLAN20分離とRTR-ROAS経由ルーティング', ok: vlanSep && viaRouter, detail: vlanSep && viaRouter ? 'RTR-ROAS経由OK' : 'VLAN分離を維持しRTR-ROAS経由で疎通させてください' },
+        { id: 'inter-vlan', required: true, label: 'VLAN10 ⇔ VLAN20 疎通', ok: res.delivered, detail: res.delivered ? 'OK' : res.stoppedReason },
+      ];
+      return { passed: checks.every(c => c.ok), checks, reviewComments: checks.every(c => c.ok) ? [{ severity: 'good', required: false, message: 'VLAN間ルーティングを確認しました。' }] : checks.filter(c => !c.ok).map(c => ({ severity: 'must_fix', required: true, message: c.detail })) };
     },
   },
 
@@ -159,13 +184,16 @@ export const ADVANCED_NETWORK_JOBS = [
       ],
     },
     evaluate(sim) {
+      const pcIp = sim.getInterface('PC-NAT', 'eth0')?.ip || '';
+      const privateOk = IPv4.isPrivateIp(pcIp);
       const res = sim.tracePacket({ srcDeviceId: 'PC-NAT', dstIp: '203.0.113.50', protocol: 'TCP', dstPort: 443 });
-      const natOk = (res.natEvents || []).some(e => e.type.includes('NAPT'));
+      const natFwd = (res.natEvents || []).some(e => e.type.includes('NAPT'));
+      const natRev = (res.natEvents || []).some(e => e.type.includes('SNAT逆変換'));
       const checks = [
-        { id: 'nat', required: true, label: 'NAPT変換の実行', ok: natOk, detail: natOk ? 'OK' : 'NAPT無効' },
+        { id: 'nat', required: true, label: 'プライベートIP維持＆NAPT往路/復路変換の実行', ok: privateOk && natFwd && natRev, detail: privateOk && natFwd && natRev ? '往路SNAT＋復路逆変換OK' : !privateOk ? 'PC-NATは社内プライベートIPのままにしてください' : 'NAPT無効または戻り逆変換未成立' },
         { id: 'https', required: true, label: '外部HTTPS疎通', ok: res.delivered, detail: res.delivered ? 'OK' : res.stoppedReason },
       ];
-      return { passed: checks.every(c => c.ok), checks, reviewComments: checks.every(c => c.ok) ? [{ severity: 'good', required: false, message: 'NAPT設定を確認しました。' }] : checks.filter(c => !c.ok).map(c => ({ severity: 'must_fix', required: true, message: c.detail })) };
+      return { passed: checks.every(c => c.ok), checks, reviewComments: checks.every(c => c.ok) ? [{ severity: 'good', required: false, message: 'NAPT設定と戻り逆変換を確認しました。' }] : checks.filter(c => !c.ok).map(c => ({ severity: 'must_fix', required: true, message: c.detail })) };
     },
   },
 
@@ -236,8 +264,13 @@ export const ADVANCED_NETWORK_JOBS = [
     },
     evaluate(sim) {
       const res = sim.tracePacket({ srcDeviceId: 'PC-HQ', dstIp: '10.80.2.10', protocol: 'ICMP' });
-      const checks = [{ id: 'static', required: true, label: '本社⇔支社 往路・復路疎通', ok: res.delivered, detail: res.delivered ? 'OK' : res.stoppedReason }];
-      return { passed: res.delivered, checks, reviewComments: res.delivered ? [{ severity: 'good', required: false, message: '往路・復路の静的ルートを確認しました。' }] : [{ severity: 'must_fix', required: true, message: res.stoppedReason }] };
+      const usedStaticFwd = (res.forwardHops || []).some(h => h.deviceId === 'RTR-HQ' && h.routing?.protocol === 'Static');
+      const usedStaticRev = (res.returnHops || []).some(h => h.deviceId === 'RTR-BR' && h.routing?.protocol === 'Static');
+      const checks = [
+        { id: 'static-proto', required: true, label: 'RTR-HQ・RTR-BR 双方での静的ルート利用', ok: usedStaticFwd && usedStaticRev, detail: usedStaticFwd && usedStaticRev ? '往路・復路Static確認' : '両ルーターへ静的ルートを設定してください' },
+        { id: 'static', required: true, label: '本社⇔支社 往路・復路疎通', ok: res.delivered, detail: res.delivered ? 'OK' : res.stoppedReason },
+      ];
+      return { passed: checks.every(c => c.ok), checks, reviewComments: checks.every(c => c.ok) ? [{ severity: 'good', required: false, message: '往路・復路の静的ルートを確認しました。' }] : checks.filter(c => !c.ok).map(c => ({ severity: 'must_fix', required: true, message: c.detail })) };
     },
   },
 
@@ -272,10 +305,11 @@ export const ADVANCED_NETWORK_JOBS = [
     },
     evaluate(sim) {
       sim.recomputeControlPlane();
-      const adj = sim.getDevice('R3')?.ospf?.neighbors?.includes('R2');
+      const adj = sim.getDevice('R3')?.ospf?.neighbors?.includes('R2') && sim.getDevice('R1')?.ospf?.neighbors?.includes('R2');
       const res = sim.tracePacket({ srcDeviceId: 'PC-E', dstIp: '10.100.3.10', protocol: 'ICMP' });
+      const usedOspf = (res.forwardHops || []).some(h => h.routing?.protocol === 'OSPF');
       const checks = [
-        { id: 'adj', required: true, label: 'R3-R2 OSPF隣接確立', ok: Boolean(adj), detail: adj ? '隣接OK' : '未確立' },
+        { id: 'adj', required: true, label: 'R1-R2-R3 OSPF隣接確立とOSPF経路利用', ok: Boolean(adj && usedOspf), detail: adj && usedOspf ? '隣接＋OSPF経路OK' : 'OSPF隣接未確立または静的迂回' },
         { id: 'ping', required: true, label: 'OSPF経由疎通', ok: res.delivered, detail: res.delivered ? 'OK' : res.stoppedReason },
       ];
       return { passed: checks.every(c => c.ok), checks, reviewComments: checks.every(c => c.ok) ? [{ severity: 'good', required: false, message: 'OSPF自動経路学習を確認しました。' }] : checks.filter(c => !c.ok).map(c => ({ severity: 'must_fix', required: true, message: c.detail })) };
@@ -319,12 +353,23 @@ export const ADVANCED_NETWORK_JOBS = [
       const a = sim.getInterface('GW-A', 'gi0/0')?.vrrp;
       const b = sim.getInterface('GW-B', 'gi0/0')?.vrrp;
       const ping = sim.tracePacket({ srcDeviceId: 'PC-HA', dstIp: '10.110.2.10', protocol: 'ICMP' });
+      // 非破壊クローンでGW-A障害時のフェイルオーバーを検証
+      let failoverOk = false;
+      try {
+        const cloneSim = new NetworkSimulator(sim.exportConfig());
+        cloneSim.updateInterface('GW-A', 'gi0/0', { up: false });
+        const bAfter = cloneSim.getInterface('GW-B', 'gi0/0')?.vrrp;
+        const failPing = cloneSim.tracePacket({ srcDeviceId: 'PC-HA', dstIp: '10.110.2.10', protocol: 'ICMP' });
+        failoverOk = bAfter?.state === 'MASTER' && failPing.delivered;
+      } catch {
+        failoverOk = false;
+      }
       const checks = [
         { id: 'master', required: true, label: 'GW-A が VIP 10.110.1.254 の MASTER', ok: a?.state === 'MASTER' && a?.virtualIp === '10.110.1.254', detail: `${a?.state} / ${a?.virtualIp}` },
-        { id: 'backup', required: true, label: 'GW-B VIP一致・優先度整合', ok: b?.virtualIp === '10.110.1.254' && (a?.priority || 0) > (b?.priority || 0), detail: `VIP:${b?.virtualIp}` },
+        { id: 'backup', required: true, label: 'GW-B VIP一致・優先度整合・障害切替OK', ok: b?.virtualIp === '10.110.1.254' && (a?.priority || 0) > (b?.priority || 0) && failoverOk, detail: failoverOk ? 'BACKUP待機＆切替OK' : `VIP:${b?.virtualIp} / 切替不可` },
         { id: 'ping', required: true, label: 'VIP経由疎通', ok: ping.delivered, detail: ping.delivered ? 'OK' : ping.stoppedReason },
       ];
-      return { passed: checks.every(c => c.ok), checks, reviewComments: checks.every(c => c.ok) ? [{ severity: 'good', required: false, message: 'VRRP冗長構成を確認しました。' }] : checks.filter(c => !c.ok).map(c => ({ severity: 'must_fix', required: true, message: c.detail })) };
+      return { passed: checks.every(c => c.ok), checks, reviewComments: checks.every(c => c.ok) ? [{ severity: 'good', required: false, message: 'VRRP冗長構成とフェイルオーバー動作を確認しました。' }] : checks.filter(c => !c.ok).map(c => ({ severity: 'must_fix', required: true, message: c.detail })) };
     },
   },
 
@@ -356,10 +401,11 @@ export const ADVANCED_NETWORK_JOBS = [
       ],
     },
     evaluate(sim) {
+      const hqPsk = sim.getDevice('FW-HQ')?.ipsec?.tunnels?.[0]?.psk || '';
       const res = sim.tracePacket({ srcDeviceId: 'PC-VPN-HQ', dstIp: '10.120.2.10', protocol: 'ICMP' });
-      const ok = Boolean(res.vpnUsed && res.delivered);
-      const checks = [{ id: 'vpn', required: true, label: 'IPsec VPNトンネル確立＆疎通', ok, detail: ok ? 'OK' : res.stoppedReason }];
-      return { passed: ok, checks, reviewComments: ok ? [{ severity: 'good', required: false, message: 'IPsec VPNトンネル疎通を確認しました。' }] : [{ severity: 'must_fix', required: true, message: res.stoppedReason }] };
+      const ok = Boolean(hqPsk.length >= 6 && res.vpnUsed && res.delivered);
+      const checks = [{ id: 'vpn', required: true, label: 'IPsec VPNトンネル確立＆疎通（PSK設定維持）', ok, detail: ok ? 'OK' : !hqPsk || hqPsk.length < 6 ? '有効なPSKを維持してください' : res.stoppedReason }];
+      return { passed: ok, checks, reviewComments: ok ? [{ severity: 'good', required: false, message: 'IPsec VPNトンネル疎通を確認しました。' }] : [{ severity: 'must_fix', required: true, message: checks[0].detail }] };
     },
   },
 
@@ -395,12 +441,14 @@ export const ADVANCED_NETWORK_JOBS = [
     },
     evaluate(sim) {
       sim.recomputeControlPlane();
-      const rootOk = sim.getDevice('SW-CORE')?.stp?.isRoot === true;
-      const blkOk = sim.state.links.find(l => l.id === 'l4')?.stpState === 'blocking';
+      const allStp = ['SW-CORE', 'SW-EDGE-A', 'SW-EDGE-B'].every(id => sim.getDevice(id)?.stp?.enabled);
+      const link4 = sim.state.links.find(l => l.id === 'l4');
+      const rootOk = allStp && sim.getDevice('SW-CORE')?.stp?.isRoot === true;
+      const blkOk = link4?.up !== false && link4?.stpState === 'blocking';
       const ping = sim.tracePacket({ srcDeviceId: 'PC-S1', dstIp: '10.130.1.20', protocol: 'ICMP' });
       const checks = [
-        { id: 'root', required: true, label: 'SW-CORE がルートブリッジ', ok: rootOk, detail: rootOk ? 'SW-CORE' : sim.getDevice('SW-CORE')?.stp?.rootBridgeId },
-        { id: 'blk', required: true, label: 'エッジ間ループリンク遮断', ok: blkOk, detail: blkOk ? 'blocking' : 'forwarding' },
+        { id: 'root', required: true, label: 'SW-CORE がルートブリッジ（全SW STP有効）', ok: rootOk, detail: rootOk ? 'SW-CORE' : sim.getDevice('SW-CORE')?.stp?.rootBridgeId || 'STP無効' },
+        { id: 'blk', required: true, label: '物理接続を維持したままSTPでエッジ間ループ遮断', ok: blkOk, detail: blkOk ? 'blocking (物理UP)' : link4?.up === false ? 'ケーブル切断ではなくSTP優先度で遮断してください' : 'forwarding' },
         { id: 'ping', required: true, label: 'L2疎通', ok: ping.delivered, detail: ping.delivered ? 'OK' : ping.stoppedReason },
       ];
       return { passed: checks.every(c => c.ok), checks, reviewComments: checks.every(c => c.ok) ? [{ severity: 'good', required: false, message: 'STPルートブリッジ設計を確認しました。' }] : checks.filter(c => !c.ok).map(c => ({ severity: 'must_fix', required: true, message: c.detail })) };
@@ -446,11 +494,15 @@ export const ADVANCED_NETWORK_JOBS = [
       ],
     },
     evaluate(sim) {
+      const fw = sim.getDevice('DMZ-FW');
       const web = sim.tracePacket({ srcDeviceId: 'EXT-PC', dstIp: '203.0.113.10', protocol: 'TCP', dstPort: 80 });
       const db = sim.tracePacket({ srcDeviceId: 'EXT-PC', dstIp: '172.16.30.10', protocol: 'TCP', dstPort: 5432 });
+      const dnatOk = (web.natEvents || []).some(e => e.type === 'DNAT') && (web.natEvents || []).some(e => e.type === 'DNAT逆変換');
+      const aclSafe = !hasOverPermissiveAcl(fw);
+      const dbIntact = (sim.getDevice('INT-DB')?.listeningPorts || []).some(p => p.port === 5432);
       const checks = [
-        { id: 'web', required: true, label: '外部 → DNAT/DMZ Web (TCP/80) 到達', ok: web.delivered, detail: web.delivered ? 'OK' : web.stoppedReason },
-        { id: 'db', required: true, label: '外部 → 内部DB (TCP/5432) 遮断維持', ok: !db.delivered, detail: !db.delivered ? '遮断OK' : 'DB露出' },
+        { id: 'web', required: true, label: '外部 → DNAT/DMZ Web (TCP/80) 到達・復路逆変換', ok: web.delivered && dnatOk, detail: web.delivered && dnatOk ? 'OK' : web.stoppedReason || 'DNAT未実行' },
+        { id: 'db', required: true, label: '外部 → 内部DB (TCP/5432) 遮断＆最小権限ACL維持', ok: !db.delivered && aclSafe && dbIntact, detail: !db.delivered && aclSafe && dbIntact ? '遮断OK' : !aclSafe ? '過剰許可ルールまたはdefault permitが検出されました' : 'DB露出' },
       ];
       return { passed: checks.every(c => c.ok), checks, reviewComments: checks.every(c => c.ok) ? [{ severity: 'good', required: false, message: 'DMZ公開と内部DB保護の両立を確認しました。' }] : checks.filter(c => !c.ok).map(c => ({ severity: 'must_fix', required: true, message: c.detail })) };
     },
@@ -499,13 +551,17 @@ export const ADVANCED_NETWORK_JOBS = [
       ],
     },
     evaluate(sim) {
+      const fw = sim.getDevice('DMZ-FW');
       const dns = sim.resolveHostname('EXT-CLIENT', 'shop.example.jp');
       const web = dns.ok ? sim.tracePacket({ srcDeviceId: 'EXT-CLIENT', dstIp: dns.ip, protocol: 'TCP', dstPort: 80 }) : { delivered: false, stoppedReason: dns.error };
       const db = sim.tracePacket({ srcDeviceId: 'EXT-CLIENT', dstIp: '172.16.30.10', protocol: 'TCP', dstPort: 5432 });
+      const dnatOk = (web.natEvents || []).some(e => e.type === 'DNAT');
+      const aclSafe = !hasOverPermissiveAcl(fw);
+      const dbIntact = (sim.getDevice('INT-DB')?.listeningPorts || []).some(p => p.port === 5432);
       const checks = [
         { id: 'dns', required: true, label: 'shop.example.jp DNS解決 (203.0.113.10)', ok: dns.ok && dns.ip === '203.0.113.10', detail: dns.ok ? dns.ip : dns.error },
-        { id: 'web', required: true, label: 'DMZ Web (TCP/80) 疎通復旧', ok: web.delivered, detail: web.delivered ? 'OK' : web.stoppedReason },
-        { id: 'db', required: true, label: '内部DB遮断維持', ok: !db.delivered, detail: !db.delivered ? '遮断OK' : '露出' },
+        { id: 'web', required: true, label: 'DMZ Web (TCP/80) DNAT＋リンク＋ACL復旧', ok: web.delivered && dnatOk, detail: web.delivered && dnatOk ? 'OK' : web.stoppedReason || 'DNAT未実行' },
+        { id: 'db', required: true, label: '内部DB遮断＆最小権限ACL維持', ok: !db.delivered && aclSafe && dbIntact, detail: !db.delivered && aclSafe && dbIntact ? '遮断OK' : !aclSafe ? '過剰許可ルールが検出されました' : '露出' },
       ];
       return { passed: checks.every(c => c.ok), checks, reviewComments: checks.every(c => c.ok) ? [{ severity: 'good', required: false, message: '4箇所の複合障害をすべて復旧し内部DB保護も維持できました。' }] : checks.filter(c => !c.ok).map(c => ({ severity: 'must_fix', required: true, message: c.detail })) };
     },

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "description": "Geminiが追加・差し替え可能な6分野の外部視覚教材マニフェスト",
+  "lessons": [
+    "prog-variables-ref.json",
+    "algo-binary-search.json",
+    "git-branch-merge.json",
+    "os-process-memory.json",
+    "net-arp-routing.json",
+    "db-index-join.json"
+  ]
+}

@@ -698,7 +698,7 @@ export class NetworkSimulator {
         };
       }
 
-      // DNAT
+      // DNAT（往路）
       if (dev.nat?.dnatRules && !isReturnFlow) {
         const dnat = dev.nat.dnatRules.find(
           r =>
@@ -708,34 +708,83 @@ export class NetworkSimulator {
             (r.publicPort == null || Number(r.publicPort) === Number(currPkt.dstPort)),
         );
         if (dnat) {
-          const before = `${currPkt.dstIp}:${currPkt.dstPort}`;
+          const origDstIp = currPkt.dstIp;
+          const origDstPort = currPkt.dstPort;
+          const before = `${origDstIp}:${origDstPort ?? '-'}`;
+          const headerBefore = { ...currPkt, ttl };
           currPkt.dstIp = dnat.insideIp;
           if (dnat.insidePort != null) currPkt.dstPort = Number(dnat.insidePort);
-          natEvents.push({ deviceId: dev.id, type: 'DNAT', detail: `${before} → ${currPkt.dstIp}:${currPkt.dstPort}` });
+          dev._lastDnat = { origDstIp, origDstPort, mappedIp: currPkt.dstIp, mappedPort: currPkt.dstPort };
+          const after = `${currPkt.dstIp}:${currPkt.dstPort ?? '-'}`;
+          natEvents.push({ deviceId: dev.id, type: 'DNAT', detail: `${before} → ${after}` });
           hops.push({
             deviceId: dev.id,
             deviceName: dev.name,
+            stage: 'nat',
             action: 'DNAT変換',
-            layer: 'L3/L4',
+            layer: 'L3/L4 (NAT)',
             ttl,
+            ttlBefore: ttl,
+            ttlAfter: ttl,
+            headerBefore,
+            headerAfter: { ...currPkt, ttl },
+            nat: { type: 'DNAT', before, after },
             frame: { ...currPkt },
-            detail: `宛先NAT: ${before} → ${currPkt.dstIp}:${currPkt.dstPort}`,
+            decision: `公開アドレス宛て (${before}) を内部サーバー (${after}) へ宛先変換しました。`,
+            detail: `宛先NAT: ${before} → ${after}`,
           });
         }
       }
 
-      // SNAT逆変換（復路）
-      if (isReturnFlow && dev._lastSnat && dev._lastSnat.mappedIp === currPkt.dstIp) {
-        currPkt.dstIp = dev._lastSnat.origSrcIp;
-        natEvents.push({ deviceId: dev.id, type: 'SNAT逆変換', detail: `戻り宛先を ${currPkt.dstIp} へ復元` });
+      // DNAT逆変換（復路: 内部サーバーからの応答送信元を公開IPへ復元）
+      if (isReturnFlow && dev._lastDnat && dev._lastDnat.mappedIp === currPkt.srcIp) {
+        const before = `${currPkt.srcIp}:${currPkt.srcPort ?? '-'}`;
+        const headerBefore = { ...currPkt, ttl };
+        currPkt.srcIp = dev._lastDnat.origDstIp;
+        if (dev._lastDnat.origDstPort != null) currPkt.srcPort = dev._lastDnat.origDstPort;
+        const after = `${currPkt.srcIp}:${currPkt.srcPort ?? '-'}`;
+        natEvents.push({ deviceId: dev.id, type: 'DNAT逆変換', detail: `${before} → ${after}` });
         hops.push({
           deviceId: dev.id,
           deviceName: dev.name,
-          action: 'NAPT逆変換',
-          layer: 'L3/L4',
+          stage: 'nat',
+          action: 'DNAT逆変換',
+          layer: 'L3/L4 (NAT)',
           ttl,
+          ttlBefore: ttl,
+          ttlAfter: ttl,
+          headerBefore,
+          headerAfter: { ...currPkt, ttl },
+          nat: { type: 'DNAT-REV', before, after },
           frame: { ...currPkt },
-          detail: `戻り先IPを元のプライベートIP ${currPkt.dstIp} へ復元`,
+          decision: `クライアントが期待する公開送信元 (${after}) へ応答ヘッダーを復元しました。`,
+          detail: `宛先NAT逆変換: 送信元 ${before} → ${after}`,
+        });
+      }
+
+      // SNAT逆変換（復路）
+      if (isReturnFlow && dev._lastSnat && dev._lastSnat.mappedIp === currPkt.dstIp) {
+        const before = `${currPkt.dstIp}:${currPkt.dstPort ?? '-'}`;
+        const headerBefore = { ...currPkt, ttl };
+        currPkt.dstIp = dev._lastSnat.origSrcIp;
+        if (dev._lastSnat.origSrcPort != null) currPkt.dstPort = dev._lastSnat.origSrcPort;
+        const after = `${currPkt.dstIp}:${currPkt.dstPort ?? '-'}`;
+        natEvents.push({ deviceId: dev.id, type: 'SNAT逆変換', detail: `戻り宛先を ${after} へ復元` });
+        hops.push({
+          deviceId: dev.id,
+          deviceName: dev.name,
+          stage: 'nat',
+          action: 'NAPT逆変換',
+          layer: 'L3/L4 (NAT)',
+          ttl,
+          ttlBefore: ttl,
+          ttlAfter: ttl,
+          headerBefore,
+          headerAfter: { ...currPkt, ttl },
+          nat: { type: 'SNAT-REV', before, after },
+          frame: { ...currPkt },
+          decision: `NAPT変換表に従い戻り先を元の社内プライベートIP (${after}) へ復元しました。`,
+          detail: `戻り先IPを元のプライベートIP ${after} へ復元`,
         });
       }
 
@@ -746,11 +795,18 @@ export class NetworkSimulator {
           hops.push({
             deviceId: dev.id,
             deviceName: dev.name,
+            stage: 'acl',
             action: 'ACL破棄 (IN)',
             layer: 'L3/L4 (ACL)',
             status: 'dropped',
             ttl,
+            ttlBefore: ttl,
+            ttlAfter: ttl,
+            headerBefore: { ...currPkt, ttl },
+            headerAfter: { ...currPkt, ttl },
+            acl: { direction: 'in', mode: inAcl.mode, ruleId: inAcl.ruleId, ruleOrder: inAcl.ruleOrder || null, action: 'deny', reason: inAcl.reason },
             frame: { ...currPkt },
+            decision: inAcl.reason,
             detail: inAcl.reason,
           });
           return {
@@ -768,10 +824,17 @@ export class NetworkSimulator {
         hops.push({
           deviceId: dev.id,
           deviceName: dev.name,
+          stage: 'acl',
           action: 'ACL許可 (IN)',
           layer: 'L3/L4 (ACL)',
           ttl,
+          ttlBefore: ttl,
+          ttlAfter: ttl,
+          headerBefore: { ...currPkt, ttl },
+          headerAfter: { ...currPkt, ttl },
+          acl: { direction: 'in', mode: inAcl.mode, ruleId: inAcl.ruleId, ruleOrder: inAcl.ruleOrder || null, action: 'permit', reason: inAcl.reason },
           frame: { ...currPkt },
+          decision: inAcl.reason,
           detail: inAcl.reason,
         });
       }
@@ -789,11 +852,18 @@ export class NetworkSimulator {
             hops.push({
               deviceId: dev.id,
               deviceName: dev.name,
-              action: 'ポート未待受 (RST)',
+              stage: currPkt.protocol === 'TCP' ? 'tcp' : 'drop',
+              action: currPkt.protocol === 'TCP' ? 'ポート未待受 (TCP RST)' : 'ポート未待受 (ICMP Port Unreachable)',
               layer: 'L4',
               status: 'dropped',
               ttl,
+              ttlBefore: ttl,
+              ttlAfter: ttl,
+              headerBefore: { ...currPkt, ttl },
+              headerAfter: { ...currPkt, ttl },
+              tcp: currPkt.protocol === 'TCP' ? { flags: 'RST', state: 'CLOSED' } : null,
               frame: { ...currPkt },
+              decision: `宛先サーバーには到達しましたが、${currPkt.protocol}/${currPkt.dstPort} で待受プロセスが存在しないため接続拒否されました。`,
               detail: `${currPkt.protocol}/${currPkt.dstPort} の待受サービスがありません。`,
             });
             return {
@@ -807,30 +877,51 @@ export class NetworkSimulator {
             };
           }
         }
+        const tcpInfo = currPkt.protocol === 'TCP'
+          ? { flags: isReturnFlow ? 'SYN-ACK / ACK' : 'SYN', state: isReturnFlow ? 'ESTABLISHED' : 'SYN_RECEIVED' }
+          : null;
         hops.push({
           deviceId: dev.id,
           deviceName: dev.name,
-          action: isReturnFlow ? '応答受信完了' : '宛先到達',
+          stage: currPkt.protocol === 'TCP' ? 'tcp' : 'deliver',
+          action: isReturnFlow
+            ? (currPkt.protocol === 'TCP' ? 'TCP接続確立 (SYN-ACK受信)' : '応答受信完了')
+            : (currPkt.protocol === 'TCP' ? '宛先到達 (TCP SYN受信)' : '宛先到達'),
           layer: 'L3/L4',
           status: 'delivered',
           ttl,
+          ttlBefore: ttl,
+          ttlAfter: ttl,
+          headerBefore: { ...currPkt, ttl },
+          headerAfter: { ...currPkt, ttl },
+          tcp: tcpInfo,
           frame: { ...currPkt },
+          decision: isReturnFlow
+            ? `応答パケットが送信元 (${dev.name}) へ戻ったため往復通信が成立しました。`
+            : `宛先機器 ${dev.name} (${ownIf.ip}) が ${currPkt.protocol}${currPkt.dstPort ? '/' + currPkt.dstPort : ''} を正常受信し応答を作成します。`,
           detail: `${dev.name} (${ownIf.ip}) が ${currPkt.protocol}${currPkt.dstPort ? '/' + currPkt.dstPort : ''} を受信`,
         });
         return { reached: true, finalDeviceId: dev.id, finalPacket: currPkt, hops, natEvents, vpnUsed };
       }
 
       // TTL減算（ループ防止: Task 13）
+      const ttlBefore = ttl;
       ttl -= 1;
       if (ttl <= 0) {
         hops.push({
           deviceId: dev.id,
           deviceName: dev.name,
+          stage: 'drop',
           action: 'TTL超過 (破棄)',
           layer: 'L3 (TTL)',
           status: 'dropped',
           ttl: 0,
+          ttlBefore,
+          ttlAfter: 0,
+          headerBefore: { ...currPkt, ttl: ttlBefore },
+          headerAfter: { ...currPkt, ttl: 0 },
           frame: { ...currPkt },
+          decision: `TTLが ${ttlBefore} → 0 に達したため、ルーティングループ防止としてパケットを破棄しました。`,
           detail: `TTLが0に到達したためルーティングループ防止としてパケットを破棄しました（${dev.name}）。`,
         });
         return {
@@ -927,14 +1018,48 @@ export class NetworkSimulator {
       if (!isReturnFlow && outIf.natRole === 'outside' && IPv4.isPrivateIp(currPkt.srcIp)) {
         if (dev.nat?.snatEnabled) {
           const oldSrc = currPkt.srcIp;
+          const oldPort = currPkt.srcPort;
           const mappedIp = dev.nat.snatPoolIp || outIf.ip;
-          dev._lastSnat = { origSrcIp: oldSrc, mappedIp };
+          const mappedPort = oldPort != null ? 40000 + (Number(oldPort) % 10000) : null;
+          const headerBefore = { ...currPkt, ttl };
+          dev._lastSnat = { origSrcIp: oldSrc, origSrcPort: oldPort, mappedIp, mappedPort };
           currPkt.srcIp = mappedIp;
-          natEvents.push({ deviceId: dev.id, type: 'NAPT (SNAT)', detail: `${oldSrc} → ${mappedIp}` });
-          hops.push({ deviceId: dev.id, deviceName: dev.name, action: 'NAPT変換', layer: 'L3/L4', ttl, frame: { ...currPkt }, detail: `送信元 ${oldSrc} を外部IP ${mappedIp} へ変換` });
+          if (mappedPort != null) currPkt.srcPort = mappedPort;
+          const before = `${oldSrc}${oldPort != null ? ':' + oldPort : ''}`;
+          const after = `${mappedIp}${mappedPort != null ? ':' + mappedPort : ''}`;
+          natEvents.push({ deviceId: dev.id, type: 'NAPT (SNAT)', detail: `${before} → ${after}` });
+          hops.push({
+            deviceId: dev.id,
+            deviceName: dev.name,
+            stage: 'nat',
+            action: 'NAPT変換',
+            layer: 'L3/L4 (NAT)',
+            ttl,
+            ttlBefore,
+            ttlAfter: ttl,
+            headerBefore,
+            headerAfter: { ...currPkt, ttl },
+            nat: { type: 'SNAT', before, after },
+            frame: { ...currPkt },
+            decision: `社内プライベートIP (${before}) を外部通信可能なグローバルIP (${after}) へ変換し変換表へ記録しました。`,
+            detail: `送信元 ${before} を外部IP ${after} へ変換`,
+          });
         } else if (!IPv4.isPrivateIp(currPkt.dstIp)) {
           const msg = `外部IF (${outIf.name}) のNAPTが無効のためプライベートIP (${currPkt.srcIp}) を外部転送できません。`;
-          hops.push({ deviceId: dev.id, deviceName: dev.name, action: 'NAT未設定破棄', layer: 'L3 (NAT)', status: 'dropped', ttl, frame: { ...currPkt }, detail: msg });
+          hops.push({
+            deviceId: dev.id,
+            deviceName: dev.name,
+            stage: 'nat',
+            action: 'NAT未設定破棄',
+            layer: 'L3 (NAT)',
+            status: 'dropped',
+            ttl,
+            ttlBefore,
+            ttlAfter: ttl,
+            frame: { ...currPkt },
+            decision: msg,
+            detail: msg,
+          });
           return { reached: false, hops, stoppedAtDevice: dev.id, layer: 'L3 (NAT)', stoppedReason: `${dev.name}: ${msg}`, natEvents, vpnUsed };
         }
       }
@@ -1004,34 +1129,90 @@ export class NetworkSimulator {
       const ethFrame = {
         srcMac: outIf.mac,
         dstMac: nextPeer.dstMac,
+        ethertype: '0x0800',
         vlanId: outVlan,
+        vlanTagged: outIf.vlanMode === 'trunk' || Boolean(outIf.isSubInterface),
         srcIp: currPkt.srcIp,
         dstIp: currPkt.dstIp,
         protocol: currPkt.protocol,
         srcPort: currPkt.srcPort,
         dstPort: currPkt.dstPort,
+        ttl,
       };
+
+      const arpInfo = {
+        request: `ARP Request: Who has ${targetNextIp}? Tell ${outIf.ip} (dstMAC ff:ff:ff:ff:ff:ff)`,
+        reply: `ARP Reply: ${targetNextIp} is at ${nextPeer.dstMac}${nextPeer.pif.vrrp?.state === 'MASTER' && nextPeer.pif.vrrp.virtualIp === targetNextIp ? ' (VRRP仮想MAC)' : ''}`,
+        targetIp: targetNextIp,
+        resolvedMac: nextPeer.dstMac,
+      };
+      const routingInfo = {
+        matchedCidr: route.destCidr,
+        nextHop: targetNextIp,
+        protocol: route.protocol,
+        outIf: outIf.name,
+      };
+      const tcpInfo = currPkt.protocol === 'TCP'
+        ? { flags: isReturnFlow ? 'SYN-ACK' : 'SYN', state: isReturnFlow ? 'SYN_ACK_SENT' : 'SYN_SENT' }
+        : null;
 
       hops.push({
         deviceId: dev.id,
         deviceName: dev.name,
+        stage: 'l3-route',
         action: ttl === maxTtl - 1 ? (isReturnFlow ? '応答送信 (ARP解決済)' : '送信開始 (ARP解決済)') : `L3転送 (${route.protocol})`,
         layer: 'L2/L3',
         ttl,
+        ttlBefore,
+        ttlAfter: ttl,
+        headerBefore: { ...currPkt, ttl: ttlBefore },
+        headerAfter: { ...ethFrame, ttl },
+        arp: arpInfo,
+        routing: routingInfo,
+        tcp: tcpInfo,
+        vlan: { vlanId: outVlan, tagged: ethFrame.vlanTagged, mode: outIf.vlanMode || 'access' },
         frame: ethFrame,
-        detail: `${outIf.name} [${outIf.mac} → ${nextPeer.dstMac}] 経由 ${targetNextIp} (経路 ${route.destCidr})`,
+        decision: `経路 ${route.destCidr} (${route.protocol}) に一致したため次ホップ ${targetNextIp} をARP解決し、Ethernetフレーム (dstMAC ${nextPeer.dstMac}) で送出しました (TTL ${ttlBefore}→${ttl})。`,
+        detail: `${outIf.name} [${outIf.mac} → ${nextPeer.dstMac}] 経由 ${targetNextIp} (経路 ${route.destCidr}, TTL ${ttlBefore}→${ttl})`,
       });
 
       for (const sw of nextPeer.peer.switches) {
         const swDev = this.getDevice(sw.switchId);
+        const inPortIf = this.getInterface(sw.switchId, sw.inIf);
+        const outPortIf = this.getInterface(sw.switchId, sw.outIf);
+        const inMode = inPortIf?.vlanMode || 'access';
+        const outMode = outPortIf?.vlanMode || 'access';
+        const vlanTagAction = inMode === 'access' && outMode === 'trunk'
+          ? `802.1Qタグ付与 (VLAN ${sw.vlan})`
+          : inMode === 'trunk' && outMode === 'access'
+            ? `802.1Qタグ除去 (VLAN ${sw.vlan})`
+            : inMode === 'trunk' && outMode === 'trunk'
+              ? `802.1Qタグ維持通過 (VLAN ${sw.vlan})`
+              : `アクセスVLAN ${sw.vlan} 内転送 (タグなし)`;
+        const swFrame = { ...ethFrame, vlanId: sw.vlan, vlanTagged: outMode === 'trunk' };
         hops.push({
           deviceId: sw.switchId,
           deviceName: swDev ? swDev.name : sw.switchId,
+          stage: 'l2-switch',
           action: `L2転送 (VLAN ${sw.vlan})`,
           layer: 'L2 (Ethernet)',
           ttl,
-          frame: ethFrame,
-          detail: `MAC学習済: ${sw.inIf} → ${sw.outIf} (VLAN ${sw.vlan}, dstMAC ${nextPeer.dstMac})`,
+          ttlBefore: ttl,
+          ttlAfter: ttl,
+          headerBefore: { ...ethFrame, vlanTagged: inMode === 'trunk' },
+          headerAfter: swFrame,
+          macLearning: {
+            switchId: sw.switchId,
+            inPort: sw.inIf,
+            outPort: sw.outIf,
+            srcMac: outIf.mac,
+            dstMac: nextPeer.dstMac,
+            vlan: sw.vlan,
+          },
+          vlan: { vlanId: sw.vlan, inMode, outMode, tagged: outMode === 'trunk', tagAction: vlanTagAction },
+          frame: swFrame,
+          decision: `送信元MAC (${outIf.mac}) を ${sw.inIf} で学習し、宛先MAC (${nextPeer.dstMac}) 向けに ${sw.outIf} へ転送（${vlanTagAction}）。`,
+          detail: `MAC学習済: ${sw.inIf}(${inMode}) → ${sw.outIf}(${outMode}) / ${vlanTagAction} (dstMAC ${nextPeer.dstMac})`,
         });
       }
 
@@ -1069,12 +1250,25 @@ export class NetworkSimulator {
         stoppedAtDevice: srcDeviceId,
         layer: 'L3',
         stoppedReason: `${srcDev.name} に有効なIPv4アドレスがありません（DHCP未取得またはIFダウン）。`,
-        forwardHops: [{ deviceId: srcDev.id, deviceName: srcDev.name, action: '送信不可', layer: 'L3', status: 'dropped', detail: '有効なIPv4アドレスなし' }],
+        forwardHops: [{ deviceId: srcDev.id, deviceName: srcDev.name, stage: 'drop', action: '送信不可', layer: 'L3', status: 'dropped', detail: '有効なIPv4アドレスなし', decision: '有効なIPv4アドレスが割り当てられていないため送信できません。' }],
+        returnHops: [],
+      };
+    }
+    if (!IPv4.isValidUsableHostInCidr(srcIf.ip, `${srcIf.ip}/${srcIf.cidr}`)) {
+      return {
+        delivered: false,
+        stoppedAtDevice: srcDeviceId,
+        layer: 'L3 (IP)',
+        stoppedReason: `${srcDev.name} のIP (${srcIf.ip}/${srcIf.cidr}) はネットワークアドレスまたはブロードキャストアドレスのためホストとして使用できません。`,
+        forwardHops: [{ deviceId: srcDev.id, deviceName: srcDev.name, stage: 'drop', action: '不正ホストIP', layer: 'L3 (IP)', status: 'dropped', detail: `${srcIf.ip}/${srcIf.cidr} はホスト利用不可`, decision: 'ネットワークアドレス・ブロードキャストアドレスはホストIPとして利用できません。' }],
         returnHops: [],
       };
     }
 
-    Object.values(this.state.devices).forEach(d => { delete d._lastSnat; });
+    Object.values(this.state.devices).forEach(d => {
+      delete d._lastSnat;
+      delete d._lastDnat;
+    });
     const statefulAuthorizedDevices = new Set();
     const forwardPacket = {
       srcIp: srcIf.ip,
@@ -1145,6 +1339,173 @@ export class NetworkSimulator {
       returnHops: rev.hops,
       natEvents: [...fwd.natEvents, ...rev.natEvents],
       vpnUsed: fwd.vpnUsed || rev.vpnUsed,
+    };
+  }
+
+  traceDnsQuery(srcDeviceId, hostname) {
+    this.recomputeControlPlane();
+    const res = this.resolveHostname(srcDeviceId, hostname);
+    const src = this.getDevice(srcDeviceId);
+    const dnsOwner = res.dnsServer ? this.findDeviceByIp(res.dnsServer) : null;
+    const forwardHops = [...(res.trace?.forwardHops || [])];
+    const returnHops = [...(res.trace?.returnHops || [])];
+    if (res.trace?.delivered && dnsOwner) {
+      forwardHops.push({
+        deviceId: dnsOwner.device.id,
+        deviceName: dnsOwner.device.name,
+        stage: 'dns',
+        action: res.ok ? `DNS解決成功 (A=${res.ip})` : 'DNS解決失敗 (NXDOMAIN)',
+        layer: 'L7 (DNS / UDP 53)',
+        status: res.ok ? 'delivered' : 'dropped',
+        dns: { query: hostname, recordType: 'A', answer: res.ok ? res.ip : null, status: res.ok ? 'NOERROR' : 'NXDOMAIN' },
+        frame: { srcIp: src?.interfaces?.[0]?.ip || '', dstIp: res.dnsServer, protocol: 'UDP', dstPort: 53 },
+        decision: res.ok
+          ? `${dnsOwner.device.name} のゾーン表で ${hostname} のAレコード (${res.ip}) が見つかりました。`
+          : `${dnsOwner.device.name} に ${hostname} のAレコードが存在しないため NXDOMAIN を返しました。`,
+        detail: res.ok ? `DNS Query: ${hostname} → Answer: ${res.ip}` : `DNS Query: ${hostname} → NXDOMAIN`,
+      });
+    } else if (!src?.dnsServer) {
+      forwardHops.push({
+        deviceId: srcDeviceId,
+        deviceName: src?.name || srcDeviceId,
+        stage: 'dns',
+        action: 'DNS未設定',
+        layer: 'L7 (DNS)',
+        status: 'dropped',
+        dns: { query: hostname, recordType: 'A', answer: null, status: 'NO_DNS_CONFIGURED' },
+        decision: 'クライアントにDNSサーバーIPが設定されていないため問い合わせを送信できません。',
+        detail: res.error,
+      });
+    }
+    return {
+      kind: 'dns',
+      hostname,
+      delivered: res.ok,
+      resolvedIp: res.ok ? res.ip : null,
+      dnsServer: res.dnsServer || null,
+      stoppedAtDevice: res.ok ? null : (res.trace?.stoppedAtDevice || dnsOwner?.device?.id || srcDeviceId),
+      layer: res.ok ? 'OK' : (res.trace?.delivered ? 'L7 (DNS)' : (res.trace?.layer || 'L7 (DNS)')),
+      stoppedReason: res.ok ? null : res.error,
+      forwardHops,
+      returnHops: res.ok ? returnHops : [],
+      natEvents: res.trace?.natEvents || [],
+      vpnUsed: Boolean(res.trace?.vpnUsed),
+    };
+  }
+
+  traceDhcpFlow(clientDeviceId) {
+    this.recomputeControlPlane();
+    const client = this.getDevice(clientDeviceId);
+    const clientIf = (client?.interfaces || []).find(i => i.dhcpClient) || client?.interfaces?.[0];
+    if (!client || !clientIf) {
+      return { kind: 'dhcp', delivered: false, stoppedAtDevice: clientDeviceId, layer: 'L2 (DHCP)', stoppedReason: 'DHCP対象クライアントが見つかりません。', forwardHops: [], returnHops: [] };
+    }
+    const vlan = clientIf.accessVlan || 1;
+    const peers = this.getL2ReachableEndpoints(client.id, clientIf.name, vlan);
+    const srv = Object.values(this.state.devices).find(d => d.dhcpServer?.enabled && peers.some(p => p.deviceId === d.id));
+    const peerEntry = srv ? peers.find(p => p.deviceId === srv.id) : null;
+    const forwardHops = [
+      {
+        deviceId: client.id,
+        deviceName: client.name,
+        stage: 'dhcp',
+        action: 'DHCP DISCOVER (Broadcast)',
+        layer: 'L7/L2 (DHCP UDP 68→67)',
+        dhcp: { phase: 'DISCOVER', srcIp: '0.0.0.0', dstIp: '255.255.255.255' },
+        frame: { srcMac: clientIf.mac, dstMac: 'ff:ff:ff:ff:ff:ff', srcIp: '0.0.0.0', dstIp: '255.255.255.255', protocol: 'UDP', srcPort: 68, dstPort: 67, vlanId: vlan },
+        decision: 'IPアドレス未取得のため、同一L2セグメント全体へブロードキャストでDHCPサーバーを探索します。',
+        detail: 'DISCOVER: 0.0.0.0:68 → 255.255.255.255:67 (Broadcast)',
+      },
+    ];
+    if (!srv || !clientIf.ip) {
+      forwardHops.push({
+        deviceId: client.id,
+        deviceName: client.name,
+        stage: 'dhcp',
+        action: 'DHCP応答タイムアウト',
+        layer: 'L7 (DHCP)',
+        status: 'dropped',
+        dhcp: { phase: 'TIMEOUT', status: clientIf.dhcpLeaseStatus || '応答なし' },
+        frame: { srcMac: clientIf.mac, dstMac: 'ff:ff:ff:ff:ff:ff', srcIp: '0.0.0.0', dstIp: '255.255.255.255', protocol: 'UDP', srcPort: 68, dstPort: 67 },
+        decision: clientIf.dhcpLeaseStatus || '同一L2セグメント内に有効なDHCPサーバーが見つかりませんでした。',
+        detail: clientIf.dhcpLeaseStatus || 'DHCPサーバー未応答（停止・リンク断・プール設定を確認）',
+      });
+      return {
+        kind: 'dhcp',
+        delivered: false,
+        stoppedAtDevice: client.id,
+        layer: 'L7 (DHCP)',
+        stoppedReason: clientIf.dhcpLeaseStatus || 'DHCPリース失敗',
+        forwardHops,
+        returnHops: [],
+      };
+    }
+    for (const sw of peerEntry?.switches || []) {
+      const swDev = this.getDevice(sw.switchId);
+      forwardHops.push({
+        deviceId: sw.switchId,
+        deviceName: swDev?.name || sw.switchId,
+        stage: 'l2-switch',
+        action: `DHCPフラッディング (VLAN ${sw.vlan})`,
+        layer: 'L2 (Ethernet)',
+        frame: { srcMac: clientIf.mac, dstMac: 'ff:ff:ff:ff:ff:ff', srcIp: '0.0.0.0', dstIp: '255.255.255.255', protocol: 'UDP', srcPort: 68, dstPort: 67, vlanId: sw.vlan },
+        decision: `ブロードキャストフレーム (ff:ff:ff:ff:ff:ff) を同一VLAN ${sw.vlan} の ${sw.outIf} へ転送し、${clientIf.mac} を学習しました。`,
+        detail: `${sw.inIf} → ${sw.outIf} (VLAN ${sw.vlan} Broadcast)`,
+      });
+    }
+    const srvIp = srv.interfaces?.[0]?.ip || '';
+    const srvMac = srv.interfaces?.[0]?.mac || '';
+    forwardHops.push({
+      deviceId: srv.id,
+      deviceName: srv.name,
+      stage: 'dhcp',
+      action: `DHCP OFFER (${clientIf.ip}/${clientIf.cidr})`,
+      layer: 'L7 (DHCP UDP 67→68)',
+      dhcp: { phase: 'OFFER', offeredIp: clientIf.ip, cidr: clientIf.cidr, gateway: client.gateway, dns: client.dnsServer || null },
+      frame: { srcMac: srvMac, dstMac: clientIf.mac, srcIp: srvIp, dstIp: clientIf.ip, protocol: 'UDP', srcPort: 67, dstPort: 68 },
+      decision: `DHCPプール (${srv.dhcpServer.rangeStart}〜${srv.dhcpServer.rangeEnd}) から未使用IP ${clientIf.ip}/${clientIf.cidr} とGW ${client.gateway || 'なし'} を提案します。`,
+      detail: `OFFER: ${clientIf.ip}/${clientIf.cidr}, GW=${client.gateway || '未設定'}`,
+    });
+    const returnHops = [
+      {
+        deviceId: client.id,
+        deviceName: client.name,
+        stage: 'dhcp',
+        action: `DHCP REQUEST (${clientIf.ip})`,
+        layer: 'L7 (DHCP UDP 68→67)',
+        dhcp: { phase: 'REQUEST', requestedIp: clientIf.ip },
+        frame: { srcMac: clientIf.mac, dstMac: srvMac, srcIp: '0.0.0.0', dstIp: srvIp, protocol: 'UDP', srcPort: 68, dstPort: 67 },
+        decision: `提案された ${clientIf.ip} の正式利用をDHCPサーバーへ申請します。`,
+        detail: `REQUEST: ${clientIf.ip} の割り当てを要求`,
+      },
+      {
+        deviceId: srv.id,
+        deviceName: srv.name,
+        stage: 'dhcp',
+        action: 'DHCP ACK (リース確定)',
+        layer: 'L7 (DHCP UDP 67→68)',
+        status: 'delivered',
+        dhcp: { phase: 'ACK', assignedIp: clientIf.ip, cidr: clientIf.cidr, gateway: client.gateway },
+        frame: { srcMac: srvMac, dstMac: clientIf.mac, srcIp: srvIp, dstIp: clientIf.ip, protocol: 'UDP', srcPort: 67, dstPort: 68 },
+        decision: `リースが確定し、${client.name} に IP ${clientIf.ip}/${clientIf.cidr}・GW ${client.gateway || '未設定'} が反映されました。`,
+        detail: `ACK: ${clientIf.ip}/${clientIf.cidr} リース完了`,
+      },
+    ];
+    return {
+      kind: 'dhcp',
+      delivered: true,
+      clientDeviceId: client.id,
+      dhcpServerId: srv.id,
+      assignedIp: clientIf.ip,
+      cidr: clientIf.cidr,
+      gateway: client.gateway,
+      stoppedAtDevice: null,
+      layer: 'OK',
+      stoppedReason: null,
+      forwardHops,
+      returnHops,
+      natEvents: [],
+      vpnUsed: false,
     };
   }
 

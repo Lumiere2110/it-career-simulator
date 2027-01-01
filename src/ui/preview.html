@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IT Career Simulator — 本番UI / 3Dオフィス / ネットワーク統合プレビュー</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/assets/ui/desktop-ui.css" />
+</head>
+<body>
+  <!-- タイトル画面 -->
+  <section id="title-view">
+    <div class="title-card">
+      <div class="title-head">
+        <span class="badge badge-info">v0.4.0 + Antigravity Production UI</span>
+        <h1>IT Career Simulator</h1>
+        <p>Codex共通基盤・Claude Code仮想環境・Antigravity 3Dオフィス＆ネットワークシミュレーター統合画面</p>
+      </div>
+      <div class="title-body">
+        <div style="display:flex; flex-direction:column; gap:10px;">
+          <label style="font-size:13px; font-weight:600;">セーブスロット
+            <select class="select" id="slot-select">
+              <option value="1">スロット 1</option>
+              <option value="2">スロット 2</option>
+              <option value="3">スロット 3</option>
+            </select>
+          </label>
+          <button type="button" class="btn btn-primary" id="btn-new-technical">▶ 技術検証モードで開始（NE-01・02・09解放）</button>
+          <button type="button" class="btn btn-secondary" id="btn-new-player">📘 一般プレイヤーモードで開始（研修から）</button>
+          <button type="button" class="btn btn-subtle" id="btn-load-slot">📂 スロットから読み込み（復元）</button>
+        </div>
+        <div class="card-muted" style="margin:0; font-size:12.5px;">
+          <strong>接続コンポーネント</strong>
+          <ul style="margin:6px 0 0; padding-left:18px;">
+            <li>Codex <code>src/core/game.mjs</code>（進行・提出・保存契約）</li>
+            <li>Claude Code <code>src/virtual/</code> + SQLite WASM</li>
+            <li>6施設 3Dオフィス（自由移動＋固定視点補助）</li>
+            <li>11業務アプリ仮想デスクトップ＆ネットワーク可視化</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 本番3Dオフィス -->
+  <section id="office-view" class="hidden">
+    <header class="office-topbar">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <strong>3Dオフィス</strong>
+        <span class="badge badge-info" id="office-room-badge">プレイヤーの自席</span>
+        <span class="badge badge-neutral" id="office-task-badge">NW: NE-01</span>
+      </div>
+      <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+        <select class="select" id="office-cam-mode" aria-label="カメラ操作モード" style="padding:3px 7px; font-size:12px;">
+          <option value="free">自由移動</option>
+          <option value="fixed">固定視点（酔い軽減）</option>
+        </select>
+        <label style="font-size:12px; display:inline-flex; align-items:center; gap:4px; white-space:nowrap;">
+          <input type="checkbox" id="office-reduced-motion" /> 低モーション
+        </label>
+        <button type="button" class="btn btn-subtle btn-xs" id="office-save-btn">保存</button>
+        <button type="button" class="btn btn-primary btn-xs" id="office-open-pc">💻 PC画面へ (Alt+O)</button>
+      </div>
+    </header>
+    <div class="office-stage">
+      <canvas id="office-canvas"></canvas>
+      <div class="office-hint-pill">自由移動: WASD/矢印 | 視点: ドラッグ/Q・E | 施設補助移動: 下バー | 操作: クリック/F</div>
+      <div id="office-interact-card" class="office-interact-card hidden">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <strong id="oi-title"></strong>
+          <button type="button" class="btn btn-subtle btn-xs" id="oi-close">✕</button>
+        </div>
+        <p id="oi-body" style="margin:0 0 10px; font-size:13px;"></p>
+        <div id="oi-actions" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
+      </div>
+    </div>
+    <footer class="office-bottombar">
+      <div class="room-pills" id="office-room-pills"></div>
+      <span style="font-family:var(--font-mono); font-size:12px;">09:42</span>
+    </footer>
+  </section>
+
+  <!-- 本番仮想デスクトップ -->
+  <section id="desktop-view" class="hidden">
+    <header class="desktop-topbar">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <button type="button" class="btn btn-secondary btn-xs" id="desktop-to-office">← 3Dオフィスへ戻る (Alt+O)</button>
+        <span class="badge badge-info" id="desktop-task-badge">NW: NE-01</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:6px;">
+        <button type="button" class="btn btn-subtle btn-xs" id="desktop-save-btn">保存</button>
+        <span style="font-family:var(--font-mono); font-size:12px;">09:42</span>
+      </div>
+    </header>
+    <main class="desktop-area" id="desktop-area">
+      <div class="desktop-icons" id="desktop-icons"></div>
+    </main>
+    <footer class="desktop-taskbar">
+      <button type="button" class="btn btn-primary btn-xs" id="btn-launcher">⊞ アプリ一覧</button>
+      <div class="tb-windows" id="tb-windows"></div>
+      <span style="font-family:var(--font-mono); font-size:12px;">WorkOS</span>
+    </footer>
+    <div id="app-launcher" class="hidden"></div>
+  </section>
+
+  <!-- 隔離された上司実演オーバーレイ -->
+  <div id="demo-spotlight" class="hidden"></div>
+  <div id="demo-ghost-cursor" class="hidden"><div class="ghost-dot"></div><span class="ghost-tag">佐藤（実演）</span></div>
+  <div id="demo-caption-bar" class="hidden"></div>
+
+  <div id="glossary-popover" class="hidden"></div>
+  <div id="toast-container"></div>
+
+  <script src="/sqlite/sql-wasm.js"></script>
+  <script type="module" src="/src/ui/app.mjs"></script>
+</body>
+</html>
