@@ -2,7 +2,7 @@
 import { commands } from './commands.mjs';
 import { assertCondition, unmetConditions } from './conditions.mjs';
 import { ok, fail, parentOf, readFile, removePath, resolvePath, writeFile } from './fs.mjs';
-import { buildGit, mergePull, openPull, reviewPull, runGit } from './git.mjs';
+import { buildGit, mergePull, openPull, pullDiff, reviewPull, runEvents, runGit, submitReview } from './git.mjs';
 import { hasGlob, parseLine, splitV1, wordText } from './lexer.mjs';
 import { basicNetwork } from './network.mjs';
 import { matchGlob } from './pattern.mjs';
@@ -168,6 +168,11 @@ function runV1(session, state, line, network) {
 
 // 教材が用意する、つなげるリモートと、同僚の操作。
 const gitSetting = scenario => ({ remotes: scenario.remotes, events: scenario.git?.events ?? scenario.gitEvents });
+// 画面からの操作の後にも、同僚の操作を起こす。
+function withEvents(state, scenario, name, result) {
+  if (result.code === 'OK') runEvents(state, name, gitSetting(scenario));
+  return result;
+}
 const servicesFor = (scenario, network) => ({ git: (state, args) => runGit(state, args, gitSetting(scenario)), network, callNetwork: callNetwork(network, scenario.network) });
 
 // system: 仮想 Linux（os/kernel.mjs の linux）。scenario.system のある教材にだけ必要。
@@ -284,6 +289,12 @@ export function createRuntime({ scenarios, network = basicNetwork, profile = 'tr
         ? { code: 'OK', revision: session.revision, data: { path: found.path, text: found.node.text } }
         : failed(session, found);
     },
+    pullDiff(sessionId, number) {
+      const session = sessions.get(sessionId);
+      if (!session) return missing();
+      const found = pullDiff(session.state, number);
+      return found.code === 'OK' ? { code: 'OK', revision: session.revision, data: found.data } : failed(session, found);
+    },
     writeFile: (sessionId, expectedRevision, path, text) => update(sessionId, expectedRevision, state => {
       if (!checkPath(path) || typeof text !== 'string' || !text.isWellFormed()) return fail('INVALID_ARGUMENT');
       const written = writeFile(state, path, text);
@@ -293,16 +304,20 @@ export function createRuntime({ scenarios, network = basicNetwork, profile = 'tr
       const removed = checkPath(path) ? removePath(state, path) : fail('INVALID_ARGUMENT');
       return removed.code === 'OK' ? ok({ data: { path: removed.removed[0] } }) : removed;
     }),
-    openPull: (sessionId, expectedRevision, pull) => update(sessionId, expectedRevision, state => openPull(state, pull)),
+    openPull: (sessionId, expectedRevision, { title, body, source, target } = {}) => update(sessionId, expectedRevision, (state, { scenario }) =>
+      withEvents(state, scenario, 'open-pull', openPull(state, { title, body, source, target }))),
+    // 同僚の PR へのレビュー。コメントが空なら承認。修正を頼むと、シナリオの request-changes のできごとで同僚が直す。
+    submitReview: (sessionId, expectedRevision, number, comments) => update(sessionId, expectedRevision, (state, { scenario }) =>
+      withEvents(state, scenario, comments?.length ? 'request-changes' : 'approve', submitReview(state, number, comments))),
     // NPC は、シナリオの規則のうち PR の内容が満たさないものを指摘する。
     requestReview: (sessionId, expectedRevision, number) => update(sessionId, expectedRevision, (state, { scenario }) => {
       if (!state.git?.remote) return fail('NO_REMOTE');
       const findings = (scenario.review?.rules ?? [])
         .filter(({ condition }) => unmetConditions(condition, state, checksOf.get(scenario)).length)
         .map(({ condition, comment }) => ({ id: condition.id, comment }));
-      return reviewPull(state, number, findings, scenario.review?.reviewer ?? 'npc:reviewer');
+      return withEvents(state, scenario, 'review', reviewPull(state, number, findings, scenario.review?.reviewer ?? 'npc:reviewer'));
     }),
-    mergePull: (sessionId, expectedRevision, number) => update(sessionId, expectedRevision, state =>
-      state.git?.remote ? mergePull(state, number) : fail('NO_REMOTE')),
+    mergePull: (sessionId, expectedRevision, number) => update(sessionId, expectedRevision, (state, { scenario }) =>
+      withEvents(state, scenario, 'merge-pull', state.git?.remote ? mergePull(state, number) : fail('NO_REMOTE'))),
   };
 }

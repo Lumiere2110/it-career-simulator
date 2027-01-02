@@ -69,6 +69,14 @@ const checks = {
   stash_empty: ({ git }) => git !== null && !git.extra?.stash.length,
   tracked: ({ git }, { path, tracked = true }) => git !== null && git.index.has(path) === tracked,
   ignored: (state, { path }) => state.git !== null && ignoredPaths(state).has(path),
+  // 同僚の PR へのレビュー。points のすべてに、場所の合う指摘があること。extra は、ほかの場所への指摘を許す数。
+  review_given: (state, { source, verdict, points = [], extra = 0 }) => {
+    const pull = state.git?.remote?.pulls.find(item => item.source === source);
+    const hits = (comment, { path, lines }) => comment.path === path && (!lines || lines.includes(comment.line));
+    return pull?.reviews.some(review => review.reviewer === state.user && review.verdict === verdict
+      && points.every(point => review.comments.some(comment => hits(comment, point)))
+      && review.comments.filter(comment => !points.some(point => hits(comment, point))).length <= extra) ?? false;
+  },
   pull_status: (state, { source, target, status: wanted }) => state.git?.remote?.pulls.some(pull =>
     pull.source === source && pull.target === target && pull.status === wanted) ?? false,
 };

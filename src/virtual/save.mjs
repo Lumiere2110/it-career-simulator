@@ -130,7 +130,8 @@ function readGit(raw, scenario, readText) {
     };
     need(Array.isArray(remote.pulls));
     remote.pulls.forEach((pull, i) => {
-      shape(pull, ['number', 'title', 'body', 'source', 'target', 'status', 'reviews']);
+      shape(pull, ['number', 'title', 'body', 'source', 'target', 'status', 'reviews', ...(Object.hasOwn(pull, 'author') ? ['author'] : [])]);
+      need(pull.author === undefined || isText(pull.author));
       need(pull.number === i + 1 && isText(pull.title) && isText(pull.body) && ['open', 'merged'].includes(pull.status));
       need(remote.branches.has(pull.source) && remote.branches.has(pull.target) && Array.isArray(pull.reviews));
       for (const review of pull.reviews) {
@@ -139,7 +140,8 @@ function readGit(raw, scenario, readText) {
         need(isText(review.reviewer) && Array.isArray(review.comments));
         need(review.verdict === (review.comments.length ? 'changes_requested' : 'approved'));
         for (const comment of review.comments) {
-          shape(comment, ['id', 'comment']);
+          shape(comment, ['id', 'comment', ...['path', 'line'].filter(key => Object.hasOwn(comment, key))]);
+          need((comment.path === undefined || isPath(comment.path)) && (comment.line === undefined || Number.isInteger(comment.line)));
           need(isText(comment.id) && isText(comment.comment));
         }
       }
