@@ -44,6 +44,11 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
   let wm;
   let office;
   let officeActive = false;
+  const interactionPanel = byId('office-dialogue');
+  const interactionTitle = byId('office-dialogue-title');
+  const interactionText = byId('office-dialogue-text');
+  const interactionAction = byId('office-dialogue-action');
+  const interactionClose = byId('office-dialogue-close');
   function syncOfficeActivity() {
     const active = mode === 'office' && !document.hidden && document.hasFocus();
     if (active === officeActive) return;
@@ -52,6 +57,7 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
   }
   function navigate(view) {
     const changed = mode !== view;
+    if (view !== 'office') closeInteraction(false);
     mode = view;
     for (const name of ['title', 'office', 'desktop']) byId(name + '-view').classList.toggle('hidden', name !== view);
     if (view !== 'office' && document.pointerLockElement === canvas) document.exitPointerLock();
@@ -105,7 +111,7 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
     captionBarEl: byId('demo-caption-bar'),
     onOpenApp: id => { navigate('desktop'); wm.openApp(appIds.has(id) ? id : 'tasks'); },
   });
-  function talkToMentor() {
+  function openMentorDemo() {
     const task = getContext()?.task;
     const steps = (task?.guidance ?? []).filter(item => item.mode === 'demonstration')
       .map(item => ({ title: task.title, caption: item.text, appId: 'tasks', selector: '#app' }));
@@ -114,9 +120,63 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
     if (steps.length) mentor.start(steps);
   }
   function openPc() { navigate('desktop'); wm.openApp('tasks'); }
+  function closeInteraction(restoreFocus = true) {
+    if (!interactionPanel || interactionPanel.classList.contains('hidden')) return;
+    interactionPanel.classList.add('hidden');
+    interactionAction.onclick = null;
+    office?.setInteractionPanelOpen?.(false);
+    if (restoreFocus && mode === 'office') (office ? canvas : byId('office-mentor')).focus();
+  }
+  function showInteraction(obj) {
+    const task = getContext()?.task;
+    const title = task?.title;
+    let heading, message, action;
+    switch (obj.kind) {
+      case 'mentor':
+        heading = '佐藤（上司）';
+        message = title ? '「' + title + '」は仕様と完了条件を確認してから取りかかろう。困ったらいつでも相談してね。'
+          : 'お疲れさま。自席のPCで業務管理を確認して、今日の仕事を始めよう。';
+        action = openMentorDemo;
+        break;
+      case 'colleague':
+        heading = obj.id === 'npc_colleague_db' ? '同僚（DB・運用担当）' : '同僚（PG担当）';
+        message = obj.id === 'npc_colleague_db'
+          ? 'データを変更する前は、対象行とバックアップを確認しておこう。困ったときは声をかけてね。'
+          : 'お疲れさま！ 作業を始める前に仕様書を確認して、変更したらテストしておこう。';
+        break;
+      case 'whiteboard':
+        heading = '研修室のホワイトボード';
+        message = title ? '現在の業務：' + title + '。仕様確認 → 作業 → 動作確認 → 提出・レビュー。'
+          : '業務の流れ：仕様確認 → 作業 → 動作確認 → 提出・レビュー。';
+        break;
+      case 'rack':
+        heading = obj.label || 'サーバーラック';
+        message = obj.id === 'server_rack_a'
+          ? 'ファイアウォールやルーターを収容するラック。機器の表示灯やケーブル接続を目視で確認する設備です。'
+          : 'Web・データベースサーバーを収容するラック。機器の表示灯やケーブル接続を目視で確認する設備です。';
+        break;
+      case 'netlab':
+        heading = 'ネットワーク検証台';
+        message = 'ルーターやスイッチの設定・接続を本番環境に反映する前に検証する場所です。詳細な設定作業は自席のネットワーク管理から行えます。';
+        break;
+      default:
+        heading = obj.label || '設備';
+        message = '設備を確認しました。';
+    }
+    interactionTitle.textContent = heading;
+    interactionText.textContent = message;
+    interactionAction.classList.toggle('hidden', !action);
+    interactionAction.onclick = action || null;
+    interactionPanel.classList.remove('hidden');
+    office?.setInteractionPanelOpen?.(true, ['mentor', 'colleague'].includes(obj.kind) ? obj.id : null);
+    interactionClose.focus();
+  }
+  interactionClose.onclick = () => closeInteraction();
+  function talkToMentor() { showInteraction({ kind: 'mentor', id: 'npc_mentor' }); }
   const canvas = byId('office-canvas');
   try {
     office = createOffice(canvas, {
+      canPrepareShaders: () => mode === 'title',
       onRoomChange: facility => {
         byId('office-room-badge').textContent = facility.name;
         for (const button of byId('office-room-pills').children) {
@@ -124,10 +184,8 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
         }
       },
       onInteract: obj => {
-        if (obj.kind === 'mentor') return talkToMentor();
-        openPc();
-        if (obj.kind === 'rack' || obj.kind === 'netlab') wm.openApp('network');
-        if (obj.kind === 'whiteboard') wm.openApp('docs');
+        if (obj.kind === 'pc') return openPc();
+        showInteraction(obj);
       },
       onSettingsChange: next => { byId('office-low-motion').checked = next.reducedMotion; },
       getStatus: () => {
@@ -150,7 +208,7 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
     settingsBtn.className = 'btn btn-secondary';
     settingsBtn.id = 'office-settings-btn';
     settingsBtn.textContent = '⚙ 3D設定';
-    settingsBtn.onclick = () => office.openSettings();
+    settingsBtn.onclick = () => { closeInteraction(false); office.openSettings(); };
     topbarRight.insertBefore(settingsBtn, byId('office-mentor'));
   }
   for (const facility of OFFICE_FACILITIES) {
@@ -160,7 +218,7 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
     button.dataset.goFac = facility.id;
     button.textContent = facility.name;
     button.disabled = !office;
-    button.onclick = () => office.teleportToFacility(facility.id);
+    button.onclick = () => { closeInteraction(false); office.teleportToFacility(facility.id); };
     byId('office-room-pills').append(button);
   }
   const settings = byId('office-low-motion');
@@ -177,6 +235,11 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
   byId('desktop-to-office').onclick = () => { mentor.stop(); navigate('office'); };
   byId('btn-launcher').onclick = () => byId('app-launcher').classList.toggle('hidden');
   window.addEventListener('keydown', event => {
+    if (mode === 'office' && !interactionPanel.classList.contains('hidden') && event.key === 'Escape') {
+      event.preventDefault();
+      closeInteraction();
+      return;
+    }
     if (!event.altKey || event.repeat || event.isComposing || mode === 'title') return;
     if (event.key.toLowerCase() === 'o') {
       event.preventDefault();

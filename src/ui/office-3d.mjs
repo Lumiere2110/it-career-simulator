@@ -39,7 +39,7 @@ export {
   UNSTUCK_SPAWN,
 };
 
-export function createProductionOffice3D(canvas, { onRoomChange, onInteract, getStatus, onSettingsChange } = {}) {
+export function createProductionOffice3D(canvas, { onRoomChange, onInteract, getStatus, onSettingsChange, canPrepareShaders } = {}) {
   const initStart = performance.now();
   let settings = loadSavedOfficeSettings();
   const context = canvas.getContext('webgl2', {
@@ -124,13 +124,15 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
   let lastRoomId = '';
   let aimedTarget = null;
   let talkingNpcId = null;
-  let pcTransition = null; // PC操作開始時の自然なカメラ遷移
+  let interactionPanelOpen = false; // 会話・設備確認中は移動入力を停止する
   let teleportTransition = null;
   let rafId = 0;
   let disposed = false;
 
   const raycaster = new THREE.Raycaster();
   const centerNdc = new THREE.Vector2(0, 0);
+  const aimTargets = [...env.occluders, ...env.interactables];
+  const aimHits = [];
 
   // パフォーマンス計測（Phase 11 / 12 報告用）
   const frameStats = {
@@ -230,7 +232,6 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
 
   function recoverToSafeSpawn() {
     teleportTransition = null;
-    pcTransition = null;
     player.x = UNSTUCK_SPAWN.x;
     player.z = UNSTUCK_SPAWN.z;
     player.yaw = UNSTUCK_SPAWN.yaw;
@@ -246,7 +247,6 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
   function teleportToFacility(roomId) {
     const f = OFFICE_FACILITIES.find(r => r.id === roomId);
     if (!f) return;
-    pcTransition = null;
     player.vx = 0;
     player.vz = 0;
     if (settings.reducedMotion || settings.cameraMode === 'fixed' || !active) {
@@ -259,7 +259,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
     } else {
       teleportTransition = {
         sx: player.x, sz: player.z, syaw: player.yaw, spitch: player.pitch,
-        tx: f.spawn.x, tz: f.spawn.z, tyaw: f.spawn.yaw, tpitch: f.spawn.pitch ?? -0.05,
+        tx: f.spawn.x, tz: f.spawn.z, tyaw: player.yaw + Math.atan2(Math.sin(f.spawn.yaw - player.yaw), Math.cos(f.spawn.yaw - player.yaw)), tpitch: f.spawn.pitch ?? -0.05,
         t: 0, dur: 0.25,
       };
     }
@@ -307,7 +307,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
 
   // --- Phase 4: 距離＆視線（壁遮蔽チェック付き）Raycaster インタラクション判定 ---
   function updateAimedTarget() {
-    if (!env || !renderer || pcTransition) {
+    if (!env || !renderer || interactionPanelOpen || teleportTransition) {
       aimedTarget = null;
       renderInteractPrompt(null);
       return null;
@@ -316,11 +316,11 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
     raycaster.far = PLAYER_CONFIG.interactDistance;
 
     // 閉じたドアのリーフ＋壁を遮蔽物に含め、壁越しの誤操作を完全防止
-    const targets = [...env.occluders, ...env.interactables];
-    const hits = raycaster.intersectObjects(targets, false);
+    aimHits.length = 0;
+    raycaster.intersectObjects(aimTargets, false, aimHits);
     let found = null;
-    if (hits.length > 0) {
-      const first = hits[0];
+    if (aimHits.length > 0) {
+      const first = aimHits[0];
       const meta = first.object.userData?.interactMeta;
       if (meta) {
         const limit = meta.kind === 'door' ? PLAYER_CONFIG.doorInteractDistance : PLAYER_CONFIG.interactDistance;
@@ -347,12 +347,13 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
       const isOpen = env.doors.get(target.doorId).isOpen;
       actionText = isOpen ? `${target.label}を閉める` : `${target.label}を開ける`;
     }
-    promptEl.textContent = `${keyLbl}：${actionText}`;
+    const text = `${keyLbl}：${actionText}`;
+    if (promptEl.textContent !== text) promptEl.textContent = text;
     promptEl.classList.remove('hidden');
   }
 
   function triggerInteraction(target) {
-    if (!target) return false;
+    if (!target || interactionPanelOpen || teleportTransition) return false;
     audio.unlock();
     if (target.kind === 'door') {
       const opened = env?.toggleDoor(target.doorId);
@@ -364,23 +365,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
     if (target.kind === 'mentor' || target.kind === 'colleague') {
       talkingNpcId = target.id;
     }
-    if (target.kind === 'pc') {
-      exitPointerLockSafe();
-      clearInputs();
-      const pcCam = OFFICE_FACILITIES[0].pcCameraTarget;
-      if (settings.reducedMotion || !pcCam) {
-        onInteract?.(target);
-      } else {
-        // PC画面へ自然にズームインしてから仮想デスクトップへ遷移
-        pcTransition = {
-          sx: player.x, sy: player.y, sz: player.z, syaw: player.yaw, spitch: player.pitch,
-          tx: pcCam.x, ty: pcCam.y, tz: pcCam.z, tyaw: pcCam.yaw, tpitch: pcCam.pitch,
-          t: 0, dur: 0.32,
-          onDone: () => onInteract?.(target),
-        };
-      }
-      return true;
-    }
+    // PCを含む操作は視点を変えず、その場で処理する。固定角度への補間は行わない。
     exitPointerLockSafe();
     clearInputs();
     onInteract?.(target);
@@ -389,30 +374,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
 
   // --- Phase 2 & 3: 一人称移動（カメラ基準・斜め正規化・加減速・Shift速歩き・サブステップ当たり判定） ---
   function stepMovement(dt) {
-    if (!active || settingsModal?.isOpen()) return;
-
-    if (pcTransition) {
-      pcTransition.t = Math.min(1, pcTransition.t + dt / pcTransition.dur);
-      const e = 1 - (1 - pcTransition.t) ** 3;
-      camera.position.set(
-        pcTransition.sx + (pcTransition.tx - pcTransition.sx) * e,
-        pcTransition.sy + (pcTransition.ty - pcTransition.sy) * e,
-        pcTransition.sz + (pcTransition.tz - pcTransition.sz) * e,
-      );
-      camera.rotation.set(
-        pcTransition.spitch + (pcTransition.tpitch - pcTransition.spitch) * e,
-        pcTransition.syaw + (pcTransition.tyaw - pcTransition.syaw) * e,
-        0,
-        'YXZ',
-      );
-      if (pcTransition.t >= 1) {
-        const done = pcTransition.onDone;
-        pcTransition = null;
-        // デスクトップ終了後に元のデスク前へ自然復帰できるよう player 座標は維持
-        done?.();
-      }
-      return;
-    }
+    if (!active || settingsModal?.isOpen() || interactionPanelOpen) return;
 
     if (teleportTransition) {
       teleportTransition.t = Math.min(1, teleportTransition.t + dt / teleportTransition.dur);
@@ -503,7 +465,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
   };
 
   const onCanvasMouseDown = e => {
-    if (e.button !== 0 || !active || settingsModal?.isOpen()) return;
+    if (e.button !== 0 || !active || settingsModal?.isOpen() || interactionPanelOpen) return;
     audio.unlock();
     if (settings.cameraMode === 'fixed') {
       if (aimedTarget) triggerInteraction(aimedTarget);
@@ -531,7 +493,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
   const onWindowMouseUp = () => { dragLooking = false; };
 
   const onWindowMouseMove = e => {
-    if (!active || settings.cameraMode === 'fixed' || settingsModal?.isOpen() || pcTransition) return;
+    if (!active || settings.cameraMode === 'fixed' || settingsModal?.isOpen() || interactionPanelOpen) return;
     const sens = 0.0022 * settings.mouseSensitivity;
     if (pointerLocked) {
       // マウススパイク防止クランプ
@@ -552,7 +514,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
   };
 
   const onWindowKeyDown = e => {
-    if (!active || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+    if (!active || interactionPanelOpen || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) return;
     if (settingsModal?.isOpen()) {
       if (e.code === 'Escape') settingsModal.hide();
@@ -563,6 +525,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
     const kb = settings.keyBindings;
     if (e.code === kb.interact || e.code === 'KeyF') {
       e.preventDefault();
+      if (e.repeat) return;
       if (aimedTarget) triggerInteraction(aimedTarget);
       return;
     }
@@ -619,6 +582,64 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
   updateLockBanner();
   performance.measure('office-setup', { start: initStart, end: performance.now() });
 
+  // Start shader work during a title-screen idle period. The office never
+  // waits for the promise, and the normal renderer still handles first use.
+  async function prepareShaders() {
+    if (disposed || active || !canPrepareShaders() || document.hidden || context.isContextLost()) return;
+    const start = performance.now();
+    performance.mark('office-shader-prep-start');
+    try {
+      const preparation = renderer.compileAsync(scene, camera);
+      performance.measure('office-shader-prep-submit', { start, end: performance.now() });
+      await preparation;
+      if (!disposed) performance.measure('office-shader-prep', { start, end: performance.now() });
+    } catch {
+      // Fall back to normal compilation on draw if preparation fails.
+    }
+  }
+  if (canPrepareShaders && context.getExtension('KHR_parallel_shader_compile')) {
+    performance.mark('office-parallel-shader-extension');
+  }
+  const preparationIdle = canPrepareShaders ? window.requestIdleCallback?.(prepareShaders) : undefined;
+
+
+  function renderFirstFrame() {
+    const start = performance.now();
+    let inShadowPass = false;
+    let shadowMs = 0;
+    let colorSubmitMs = 0;
+    const shadowRender = renderer.shadowMap.render;
+    const submit = renderer.renderBufferDirect;
+    renderer.shadowMap.render = function (...args) {
+      const shadowStart = performance.now();
+      inShadowPass = true;
+      try {
+        return shadowRender.apply(this, args);
+      } finally {
+        shadowMs += performance.now() - shadowStart;
+        inShadowPass = false;
+      }
+    };
+    renderer.renderBufferDirect = function (...args) {
+      if (inShadowPass) return submit.apply(this, args);
+      const submitStart = performance.now();
+      try {
+        return submit.apply(this, args);
+      } finally {
+        colorSubmitMs += performance.now() - submitStart;
+      }
+    };
+    try {
+      renderer.render(scene, camera);
+    } finally {
+      renderer.shadowMap.render = shadowRender;
+      renderer.renderBufferDirect = submit;
+    }
+    performance.measure('office-first-render', { start, end: performance.now() });
+    // Wall-clock time on the JS thread. These measurements do not wait for the GPU.
+    performance.measure('office-first-shadow', { start, duration: shadowMs });
+    performance.measure('office-first-color-submit', { start, duration: colorSubmitMs });
+  }
 
   let prevNow = performance.now();
   function loop(now) {
@@ -654,11 +675,8 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
     updateAimedTarget();
     audio.updateSpatial(player.x, player.z);
 
-    const renderStart = performance.now();
-    renderer.render(scene, camera);
-    if (frameStats.framesRendered === 0) {
-      performance.measure('office-first-render', { start: renderStart, end: performance.now() });
-    }
+    if (frameStats.framesRendered === 0) renderFirstFrame();
+    else renderer.render(scene, camera);
 
     const frameMs = performance.now() - t0;
     frameStats.framesRendered += 1;
@@ -694,8 +712,6 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
       audio.setActive(false);
       renderInteractPrompt(null);
     } else {
-      talkingNpcId = null;
-      pcTransition = null;
       syncCameraPose();
       resize();
       prevNow = performance.now();
@@ -707,6 +723,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
   function dispose() {
     disposed = true;
     cancelAnimationFrame(rafId);
+    if (preparationIdle !== undefined) window.cancelIdleCallback(preparationIdle);
     exitPointerLockSafe();
     document.removeEventListener('pointerlockchange', onPointerLockChange);
     canvas.removeEventListener('mousedown', onCanvasMouseDown);
@@ -730,6 +747,17 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
 
   return {
     setActive,
+    setInteractionPanelOpen(open, npcId = null) {
+      interactionPanelOpen = Boolean(open);
+      talkingNpcId = interactionPanelOpen ? npcId : null;
+      clearInputs();
+      if (interactionPanelOpen) {
+        teleportTransition = null;
+        exitPointerLockSafe();
+        aimedTarget = null;
+        renderInteractPrompt(null);
+      }
+    },
     teleportToFacility,
     recoverToSafeSpawn,
     getCurrentFacility,

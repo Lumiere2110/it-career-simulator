@@ -32,6 +32,14 @@
       <canvas id="office-canvas" tabindex="0" aria-label="3Dオフィス。下の施設ボタンでも移動できます。"></canvas>
       <p class="office-hint-pill">移動 WASD / 矢印　視点 画面をクリック　操作 E　視点解除 Esc</p>
     </div>
+    <section id="office-dialogue" class="office-dialogue hidden" aria-label="会話・設備確認">
+      <div class="office-dialogue-heading" id="office-dialogue-title"></div>
+      <p id="office-dialogue-text" aria-live="polite"></p>
+      <div class="office-dialogue-actions">
+        <button type="button" class="btn btn-secondary hidden" id="office-dialogue-action">PCで指導・実演を見る</button>
+        <button type="button" class="btn btn-primary" id="office-dialogue-close">閉じる（Esc）</button>
+      </div>
+    </section>
     <footer class="office-bottombar"><nav class="room-pills" id="office-room-pills" aria-label="オフィスの施設"></nav></footer>
   </section>
   <section id="desktop-view" class="hidden">
