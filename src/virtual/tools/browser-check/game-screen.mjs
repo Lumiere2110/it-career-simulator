@@ -159,48 +159,50 @@ async function approve(id) {
 }
 const expectText = (actual, expected) => { if (!actual.includes(expected)) throw new Error(`結果に ${expected} がありません: ${actual}`); };
 
+// 練習のない業務。欄を直して提出し、差し戻された後、読み込み直して合格する。前の業務の承認を受けて、初めて開ける。
+async function fill(title, label, rewriteText, apply) {
+  const scope = await app(title);
+  const field = [...scope.querySelectorAll('textarea')].find(item => (item.getAttribute('aria-label') ?? squash(item.closest('label')?.textContent ?? '')) === label);
+  if (!field) throw new Error(`「${title}」に「${label}」の欄がありません`);
+  type(label, rewriteText(field.value), scope);
+  if (apply) await press(apply, scope);
+  if (status()) throw new Error(`「${title}」の入力が受け付けられません: ${status()}`);
+  return scope;
+}
+const edited = (id, title, label, first, comments, fix, { apply, publicTest, look } = {}) => [
+  [`${id}: 次の業務として開き、途中までの提出が差し戻される`, async () => {
+    await load('1');
+    const scope = await app('業務管理');
+    await press('次に取り組む業務を開く', scope);
+    expectText(document.querySelector('#desktop-task-badge').textContent, id);
+    await press('開始', scope);
+    await fill(title, label, first, apply);
+    if (publicTest) {
+      await press('公開テスト', await app('提出・レビュー'));
+      expectText(status(), `公開テスト ${publicTest}`);
+    }
+    await returned(...comments);
+  }],
+  [`${id}: ページを読み込み直し、保存の続きから直して合格する`, async () => {
+    await load('1');
+    await openTask(id, '要修正');
+    const scope = await fill(title, label, fix, apply);
+    await look?.(scope);
+    await approve(id);
+  }],
+];
+const change = mutate => text => { const config = JSON.parse(text); mutate(config); return JSON.stringify(config, null, 2); };
+const close = id => change(({ devices }) => { devices['SEC-FW'].acl.rules.find(rule => rule.id === id).enabled = false; });
+const SQL = {
+  filter: "SELECT name, hired_on FROM employees WHERE hired_on >= '2026-01-01' ORDER BY hired_on",
+  join: 'SELECT e.name, d.name AS department FROM employees e JOIN departments d ON d.department_id = e.department_id',
+  aggregate: 'SELECT d.name AS department, count(e.employee_id) AS member_count FROM departments d LEFT JOIN employees e ON e.department_id = d.department_id GROUP BY d.department_id, d.name',
+};
+
 const CONFIG = '/work/site/config.txt';
-const STAGES = [
-  ['CT-01: 新規ゲームから、実演、誘導練習を終え、移動し忘れた提出が差し戻される', async () => {
-    await newGame('新規ゲーム', '1');
-    await demonstrate('CT-01', 6);
-    await rehearse('cd desc');
-    await mentor(/見つからない/);
-    await rehearse('cd desk', 'mv photo.txt ../box');
-    await mentor(/mv は移動/);
-    await rehearse('cp ../box/photo.txt .', 'mv letter.txt ../box', 'rm junk.tmp', 'cp ../box/plan.txt.bak plan.txt');
-    await mentor(/自主作業/);
-    expectText(await shell('mkdir documents/2026', 'cp inbox/report.txt inbox/minutes.txt documents/2026', 'cp inbox/budget.csv backup', 'ls documents/2026'), 'report.txt');
-    await returned(/report\.txt が inbox にも残って/, /old\.tmp が残って/);
-  }],
-  ['CT-01: ページを読み込み直し、保存の続きから直して合格する', async () => {
-    await load('1');
-    await openTask('CT-01', '要修正');
-    await shell('rm inbox/report.txt inbox/minutes.txt inbox/old.tmp');
-    await approve('CT-01');
-  }],
-  ['CT-02: 実演、誘導練習を終え、余計な行・ファイル・権限の提出が差し戻される', async () => {
-    await load('1');
-    await demonstrate('CT-02', 5);
-    await rehearse('cat /srv/demo/web.log > error.txt');
-    await mentor(/関係のない行/);
-    await rehearse('grep ERROR /srv/demo/web.log > error.txt', 'cat error.txt');
-    await mentor(/09:20 ERROR stop/);
-    await rehearse('cp /srv/demo/conf/old/b.conf .', 'chmod 777 /srv/demo/start.sh');
-    await mentor(/危険/);
-    await rehearse('chmod 744 /srv/demo/start.sh', 'chmod 600 /srv/demo/night.log');
-    await mentor(/自主作業/);
-    expectText(await shell('grep -v INFO /srv/app/logs/app.log > errors.txt', 'cp -r /srv/app/conf review', 'chmod 777 /srv/app/scripts/backup.sh', 'ls review'), 'mail.conf');
-    await returned(/ERROR を含む行/, /debug=false/, /backup\.sh の権限/);
-  }],
-  ['CT-02: ページを読み込み直し、保存の続きから直して合格する', async () => {
-    await load('1');
-    await openTask('CT-02', '要修正');
-    await shell('grep ERROR /srv/app/logs/app.log > errors.txt', 'rm review/mail.conf', 'chmod 744 /srv/app/scripts/backup.sh');
-    await approve('CT-02');
-  }],
-  ['CT-08: 技術検証モードで、競合の練習を終え、承認前の統合を断られ、統合前の提出が差し戻される', async () => {
-    await newGame('技術検証を開始', '2');
+const teamwork = (mode, slot, prepare, finish) => [
+  [`CT-08（${mode}）: 競合の練習を終え、承認前の統合を断られ、統合前の提出が差し戻される`, async () => {
+    await prepare();
     await demonstrate('CT-08', 11);
     const write = text => practise(async scope => { type('練習用 menu.txt', text, scope); await press('練習ファイルへ書き込む', scope); });
     await rehearse('git switch -c feature/dinner');
@@ -243,13 +245,99 @@ const STAGES = [
     await shell('git add -A', 'git commit -m "レビューの指摘に対応"', 'git push');
     await returned(/まだ統合されていません/);
   }],
-  ['CT-08: ページを読み込み直し、承認を受けて統合し、合格する', async () => {
-    await load('2');
+  [`CT-08（${mode}）: ページを読み込み直し、承認を受けて統合し、合格する`, async () => {
+    await load(slot);
     await openTask('CT-08', '要修正');
     await pull('模擬レビューを依頼', /"verdict": "approved"/);
     await pull('模擬 PR を統合', /"id": "[0-9a-f]{16}"/);
     await approve('CT-08');
+    await finish?.();
   }],
+];
+const STAGES = [
+  ['CT-01: 新規ゲームから、実演、誘導練習を終え、移動し忘れた提出が差し戻される', async () => {
+    await newGame('新規ゲーム', '1');
+    // 通常の進行では、前の業務の承認を受けるまで始められない。
+    await openTask('CT-08', '未解放');
+    await says('業務管理', /先に「CT-07/);
+    if (named('開始', windowOf('業務管理')).length) throw new Error('未解放の業務を始められます');
+    await demonstrate('CT-01', 6);
+    await rehearse('cd desc');
+    await mentor(/見つからない/);
+    await rehearse('cd desk', 'mv photo.txt ../box');
+    await mentor(/mv は移動/);
+    await rehearse('cp ../box/photo.txt .', 'mv letter.txt ../box', 'rm junk.tmp', 'cp ../box/plan.txt.bak plan.txt');
+    await mentor(/自主作業/);
+    expectText(await shell('mkdir documents/2026', 'cp inbox/report.txt inbox/minutes.txt documents/2026', 'cp inbox/budget.csv backup', 'ls documents/2026'), 'report.txt');
+    await returned(/report\.txt が inbox にも残って/, /old\.tmp が残って/);
+  }],
+  ['CT-01: ページを読み込み直し、保存の続きから直して合格する', async () => {
+    await load('1');
+    await openTask('CT-01', '要修正');
+    await shell('rm inbox/report.txt inbox/minutes.txt inbox/old.tmp');
+    await approve('CT-01');
+  }],
+  ['CT-02: 実演、誘導練習を終え、余計な行・ファイル・権限の提出が差し戻される', async () => {
+    await load('1');
+    await demonstrate('CT-02', 5);
+    await rehearse('cat /srv/demo/web.log > error.txt');
+    await mentor(/関係のない行/);
+    await rehearse('grep ERROR /srv/demo/web.log > error.txt', 'cat error.txt');
+    await mentor(/09:20 ERROR stop/);
+    await rehearse('cp /srv/demo/conf/old/b.conf .', 'chmod 777 /srv/demo/start.sh');
+    await mentor(/危険/);
+    await rehearse('chmod 744 /srv/demo/start.sh', 'chmod 600 /srv/demo/night.log');
+    await mentor(/自主作業/);
+    expectText(await shell('grep -v INFO /srv/app/logs/app.log > errors.txt', 'cp -r /srv/app/conf review', 'chmod 777 /srv/app/scripts/backup.sh', 'ls review'), 'mail.conf');
+    await returned(/ERROR を含む行/, /debug=false/, /backup\.sh の権限/);
+  }],
+  ['CT-02: ページを読み込み直し、保存の続きから直して合格する', async () => {
+    await load('1');
+    await openTask('CT-02', '要修正');
+    await shell('grep ERROR /srv/app/logs/app.log > errors.txt', 'rm review/mail.conf', 'chmod 744 /srv/app/scripts/backup.sh');
+    await approve('CT-02');
+  }],
+  ...edited('CT-03', 'コードエディター', '作業領域', text => text, [/公開テストの不合格ケース case-1/], text => text.replace('keep-name', 'trim-name'), { publicTest: '要修正' }),
+  // 文字としての並べ替えは、1桁の数だけの公開ケースでは合ってしまう。
+  ...edited('CT-04', 'コードエディター', '作業領域', text => text, [/非公開ケースにも不合格/], text => text.replace('sort-text', 'sort-numeric'), { publicTest: '合格' }),
+  ...edited('CT-05', 'ネットワーク管理', '仮想ネットワーク構成（JSON）', change(({ devices }) => { devices['PC-TRAIN'].gateway = '192.168.1.1'; }), [/公開テストの不合格ケース dns/],
+    change(({ devices }) => { devices['PC-TRAIN'].dnsServer = '192.168.1.53'; }), { apply: '構成を適用', look: async scope => {
+      await press('仮想パケットを追跡', scope);
+      await says('ネットワーク管理', /1\/\d+ PC-TRAIN/);
+      type('DNS の名前', 'portal.train.local', scope);
+      await press('仮想 DNS を追跡', scope);
+      await says('ネットワーク管理', /192\.168\.2\.10/);
+    } }),
+  ['CT-06: 実演、誘導練習を終え、用意された形と違う検索が差し戻される', async () => {
+    await load('1');
+    await demonstrate('CT-06', 6);
+    const choose = sql => practise(scope => press(sql, scope));
+    await choose('SELECT title, price FROM books WHERE price < 3000 ORDER BY price');
+    await mentor(/誘導練習 1\/3/);
+    await choose('SELECT title, price FROM books WHERE price <= 3000 ORDER BY price');
+    await mentor(/誘導練習 2\/3/);
+    await choose("SELECT b.title FROM books b JOIN shelves s ON b.shelf_id = s.shelf_id WHERE s.place = '1階'");
+    await mentor(/誘導練習 3\/3/);
+    await choose('SELECT s.place, COUNT(b.book_id) AS book_count FROM shelves s LEFT JOIN books b ON s.shelf_id = b.shelf_id GROUP BY s.shelf_id, s.place');
+    await mentor(/自主作業/);
+    await fill('SQL管理', '作業領域', () => JSON.stringify({ ...SQL, aggregate: SQL.aggregate.replace('LEFT JOIN', 'JOIN') }, null, 2));
+    // 今のゲームは、用意した形の検索だけを動かす。結果の誤りではなく、形の違いとして断られる。
+    await returned(/UNSUPPORTED_QUERY_FORM/, /公開テストの不合格ケース aggregate/);
+  }],
+  ['CT-06: ページを読み込み直し、保存の続きから直して合格する', async () => {
+    await load('1');
+    await openTask('CT-06', '要修正');
+    await fill('SQL管理', '作業領域', text => JSON.stringify({ ...JSON.parse(text), aggregate: SQL.aggregate }, null, 2));
+    await approve('CT-06');
+  }],
+  ...edited('CT-07', 'ネットワーク管理', '仮想ネットワーク構成（JSON）', close('ALLOW-TELNET-23'), [/公開テストの不合格ケース db/, /DBポートが開放/], close('ALLOW-DB-5432'), { apply: '構成を適用' }),
+  ...teamwork('通常の進行', '1', () => load('1'), async () => {
+    const scope = await app('業務管理');
+    await says('業務管理', /承認済み 8 \/ 10/);
+    await press('次に取り組む業務を開く', scope);
+    expectText(document.querySelector('#desktop-task-badge').textContent, 'CT-09');
+  }),
+  ...teamwork('技術検証モード', '2', () => newGame('技術検証を開始', '2')),
 ];
 
 const [name, stage] = STAGES[progress.at];

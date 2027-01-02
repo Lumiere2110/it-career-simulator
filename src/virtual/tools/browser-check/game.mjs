@@ -1,5 +1,5 @@
 // 使い方: node src/virtual/tools/browser-check/game.mjs "<ブラウザーの実行ファイル>"
-// ゲーム本体の画面で、共通研修 CT-01・02・08 を合格まで進める。操作は game-screen.mjs にある。
+// ゲーム本体の画面で、新規ゲームから CT-01〜08 を順番に合格まで進める。操作は game-screen.mjs にある。
 // 配信は本物の serve.mjs を使い、配信の許可リストと CSP もそのまま確かめる。足すのは、操作用のスクリプトと結果の受け取りだけ。
 import { readFileSync } from 'node:fs';
 import { createServer, Server } from 'node:http';

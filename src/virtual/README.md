@@ -118,7 +118,7 @@ await client.evaluate(cases, submission, true); // { code, report }。true な�
 
 Worker だけを安全の境界にはしていない。守り方と残る危険は [docs/security.md](docs/security.md)。
 
-実際のブラウザーでの確認: `node src/virtual/tools/browser-check/run.mjs "<Firefox か Chrome の実行ファイル>"`。隠れたタブ、遅い端末、長時間の操作などは、同じ場所の `environments.mjs`。ゲーム本体の画面で CT-01・02・08 を合格まで進める確認は、同じ場所の `game.mjs`（使い方は同じ）。
+実際のブラウザーでの確認: `node src/virtual/tools/browser-check/run.mjs "<Firefox か Chrome の実行ファイル>"`。隠れたタブ、遅い端末、長時間の操作などは、同じ場所の `environments.mjs`。ゲーム本体の画面で、新規ゲームから CT-01〜08 を順番に合格まで進める確認は、同じ場所の `game.mjs`（使い方は同じ）。
 
 ### SQLite と PostgreSQL
 
