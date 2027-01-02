@@ -5,7 +5,7 @@ import os from 'node:os';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { runProductionOfficeContract } from './office-production-contract.mjs';
+import { installOfficeWebGLProbe, runProductionOfficeContract } from './office-production-contract.mjs';
 import { createPreviewServer } from '../../src/ui/serve-preview.mjs';
 
 function findFirefox() {
@@ -129,6 +129,9 @@ async function main() {
     const tree = await bidi.send('browsingContext.getTree', {});
     const ctx = tree.contexts.find(item => item.url === "about:blank")?.context ?? (await bidi.send("browsingContext.create", { type: "tab" })).context;
 
+    if (process.env.OFFICE_PROFILE) {
+      await bidi.send('script.addPreloadScript', { functionDeclaration: installOfficeWebGLProbe.toString() });
+    }
     await bidi.send('browsingContext.setViewport', { context: ctx, viewport: { width: 1280, height: 820 } });
     await bidi.send('browsingContext.navigate', { context: ctx, url, wait: 'complete' });
 
@@ -146,6 +149,9 @@ async function main() {
     })()`);
     await new Promise(r => setTimeout(r, 600));
 
+    if (process.env.OFFICE_PROFILE) {
+      console.log('FIREFOX_PREVIEW_WEBGL_CALLS:', JSON.stringify(await bidi.evalJs(ctx, 'window.readOfficeWebGLProbe?.()')));
+    }
     const officeCheck = await bidi.evalJs(ctx, `(() => {
       const o = globalThis.__ITCS_PROD__.office3D;
       const s = o.getFrameStats();
