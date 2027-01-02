@@ -3,18 +3,23 @@
 
 import * as THREE from '../vendor/three.module.min.mjs';
 
-function createHumanoid(geometry, { shirtHex, pantsHex, hairHex, tieHex = null }) {
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c7a5, roughness: 0.65 });
-  const shirtMat = new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.72 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: pantsHex, roughness: 0.8 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: hairHex, roughness: 0.82 });
-  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.55 });
+function createHumanoid(geometry, { shirtHex, pantsHex, hairHex, tieHex = null, glasses = false, badgeHex = 0x2563eb }) {
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf2c9a6, roughness: 0.62 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.68 });
+  const collarMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.72 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: pantsHex, roughness: 0.76 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: hairHex, roughness: 0.78 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x27303c, roughness: 0.5 });
+  const badgeMat = new THREE.MeshStandardMaterial({ color: badgeHex, roughness: 0.45 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+  const browMat = new THREE.MeshBasicMaterial({ color: hairHex });
+  const mouthMat = new THREE.MeshBasicMaterial({ color: 0xb97a63 });
 
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
 
-  // 骨盤・胴体
+  // 骨盤・胴体・襟元シャツ・社員証IDバッジ
   const hips = new THREE.Mesh(geometry.hips, pantsMat);
   hips.position.y = 0.86;
   hips.castShadow = true;
@@ -25,10 +30,18 @@ function createHumanoid(geometry, { shirtHex, pantsHex, hairHex, tieHex = null }
   torso.castShadow = true;
   body.add(torso);
 
+  const collar = new THREE.Mesh(geometry.collar, collarMat);
+  collar.position.set(0, 1.43, 0.04);
+  body.add(collar);
+
+  const badge = new THREE.Mesh(geometry.badge, badgeMat);
+  badge.position.set(-0.11, 1.23, 0.128);
+  body.add(badge);
+
   if (tieHex) {
     const tie = new THREE.Mesh(
       geometry.tie,
-      new THREE.MeshStandardMaterial({ color: tieHex, roughness: 0.6 }),
+      new THREE.MeshStandardMaterial({ color: tieHex, roughness: 0.55 }),
     );
     tie.position.set(0, 1.22, 0.13);
     body.add(tie);
@@ -47,16 +60,46 @@ function createHumanoid(geometry, { shirtHex, pantsHex, hairHex, tieHex = null }
   const hair = new THREE.Mesh(geometry.hair, hairMat);
   hair.position.set(0, 0.18, -0.01);
   headPivot.add(hair);
-  // 目（正面 +Z 向き）
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
-  for (const ex of [-0.045, 0.045]) {
+  const hairBack = new THREE.Mesh(geometry.hairBack, hairMat);
+  hairBack.position.set(0, 0.15, -0.068);
+  headPivot.add(hairBack);
+
+  // 耳・目・眉・口（正面 +Z 向き）
+  for (const sx of [-1, 1]) {
+    const ear = new THREE.Mesh(geometry.ear, skinMat);
+    ear.position.set(sx * 0.132, 0.155, -0.005);
+    headPivot.add(ear);
+
     const eye = new THREE.Mesh(geometry.eye, eyeMat);
-    eye.position.set(ex, 0.17, 0.124);
+    eye.position.set(sx * 0.044, 0.17, 0.124);
     headPivot.add(eye);
+
+    const brow = new THREE.Mesh(geometry.brow, browMat);
+    brow.position.set(sx * 0.044, 0.195, 0.123);
+    headPivot.add(brow);
+  }
+  const mouth = new THREE.Mesh(geometry.mouth, mouthMat);
+  mouth.position.set(0, 0.115, 0.124);
+  headPivot.add(mouth);
+
+  if (glasses) {
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.3, metalness: 0.45 });
+    const lensMat = new THREE.MeshPhysicalMaterial({ color: 0xe0f2fe, roughness: 0.1, transparent: true, opacity: 0.28 });
+    for (const sx of [-0.044, 0.044]) {
+      const topBar = new THREE.Mesh(geometry.glassesBar, frameMat);
+      topBar.position.set(sx, 0.184, 0.133);
+      headPivot.add(topBar);
+      const lens = new THREE.Mesh(geometry.glassesLens, lensMat);
+      lens.position.set(sx, 0.17, 0.131);
+      headPivot.add(lens);
+    }
+    const bridge = new THREE.Mesh(geometry.glassesBridge, frameMat);
+    bridge.position.set(0, 0.18, 0.134);
+    headPivot.add(bridge);
   }
   body.add(headPivot);
 
-  // 左右腕ピボット（キーボードタイピング・歩行スイング用）
+  // 左右腕ピボット（キーボードタイピング・会話ジェスチャー・歩行スイング用）
   const makeArm = side => {
     const shoulder = new THREE.Group();
     shoulder.position.set(side * 0.27, 1.4, 0);
@@ -116,11 +159,20 @@ export function createOfficeNpcs(scene, interactablesOut) {
   const geometry = {
     hips: new THREE.BoxGeometry(0.36, 0.16, 0.22),
     torso: new THREE.BoxGeometry(0.42, 0.52, 0.24),
-    tie: new THREE.BoxGeometry(0.06, 0.34, 0.02),
+    collar: new THREE.BoxGeometry(0.18, 0.08, 0.18),
+    badge: new THREE.BoxGeometry(0.06, 0.085, 0.014),
+    tie: new THREE.BoxGeometry(0.055, 0.32, 0.018),
     neck: new THREE.CylinderGeometry(0.055, 0.06, 0.08, 8),
     head: new THREE.SphereGeometry(0.135, 14, 12),
-    hair: new THREE.SphereGeometry(0.142, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58),
-    eye: new THREE.SphereGeometry(0.014, 6, 6),
+    hair: new THREE.SphereGeometry(0.143, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    hairBack: new THREE.BoxGeometry(0.24, 0.15, 0.14),
+    ear: new THREE.SphereGeometry(0.024, 6, 6),
+    eye: new THREE.SphereGeometry(0.013, 6, 6),
+    brow: new THREE.BoxGeometry(0.036, 0.009, 0.008),
+    mouth: new THREE.BoxGeometry(0.044, 0.009, 0.008),
+    glassesBar: new THREE.BoxGeometry(0.056, 0.007, 0.008),
+    glassesLens: new THREE.BoxGeometry(0.052, 0.026, 0.004),
+    glassesBridge: new THREE.BoxGeometry(0.032, 0.007, 0.008),
     upperArm: new THREE.BoxGeometry(0.11, 0.3, 0.11),
     lowerArm: new THREE.BoxGeometry(0.095, 0.26, 0.095),
     hand: new THREE.BoxGeometry(0.08, 0.08, 0.08),
@@ -140,7 +192,9 @@ export function createOfficeNpcs(scene, interactablesOut) {
   };
 
   // 1. 上司（佐藤）：上司席で着席・PC作業 / プレイヤー接近や障害発生時は立ち上がって向き直る
-  const mentorRig = createHumanoid(geometry, { shirtHex: 0x2c4a70, pantsHex: 0x1e293b, hairHex: 0x27272a, tieHex: 0x991b1b });
+  const mentorRig = createHumanoid(geometry, {
+    shirtHex: 0x2b4570, pantsHex: 0x273449, hairHex: 0x27272a, tieHex: 0x9f1239, glasses: true, badgeHex: 0x1d4ed8,
+  });
   mentorRig.root.position.set(-9.35, 0, 3.2);
   mentorRig.root.rotation.y = Math.PI / 2;
   scene.add(mentorRig.root);
@@ -157,14 +211,16 @@ export function createOfficeNpcs(scene, interactablesOut) {
     state: 'seated_typing',
   });
 
-  // 2. 同僚A（PG担当）：チーム席で着席＆キーボード入力アニメーション
-  const pgRig = createHumanoid(geometry, { shirtHex: 0x3b6e5c, pantsHex: 0x334155, hairHex: 0x1c1917 });
+  // 2. 同僚A（高橋・PG担当）：チーム席で着席＆キーボード入力アニメーション
+  const pgRig = createHumanoid(geometry, {
+    shirtHex: 0x2f6b5e, pantsHex: 0x3b485a, hairHex: 0x26201c, badgeHex: 0x0f766e,
+  });
   pgRig.root.position.set(-1.1, 0, -4.45);
   pgRig.root.rotation.y = Math.PI;
   scene.add(pgRig.root);
   registerNpc(pgRig, {
     id: 'npc_colleague', kind: 'colleague', roomId: 'colleague_desks',
-    label: '同僚（プログラマー担当）', promptAction: '同僚と話す',
+    label: '同僚（高橋・PG担当）', promptAction: '同僚と話す',
   });
   npcs.push({
     id: 'npc_colleague',
@@ -175,8 +231,10 @@ export function createOfficeNpcs(scene, interactablesOut) {
     state: 'seated_typing',
   });
 
-  // 3. 同僚B（DB/インフラ担当）：中央通路〜検証ラボ前を巡回歩行し、話しかけられると立ち止まって向き直る
-  const dbRig = createHumanoid(geometry, { shirtHex: 0x4b5563, pantsHex: 0x1f2937, hairHex: 0x292524, tieHex: 0x2563eb });
+  // 3. 同僚B（鈴木・DB/インフラ担当）：中央通路〜検証ラボ前を巡回歩行し、話しかけられると立ち止まって向き直る
+  const dbRig = createHumanoid(geometry, {
+    shirtHex: 0x3e5470, pantsHex: 0x2a3444, hairHex: 0x292524, tieHex: 0x2563eb, badgeHex: 0x0284c7,
+  });
   const waypoints = [
     { x: 1.6, z: -2.6, pause: 3.2 },
     { x: 1.6, z: 1.8, pause: 2.5 },
@@ -188,7 +246,7 @@ export function createOfficeNpcs(scene, interactablesOut) {
   scene.add(dbRig.root);
   registerNpc(dbRig, {
     id: 'npc_colleague_db', kind: 'colleague', roomId: 'colleague_desks',
-    label: '同僚（DB・インフラ連携）', promptAction: '同僚と話す',
+    label: '同僚（鈴木・DB/運用担当）', promptAction: '同僚と話す',
   });
   npcs.push({
     id: 'npc_colleague_db',
@@ -226,6 +284,28 @@ export function createOfficeNpcs(scene, interactablesOut) {
     rig.headPivot.rotation.x = Math.sin(elapsed * 1.8 + phase) * 0.05;
   }
 
+  function applyTalkingGesture(rig, elapsed, phase = 0, seated = false) {
+    if (seated) {
+      rig.body.position.y = -0.34;
+      rig.leftLeg.hip.rotation.x = -1.45;
+      rig.leftLeg.knee.rotation.x = 1.45;
+      rig.rightLeg.hip.rotation.x = -1.45;
+      rig.rightLeg.knee.rotation.x = 1.45;
+    } else {
+      rig.body.position.y = Math.sin(elapsed * 2.4 + phase) * 0.01;
+      rig.leftLeg.hip.rotation.x = 0;
+      rig.leftLeg.knee.rotation.x = 0;
+      rig.rightLeg.hip.rotation.x = 0;
+      rig.rightLeg.knee.rotation.x = 0;
+    }
+    const wave = Math.sin(elapsed * 4.2 + phase);
+    rig.leftArm.shoulder.rotation.x = -0.35 + wave * 0.16;
+    rig.leftArm.elbow.rotation.x = -0.55 + Math.cos(elapsed * 4.2 + phase) * 0.18;
+    rig.rightArm.shoulder.rotation.x = -0.42 - wave * 0.18;
+    rig.rightArm.elbow.rotation.x = -0.62 - Math.cos(elapsed * 3.8 + phase) * 0.16;
+    rig.headPivot.rotation.x = Math.sin(elapsed * 3.1 + phase) * 0.08;
+  }
+
   function applyWalkCycle(rig, elapsed) {
     const stride = Math.sin(elapsed * 6.2);
     rig.body.position.y = Math.abs(Math.cos(elapsed * 6.2)) * 0.025;
@@ -246,36 +326,59 @@ export function createOfficeNpcs(scene, interactablesOut) {
       const { rig } = npc;
       const dist = Math.hypot(playerPos.x - rig.root.position.x, playerPos.z - rig.root.position.z);
       const facePlayerYaw = Math.atan2(playerPos.x - rig.root.position.x, playerPos.z - rig.root.position.z);
-      const isNear = dist < 3.6 || talkingNpcId === npc.id;
+      const isTalking = talkingNpcId === npc.id;
+      const isNear = dist < 3.6 || isTalking;
 
       if (npc.role === 'mentor') {
-        if (isNear || status?.hasFault) {
-          // プレイヤー接近時または障害発生時は立ち上がってこちらを向く
+        if (isTalking) {
+          npc.state = 'talking';
+          applyTalkingGesture(rig, elapsed, 0, false);
+          rig.headPivot.rotation.y = 0;
+          rig.root.rotation.y = lerpAngle(rig.root.rotation.y, facePlayerYaw, Math.min(1, dt * 7.5));
+        } else if (isNear || status?.hasFault) {
+          // プレイヤー接近時または実障害時は立ち上がってこちらを向く
           npc.state = 'standing_engage';
           applyStandingIdle(rig, elapsed, 0, Boolean(status?.hasFault));
+          rig.headPivot.rotation.y = 0;
           rig.root.rotation.y = lerpAngle(rig.root.rotation.y, isNear ? facePlayerYaw : npc.baseYaw, Math.min(1, dt * 6));
         } else {
           npc.state = 'seated_typing';
           applySeatedTyping(rig, elapsed, 0.2);
+          rig.headPivot.rotation.y = 0;
           rig.root.rotation.y = lerpAngle(rig.root.rotation.y, npc.baseYaw, Math.min(1, dt * 5));
         }
       } else if (npc.role === 'colleague_pg') {
-        applySeatedTyping(rig, elapsed, 1.5);
-        if (isNear) {
+        if (isTalking) {
+          npc.state = 'talking';
+          applyTalkingGesture(rig, elapsed, 1.5, true);
           const relYaw = ((facePlayerYaw - npc.baseYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-          rig.headPivot.rotation.y = Math.max(-0.85, Math.min(0.85, relYaw));
+          rig.headPivot.rotation.y = Math.max(-0.9, Math.min(0.9, relYaw));
         } else {
-          rig.headPivot.rotation.y = Math.sin(elapsed * 0.7) * 0.25;
+          npc.state = 'seated_typing';
+          applySeatedTyping(rig, elapsed, 1.5);
+          if (isNear) {
+            const relYaw = ((facePlayerYaw - npc.baseYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+            rig.headPivot.rotation.y = Math.max(-0.85, Math.min(0.85, relYaw));
+          } else {
+            rig.headPivot.rotation.y = Math.sin(elapsed * 0.7) * 0.25;
+          }
         }
       } else if (npc.role === 'colleague_db') {
-        if (isNear) {
+        if (isTalking) {
+          npc.state = 'talking';
+          applyTalkingGesture(rig, elapsed, 2.3, false);
+          rig.headPivot.rotation.y = 0;
+          rig.root.rotation.y = lerpAngle(rig.root.rotation.y, facePlayerYaw, Math.min(1, dt * 7.5));
+        } else if (isNear) {
           npc.state = 'talking';
           applyStandingIdle(rig, elapsed, 2.3, false);
+          rig.headPivot.rotation.y = 0;
           rig.root.rotation.y = lerpAngle(rig.root.rotation.y, facePlayerYaw, Math.min(1, dt * 6.5));
         } else if (npc.pauseTimer > 0) {
           npc.state = 'idle';
           npc.pauseTimer -= dt;
           applyStandingIdle(rig, elapsed, 2.3, false);
+          rig.headPivot.rotation.y = Math.sin(elapsed * 0.8) * 0.18;
         } else {
           npc.state = 'walking';
           const target = npc.waypoints[npc.wpIndex];
@@ -291,6 +394,7 @@ export function createOfficeNpcs(scene, interactablesOut) {
             rig.root.position.z += (dz / d) * speed * dt;
             const walkYaw = Math.atan2(dx, dz);
             rig.root.rotation.y = lerpAngle(rig.root.rotation.y, walkYaw, Math.min(1, dt * 7));
+            rig.headPivot.rotation.y = 0;
             applyWalkCycle(rig, elapsed);
           }
         }

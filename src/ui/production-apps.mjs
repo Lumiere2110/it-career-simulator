@@ -29,6 +29,8 @@ export function createProductionApps({ bridge, networkVisualizer, mentorDemo, vi
     editorError: '',
     sqlError: '',
     termLogs: [],
+    termCmdHistory: [],
+    termCmdCursor: -1,
     chatHistory: [
       { author: '佐藤（上司）', time: '09:10', text: 'お疲れさまです！業務管理からCodex共通研修やネットワーク優先3業務（NE-01 / NE-02 / NE-09）を進めてください。' },
     ],
@@ -103,6 +105,7 @@ export function createProductionApps({ bridge, networkVisualizer, mentorDemo, vi
     }
     if (ws) {
       const files = ws.inspect(attempt.virtualState)?.files || [];
+      const lineCount = String(uiState.virtualFileText || '').split('\n').length;
       container.innerHTML = `
         <div class="dark-pane">
           <div style="display:flex; gap:6px; padding:6px 10px; background:var(--code-surface); align-items:center; flex-wrap:wrap;">
@@ -110,12 +113,13 @@ export function createProductionApps({ bridge, networkVisualizer, mentorDemo, vi
               ${files.map(f => `<option value="${esc(f.path)}" ${f.path === uiState.virtualFilePath ? 'selected' : ''}>${esc(f.path)}</option>`).join('')}
             </select>
             <input class="input" style="flex:1; min-width:140px; background:#141c26; color:#fff; border-color:#334155;" data-vf-path value="${esc(uiState.virtualFilePath)}" />
+            <span style="font-size:11px; color:#94a3b8;">${lineCount}行</span>
             <button type="button" class="btn btn-secondary btn-xs" data-vf-load>読込</button>
             <button type="button" class="btn btn-primary btn-xs" data-vf-save>仮想FSへ保存</button>
             <button type="button" class="btn btn-subtle btn-xs" style="color:#e2e8f0;" data-vf-files>📁 一覧</button>
           </div>
           ${uiState.editorError ? `<div class="inline-error" role="alert" style="margin:6px;">${esc(uiState.editorError)}</div>` : ''}
-          <textarea style="flex:1; background:#141c26; color:#e6edf3; border:none; padding:10px; font-family:var(--font-mono); resize:none;" data-vf-text aria-label="ファイル本文">${esc(uiState.virtualFileText)}</textarea>
+          <textarea style="flex:1; background:#141c26; color:#e6edf3; border:none; padding:10px; font-family:var(--font-mono); line-height:1.55; resize:none;" data-vf-text aria-label="ファイル本文">${esc(uiState.virtualFileText)}</textarea>
         </div>
       `;
       const loadPath = p => {
@@ -181,11 +185,34 @@ export function createProductionApps({ bridge, networkVisualizer, mentorDemo, vi
       </div>
     `;
     container.querySelector('[data-term-clear]')?.addEventListener('click', () => { uiState.termLogs = []; renderTerminal(container); });
+    const termInput = container.querySelector('[data-term-input]');
+    termInput?.addEventListener('keydown', e => {
+      if (e.key === 'ArrowUp' && uiState.termCmdHistory.length) {
+        e.preventDefault();
+        uiState.termCmdCursor = uiState.termCmdCursor < 0
+          ? uiState.termCmdHistory.length - 1
+          : Math.max(0, uiState.termCmdCursor - 1);
+        termInput.value = uiState.termCmdHistory[uiState.termCmdCursor] || '';
+      } else if (e.key === 'ArrowDown' && uiState.termCmdHistory.length) {
+        e.preventDefault();
+        if (uiState.termCmdCursor < 0) return;
+        uiState.termCmdCursor += 1;
+        if (uiState.termCmdCursor >= uiState.termCmdHistory.length) {
+          uiState.termCmdCursor = -1;
+          termInput.value = '';
+        } else {
+          termInput.value = uiState.termCmdHistory[uiState.termCmdCursor] || '';
+        }
+      }
+    });
     container.querySelector('[data-prod-term-form]').addEventListener('submit', e => {
       e.preventDefault();
       const inp = container.querySelector('[data-term-input]');
       const line = inp.value.trim();
       if (!line) return;
+      uiState.termCmdHistory.push(line);
+      if (uiState.termCmdHistory.length > 50) uiState.termCmdHistory.shift();
+      uiState.termCmdCursor = -1;
       const bin = line.split(/\s+/)[0];
       const isNetCmd = ['ping', 'traceroute', 'tracert', 'ip', 'arp', 'nslookup', 'dig', 'show'].includes(bin);
       if (isNetCmd || !canCodexCmd) {
