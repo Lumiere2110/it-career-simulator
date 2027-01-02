@@ -194,7 +194,7 @@ export function createSqlDesk({ node, button, panel, dispatch, attemptOf, say })
     }
     function draw() {
       const { open, savepoints = [] } = bench.transaction();
-      state.textContent = work.locks ? '' : open ? `取引の途中です。COMMIT で確定、ROLLBACK で取り消します。${savepoints.length ? '戻れる地点: ' + savepoints.join('、') : ''}` : '練習用の DB（取引は開いていません）';
+      state.textContent = work.locks ? '' : open ? `取引の途中です。COMMIT で確定、ROLLBACK で取り消します。${savepoints.length ? '戻れる地点: ' + savepoints.join('、') : ''}` : '練習用の DB（SQLite・取引は開いていません）';
       state.className = open ? 'result-ng' : 'study-count';
       pages.replaceChildren();
       for (const [id, name] of PAGES) if (!work.locks || ['run', 'tables'].includes(id)) button(pages, name, () => show(id)).setAttribute('aria-pressed', String(id === own.page));
@@ -227,7 +227,7 @@ function drawEr(parent, { entities, relations }) {
   const width = 20 + columns * WIDTH + (columns - 1) * GAP;
   const height = 20 + heights.reduce((sum, item) => sum + item + 40, 0);
   const wrap = document.createElement('div');
-  wrap.className = 'sql-table';
+  wrap.className = 'sql-er-wrap';
   parent.append(wrap);
   const svg = make(wrap, 'svg', { viewBox: `0 0 ${width} ${height}`, width, height, role: 'img', class: 'sql-er', 'aria-label': relations.length ? relations.map(item => `${item.from} は ${item.to} を参照`).join('、') : '表どうしの参照はありません' });
   for (const { from, to } of relations) {
@@ -241,7 +241,7 @@ function drawEr(parent, { entities, relations }) {
     const child = item => item.child?.max === 1 ? '1' : '多';
     const many = same ? (a.y < b.y ? start : end) : a === left ? start : end;
     const single = many === start ? end : start;
-    make(svg, 'text', { x: many[0] + 5, y: many[1] + (many === start ? 14 : -5), class: 'er-mark' }, child(relations.find(item => item.from === from && item.to === to)));
+    make(svg, 'text', { x: many[0] + (many === end && !same ? -16 : 5), y: many[1] + (many === start ? 14 : -5), class: 'er-mark' }, child(relations.find(item => item.from === from && item.to === to)));
     make(svg, 'text', { x: single[0] + (single === end && !same ? -16 : 5), y: single[1] + (single === start ? 14 : -5), class: 'er-mark' }, '1');
   }
   for (const entity of entities) {

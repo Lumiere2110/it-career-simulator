@@ -65,3 +65,4 @@ div.result-ok pre, div.result-ng pre { margin: .3rem 0; color: var(--text); font
 .sql-er text { fill: var(--text); font: 12px var(--font-mono); }
 .sql-er .er-name { font-weight: 700; }
 .sql-er .er-mark { fill: var(--brand); font-weight: 700; }
+.sql-er-wrap { overflow-x: auto; }
