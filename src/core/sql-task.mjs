@@ -15,7 +15,7 @@ const NOTES = {
   'DBE-13': '\n\n実物との違い: 変更の記録を表にした教材です。実際のデータベースの WAL や、物理バックアップは使いません。',
 };
 
-export function createSqlTask(from, { task, cases }, engine) {
+export function createSqlTask(from, { task, cases }, engine, extension = databaseExtension) {
   const sealed = sealedEngine(engine);
   const steps = task.steps?.map(({ id, title, prompt }) => ({ id, title: title ?? TITLES[id] ?? id, prompt })) ?? null;
   const setup = join(task.starter.setup);
@@ -38,7 +38,7 @@ export function createSqlTask(from, { task, cases }, engine) {
     evaluate(text, publicOnly) {
       const parts = read(text);
       if (!parts) return { passed: false, code: 'INVALID_JSON', cases: [], hiddenFailures: 0 };
-      return evaluateSqlTask(cases, steps ? parts : parts.main, sealed, publicOnly, databaseExtension);
+      return evaluateSqlTask(cases, steps ? parts : parts.main, sealed, publicOnly, extension);
     },
     // 2つの取引を同時に動かしたときの、ロックの取り合い。
     simulate(text) {

@@ -23,10 +23,16 @@
 | --- | --- |
 | 共通研修・部門別研修・専門研修の正式原稿 | Claude Code が書いた暫定教材 |
 | PG・DBE の正式原稿（PG-01〜15 の改訂指定は反映済み） | 暫定教材 |
-| 継続業務 45 件の原稿 | PG・DBE は暫定教材を作る。NE は Antigravity が担当 |
+| 継続業務 45 件の原稿 | 暫定教材（PG は `continuous-pg.mjs`、DBE は `continuous-db.mjs`、NE は Antigravity の生成器） |
 | NPC の会話 100 件 | 3D オフィスの `npc-dialogues.json`（Antigravity 作、3人分）だけを使う |
-| 技術資料 20 テーマ、用語集 200 語 | 暫定教材を作る |
-| 連携 3 件の仕様書と成果物 | 暫定教材を作る |
+| 技術資料 20 テーマ、用語集 200 語 | 暫定教材（`src/content/handbook.mjs`、`glossary.mjs`） |
+| 連携 3 件の仕様書と成果物 | 暫定教材（`src/content/projects.mjs`） |
+
+## 継続業務の作り方
+
+`src/core/continuous.mjs` が、3職種の生成器を同じ形で扱う。受けるときに、正解（書き方の違うものを2つ以上）で合格し、最初の状態と、よくある誤りでは不合格になることを、実際に動かして確かめる。だめなら枝番を進めて作り直す。
+
+変わる条件は、`range(最小, 最大, 刻み)`（範囲）か `oneOf(値, 値, …)`（選択肢）で書く。ただの配列は、どちらの意味か分からないので受け付けない（`src/core/continuous-params.mjs`）。
 
 ## 担当の境界
 

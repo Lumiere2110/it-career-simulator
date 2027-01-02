@@ -22,18 +22,34 @@ const HIDDEN_TABLES = /^(json|pragma_(?!quick_check$)|dbstat|sqlite_(?!schema$|m
 // 標準の LIKE は、% が多いと急に遅くなる。1度ずつしか戻らない方法に替える。英字の大文字と小文字は区別しない（SQLite と同じ）。
 const fold = text => text.replace(/[A-Z]/g, letter => letter.toLowerCase());
 export const likeMatch = (pattern, value) => pattern === null || value === null ? null : match(fold(String(pattern)), fold(String(value)), '%', '_');
-// GLOB は * と ? だけを扱う。[ ] の範囲指定は、この環境では使えない。
 export function globMatch(pattern, value) {
   if (pattern === null || value === null) return null;
-  if (String(pattern).includes('[')) throw new Error('GLOB の [ ] は、この環境では使えません');
-  return match(String(pattern), String(value), '*', '?');
+  return match(globParts(String(pattern)), String(value), '*', '?');
 }
-function match(pattern, value, many, one) {
+// [a-z] や [^0-9] を、文字の範囲の一覧にする。閉じていない [ は、何にも合わない。
+function globParts(pattern) {
   const p = Array.from(pattern);
+  const parts = [];
+  for (let i = 0; i < p.length; i += 1) {
+    if (p[i] !== '[') { parts.push(p[i]); continue; }
+    const set = { not: p[i + 1] === '^', ranges: [] };
+    i += set.not ? 2 : 1;
+    if (p[i] === ']') { set.ranges.push([']', ']']); i += 1; }
+    let before = null;
+    for (; i < p.length && p[i] !== ']'; i += 1) {
+      if (p[i] === '-' && before !== null && i + 1 < p.length && p[i + 1] !== ']') { set.ranges.push([before, p[i + 1]]); before = null; i += 1; } else { set.ranges.push([p[i], p[i]]); before = p[i]; }
+    }
+    parts.push(i < p.length ? { not: set.not, ranges: set.ranges.map(pair => pair.map(char => char.codePointAt(0))) } : { not: false, ranges: [] });
+  }
+  return parts;
+}
+const fits = ({ not, ranges }, char) => { const code = char.codePointAt(0); return ranges.some(([from, to]) => from <= code && code <= to) !== not; };
+function match(pattern, value, many, one) {
+  const p = typeof pattern === 'string' ? Array.from(pattern) : pattern;
   const v = Array.from(value);
   let [i, j, star, mark] = [0, 0, -1, 0];
   while (j < v.length) {
-    if (p[i] === many) { star = i; mark = j; i += 1; } else if (i < p.length && (p[i] === one || p[i] === v[j])) { i += 1; j += 1; } else if (star >= 0) { i = star + 1; mark += 1; j = mark; } else return 0;
+    if (p[i] === many) { star = i; mark = j; i += 1; } else if (i < p.length && (p[i] === one || p[i] === v[j] || (typeof p[i] === 'object' && fits(p[i], v[j])))) { i += 1; j += 1; } else if (star >= 0) { i = star + 1; mark += 1; j = mark; } else return 0;
   }
   while (p[i] === many) i += 1;
   return i === p.length ? 1 : 0;

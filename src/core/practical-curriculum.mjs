@@ -4,6 +4,7 @@ import { CODE_LESSONS } from '../programmer/code/lessons.mjs';
 import { createCodeWorkspace } from '../programmer/code/workspace.mjs';
 import { STUDY as COMMON_STUDY, TOUR } from '../content/study.mjs';
 import { STUDY_DB } from '../content/study-db.mjs';
+import { createContinuous } from './continuous.mjs';
 import { createReportForm } from './report-form.mjs';
 import { createCodePractice, createStepPractice } from './step-practice.mjs';
 import { createProjectWork } from './project-work.mjs';
@@ -132,7 +133,7 @@ export function addPracticalCurriculum(pack, { records, engine }) {
     else if (joint.work.has(task.id)) study.set(task.id, { pages: JOINT_PAGES, reflection: JOINT_REFLECTION, approved: joint.work.get(task.id).approved ?? null });
     if (lesson.demo) practice.set(task.id, createStepPractice(lesson, lesson.db ? sqlEnvironment(engine, lesson.db) : from.networkJobs?.has(task.id) ? networkEnvironment(from, task.id) : null));
   }
-  return { ...pack, practical: { ...from, programmerRevision: undefined, projects: from.projects.map(project => joint.projects.find(item => item.id === project.id) ?? project), tasks, cases, workspace, practice, study, forms, code, sql, sqlWork, tour: TOUR } };
+  return { ...pack, practical: { ...from, programmerRevision: undefined, projects: from.projects.map(project => joint.projects.find(item => item.id === project.id) ?? project), tasks, cases, workspace, practice, study, forms, code, sql, sqlWork, continuous: createContinuous(engine), tour: TOUR } };
 }
 
 // 承認された業務の数だけで決まる、今の段階。経験値や能力値ではない。

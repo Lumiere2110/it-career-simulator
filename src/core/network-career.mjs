@@ -75,52 +75,59 @@ function command(job, text, line) {
   }
 }
 
+// 1件のネットワーク業務を、共通の業務と同じ形で使えるようにする。
+export const networkEntry = job => ({
+  validate: text => simulation(job, text) !== null,
+  evaluate: text => evaluate(job, text),
+  command: (text, line) => command(job, text, line),
+  probe: job.defaultProbe,
+  diff(text) {
+    const sim = simulation(job, text);
+    return sim ? diffNetworkConfig(new NetworkSimulator(job.initialTopology).state, sim.state) : [];
+  },
+  diagnostic(text, type, hostname) {
+    const sim = simulation(job, text);
+    if (!sim) return { code: 'INVALID_TOPOLOGY' };
+    const devices = Object.values(sim.state.devices);
+    try {
+      if (type === 'dhcp') {
+        const client = devices.find(device => device.interfaces.some(iface => iface.dhcpClient));
+        return client ? { code: 'OK', data: sim.traceDhcpFlow(client.id) } : { code: 'NO_DHCP_CLIENT' };
+      }
+      const source = job.defaultProbe?.srcDeviceId ?? devices.find(device => device.type === 'pc')?.id;
+      if (!source || typeof hostname !== 'string' || !/^[a-z0-9.-]{1,253}$/i.test(hostname)) return { code: 'INVALID_ARGUMENT' };
+      return { code: 'OK', data: sim.traceDnsQuery(source, hostname.toLowerCase()) };
+    } catch { return { code: 'INVALID_TOPOLOGY' }; }
+  },
+  trace(text) {
+    const sim = simulation(job, text);
+    if (!sim || !job.defaultProbe) return { code: 'INVALID_TOPOLOGY' };
+    try { return { code: 'OK', data: sim.tracePacket(job.defaultProbe) }; }
+    catch { return { code: 'INVALID_TOPOLOGY' }; }
+  },
+});
+export const networkTask = job => ({
+  evaluator: 'virtual.network',
+  instructions: [job.summary, job.simplificationDisclosure, '暫定教材。JSONで仮想構成を編集し、設定を適用してから診断・提出します。'].filter(Boolean).join('\n'),
+  starter: JSON.stringify(job.initialTopology, null, 2),
+  guidance: [...(job.demoSteps ?? []).map(step => ({ mode: 'demonstration', text: step.caption })),
+    ...(job.guidedSteps ?? []).map(step => ({ mode: 'pair', text: step.text }))],
+  dialogue: [],
+});
+
 export function addNetworkCareer(pack) {
   const jobs = [...ALL_NETWORK_CATALOG, ...[
     [301, 'gateway_wrong'], [509, 'dhcp_fault'], [812, 'compound_fault'],
   ].map(([seed, faultType]) => generateNetworkJob({ seed, faultType }))];
-  const networkJobs = new Map(jobs.map(job => [job.id, {
-    validate: text => simulation(job, text) !== null,
-    evaluate: text => evaluate(job, text),
-    command: (text, line) => command(job, text, line),
-    probe: job.defaultProbe,
-    diff(text) {
-      const sim = simulation(job, text);
-      return sim ? diffNetworkConfig(new NetworkSimulator(job.initialTopology).state, sim.state) : [];
-    },
-    diagnostic(text, type, hostname) {
-      const sim = simulation(job, text);
-      if (!sim) return { code: 'INVALID_TOPOLOGY' };
-      const devices = Object.values(sim.state.devices);
-      try {
-        if (type === 'dhcp') {
-          const client = devices.find(device => device.interfaces.some(iface => iface.dhcpClient));
-          return client ? { code: 'OK', data: sim.traceDhcpFlow(client.id) } : { code: 'NO_DHCP_CLIENT' };
-        }
-        const source = job.defaultProbe?.srcDeviceId ?? devices.find(device => device.type === 'pc')?.id;
-        if (!source || typeof hostname !== 'string' || !/^[a-z0-9.-]{1,253}$/i.test(hostname)) return { code: 'INVALID_ARGUMENT' };
-        return { code: 'OK', data: sim.traceDnsQuery(source, hostname.toLowerCase()) };
-      } catch { return { code: 'INVALID_TOPOLOGY' }; }
-    },
-    trace(text) {
-      const sim = simulation(job, text);
-      if (!sim || !job.defaultProbe) return { code: 'INVALID_TOPOLOGY' };
-      try { return { code: 'OK', data: sim.tracePacket(job.defaultProbe) }; }
-      catch { return { code: 'INVALID_TOPOLOGY' }; }
-    },
-  }]));
+  const networkJobs = new Map(jobs.map(job => [job.id, networkEntry(job)]));
   const tasks = jobs.map(job => {
     const index = ALL_NE_JOBS.indexOf(job);
     const prerequisites = job.phase === 'common' ? [job.id === 'CT-05' ? 'TR-NET-03' : 'CT-05']
       : index > 0 ? [ALL_NE_JOBS[index - 1].id] : (job.projectId || job.generated) ? ['NE-15'] : [];
     return {
       id: job.id, role: job.phase === 'common' ? null : 'network-engineer', phase: job.phase,
-      projectId: job.projectId, title: job.title, prerequisites, evaluator: 'virtual.network',
-      instructions: [job.summary, job.simplificationDisclosure, '暫定教材。JSONで仮想構成を編集し、設定を適用してから診断・提出します。'].filter(Boolean).join('\n'),
-      starter: JSON.stringify(job.initialTopology, null, 2),
-      guidance: [...(job.demoSteps ?? []).map(step => ({ mode: 'demonstration', text: step.caption })),
-        ...(job.guidedSteps ?? []).map(step => ({ mode: 'pair', text: step.text }))],
-      dialogue: [],
+      projectId: job.projectId, title: job.title, prerequisites,
+      ...networkTask(job),
     };
   });
   const projects = PROJECT_NETWORK_SPECS.map(job => {

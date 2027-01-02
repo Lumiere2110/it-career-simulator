@@ -6,12 +6,21 @@ import { PROJECT_CODE, PROJECT_SQL } from '../../../../test/support/project-answ
 import { solutions } from '../../../../test/support/network-answers.mjs';
 import { submissions } from '../../../../test/virtual/support/submissions.mjs';
 import { STUDY as COMMON } from '../../../content/study.mjs';
+import { withOrders } from '../../../core/continuous.mjs';
 import { STUDY_DB } from '../../../content/study-db.mjs';
 
 const STUDY = { ...COMMON, ...STUDY_DB };
 
+// 画面で受ける継続業務。職種ごとに3件、番号は決めておく。
+export const ORDERS = ['CONT-PG-03', 'CONT-PG-09', 'CONT-PG-13', 'CONT-DBE-06', 'CONT-DBE-07', 'CONT-DBE-13', 'CONT-NE-05', 'CONT-NE-09', 'CONT-NE-15'];
+export const SEED = 37;
+
 export async function answers() {
-  const { forms, code, sqlWork } = (await buildCatalog()).practical;
+  const pack = (await buildCatalog()).practical;
+  const orders = ORDERS.map(template => pack.continuous.find(template, SEED));
+  const { forms, code, sqlWork } = withOrders(pack, orders);
+  const taken = Object.fromEntries(orders.map(order => [pack.continuous.id(order), pack.continuous.answers(order)]));
+  const network = { ...solutions, ...Object.fromEntries(Object.entries(taken).filter(([id]) => id.startsWith('CONT-NE')).map(([id, { right }]) => [id, right[0]])) };
   const guided = {
     'CT-03': [{ code: 'function add(input) { return input.a + input.b; }' }, { code: "function judge(input) { return input.score >= 80 ? '合格' : 'もう一度'; }" }],
     'CT-04': [{ code: 'function sum(input) { let total = 0; for (const price of input.items) { total += price; } return total; }' }, { code: 'function byLength(input) { return input.names.sort((a, b) => a.length - b.length); }' }],
@@ -24,9 +33,10 @@ export async function answers() {
       ? { right: step.options.find(item => item[1])[0], wrong: step.options.find(item => !item[1])[0] } : { line: lines[id][i] });
   }
   return {
-    guided, network: solutions,
+    guided, network, titles: Object.fromEntries(pack.continuous.templates.map(({ id, title }) => [id, title])),
     sql: Object.fromEntries([...sqlWork].map(([id, { steps }]) => {
       if (PROJECT_SQL[id]) submissions[id] = PROJECT_SQL[id];
+      if (taken[id]) submissions[id] = { right: { a: taken[id].right }, wrong: { a: taken[id].wrong } };
       const [right, wrong] = [submissions[id].right, submissions[id].wrong].map(list => { const first = Object.values(list)[0]; return Array.isArray(first) ? first[0] : first; });
       return [id, { right, wrong, titles: Object.fromEntries((steps ?? []).map(step => [step.id, step.title])) }];
     })),
@@ -38,7 +48,7 @@ export async function answers() {
       return [id, { right, wrong: [...bad, ...rest.flatMap(field => list(field, field.type === 'many' ? field.need : field.right.slice(0, 1)))] }];
     })),
     code: Object.fromEntries([...code].map(([id, { spec }]) => [id, {
-      path: codePath(spec), right: { ...ANSWERS, ...PROJECT_CODE }[id].right[0] + '\n', wrong: { ...ANSWERS, ...PROJECT_CODE }[id].wrong[0] + '\n', git: Boolean(spec.repository), conflict: Boolean(spec.conflict), mutants: Boolean(spec.mutants),
+      path: codePath(spec), right: { ...ANSWERS, ...PROJECT_CODE, ...taken }[id].right[0].trimEnd() + '\n', wrong: { ...ANSWERS, ...PROJECT_CODE, ...taken }[id].wrong.find(source => source !== spec.starter).trimEnd() + '\n', git: Boolean(spec.repository), conflict: Boolean(spec.conflict), mutants: Boolean(spec.mutants),
     }])),
   };
 }

@@ -1,3 +1,4 @@
+import { MAX_ORDERS, validOrder, withOrders } from './continuous.mjs';
 import { assessNetwork, networkCommand, validNetworkObservations } from './network-training.mjs';
 import { command, evaluateTerminal, newTerminal, validTerminal } from './terminal.mjs';
 import { evaluateWorkspace } from '../programmer/evaluate.mjs';
@@ -11,7 +12,7 @@ const submissionLimit = state => state.programmerCurriculum === 3 ? 9999 : 16;
 const terminal = new Set(['approved', 'submitted']);
 
 export function curriculumFor(state, pack) {
-  if (state?.programmerCurriculum === 3 && pack.practical) return pack.practical;
+  if (state?.programmerCurriculum === 3 && pack.practical) return withOrders(pack.practical, state.orders);
   return state?.programmerCurriculum === 2 ? pack.programmerRevision ?? pack : pack;
 }
 
@@ -25,8 +26,12 @@ export function createGame({ mode, pack }) {
   };
 }
 
+// 前の版の継続業務。受けたことのあるセーブでだけ見せる。
+const replaced = /^(?:PG-NEXT-|DBE-NEXT-|GEN-)/;
+
 export function scopedTasks(state, pack) {
   return curriculumFor(state, pack).tasks.filter(task => task.phase === state.phase &&
+    (state.programmerCurriculum !== 3 || !replaced.test(task.id) || Object.hasOwn(state.attempts, task.id)) &&
     (task.tracks ? task.tracks.includes(state.trainingTrack) : !task.track || task.track === state.trainingTrack) &&
     (task.role === null || task.role === state.role));
 }
@@ -55,6 +60,11 @@ export function available(state, task, pack) {
     (state.mode === 'technical' || Object.hasOwn(state.attempts, task.id) ||
       missingPrerequisites(state, task).length === 0);
 }
+
+// 継続業務を受けられるか。基本業務 15 件が、すべて承認されてから。技術検証モードは、いつでも受けられる。
+const basic = /^(?:PG|NE|DBE)-\d\d$/;
+export const canTakeOrders = (state, pack) => state.programmerCurriculum === 3 && state.phase === 'work' && Boolean(state.role) &&
+  (state.mode === 'technical' || scopedTasks(state, pack).every(task => !basic.test(task.id) || state.attempts[task.id]?.status === 'approved'));
 
 export function dispatch(state, action, pack) {
   const error = code => ({ code, state, events: [] });
@@ -87,14 +97,32 @@ export function dispatch(state, action, pack) {
     const to = action.practical;
     if (state.programmerCurriculum === 3 || state.trainingTrack !== 'career' || !to?.code) return error('INVALID_ACTION');
     next.programmerCurriculum = 3;
-    for (const id of [...to.code.keys(), ...to.forms.keys()]) {
+    for (const id of [...to.code.keys(), ...to.forms.keys(), ...to.sqlWork.keys()]) {
       const old = next.attempts[id];
       if (!old) continue;
       if (old.status !== 'approved') { delete next.attempts[id]; continue; }
       old.snapshots = [];
+      delete old.practice;
       old.workspace = to.tasks.find(item => item.id === id).starter;
       if (to.workspace.has(id)) old.virtualState = to.workspace.get(id).create();
     }
+  } else if (action.type === 'takeOrder') {
+    // 継続業務を1件受ける。同じ番号（seed）なら、いつも同じ業務になる。
+    if (!canTakeOrders(state, pack) || pack.continuous?.roleOf(action.template) !== state.role) return error('ORDER_LOCKED');
+    const orders = state.orders ?? [];
+    if (orders.some(item => item.template === action.template && item.seed === action.seed)) return error('ORDER_ALREADY_TAKEN');
+    if (orders.length >= MAX_ORDERS) return error('ORDER_LIMIT');
+    const order = pack.continuous.find(action.template, action.seed);
+    if (!order) return error('ORDER_UNAVAILABLE');
+    next.orders = [...orders, order];
+    data = { taskId: pack.continuous.id(order) };
+  } else if (action.type === 'closeOrder') {
+    // 受けた継続業務を片付ける。作業の記録と提出物も消える。
+    const order = state.orders?.find(item => pack.continuous?.id(item) === action.taskId);
+    if (!order) return error('INVALID_ACTION');
+    next.orders = state.orders.filter(item => item !== order);
+    delete next.attempts[action.taskId];
+    next.artifacts = next.artifacts.filter(item => item.taskId !== action.taskId);
   } else if (action.type === 'tour') {
     if (!pack.tour?.some(item => item.id === action.place)) return error('INVALID_ACTION');
     if (state.tour?.includes(action.place)) return { code: 'OK', state, events: [] };
@@ -326,6 +354,9 @@ export function restore(json, pack) {
     !Array.isArray(state.artifacts)) throw new Error('INVALID_SAVE');
   // 業務の中身は、そのセーブが使っている教材の版で確かめる。
   const catalog = pack;
+  if (state.orders !== undefined && (state.programmerCurriculum !== 3 || !Array.isArray(state.orders) || state.orders.length > MAX_ORDERS ||
+    !state.orders.every(order => validOrder(order) && pack.practical.continuous.roleOf(order.template) === state.role) ||
+    new Set(state.orders.map(pack.practical.continuous.id)).size !== state.orders.length)) throw new Error('INVALID_SAVE');
   pack = curriculumFor(state, catalog);
   const tasksById = new Map([...catalog.tasks, ...pack.tasks].map(item => [item.id, item]));
   const whole = (value, limit) => value === undefined || (Number.isInteger(value) && value >= 0 && value < limit);
@@ -354,7 +385,8 @@ export function restore(json, pack) {
   }
   const artifactIds = new Set();
   for (const artifact of state.artifacts) {
-    const project = artifact && pack.projects.find(item => item.id === artifact.projectId);
+    if (!artifact || typeof artifact !== 'object') throw new Error('INVALID_SAVE');
+    const project = pack.projects.find(item => item.id === artifact.projectId);
     const npcSource = project?.deliverables.find(item =>
       artifact.id === project.id + ':' + item.id && artifact.taskId === item.taskId &&
       artifact.producer === 'npc:' + item.role && artifact.data === item.data);
@@ -362,7 +394,7 @@ export function restore(json, pack) {
       artifact.id === project.id + ':' + item.id && artifact.taskId === item.taskId &&
       artifact.producer === item.role && artifact.producer === state.role && artifact.data === item.data &&
       state.attempts[item.taskId]?.status === 'approved' && tasksById.get(item.taskId)?.projectId === project.id);
-    if (!artifact || (!npcSource && !playerSource && (!tasksById.has(artifact.taskId) || artifact.projectId !== undefined)) ||
+    if ((!npcSource && !playerSource && (!tasksById.has(artifact.taskId) || artifact.projectId !== undefined)) ||
       typeof artifact.id !== 'string' ||
       artifactIds.has(artifact.id) || artifact.kind !== 'workspace' || typeof artifact.data !== 'string' ||
       !Number.isSafeInteger(artifact.revision) || artifact.revision < 1 ||

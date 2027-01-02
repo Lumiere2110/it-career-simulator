@@ -10,7 +10,7 @@ import { createIntegratedPack, integratedIds } from './src/core/virtual-pack.mjs
 import { createSqlJsEngine } from './src/virtual/db/engine-sqljs.mjs';
 import { unifiedDiff } from './src/virtual/textdiff.mjs';
 import { adviceFor } from './src/virtual/training/advice.mjs';
-import { available, checkWorkspace, createGame, curriculumFor, dispatch, missingPrerequisites, phaseProgress, restore, scopedTasks, serialize } from './src/core/game.mjs';
+import { available, canTakeOrders, checkWorkspace, createGame, curriculumFor, dispatch, missingPrerequisites, phaseProgress, restore, scopedTasks, serialize } from './src/core/game.mjs';
 import { createEditor } from './src/core/code-editor.mjs';
 import { messagesOf } from './src/core/messages.mjs';
 import { createSqlDesk } from './src/core/sql-desk.mjs';
@@ -36,6 +36,7 @@ let freeSql = false;        // 注意に同意したか
 let practiceDraft;
 let selectedSlot = '1';
 let slotInfo = new Map();
+const order = { number: '', closing: null }; // 継続業務を受ける欄の入力
 let library; // 技術資料と用語集
 const talk = { catalog: null }; // 3D オフィスの会話の文
 const shell = createOfficeShell({
@@ -60,6 +61,8 @@ const problems = {
   LIMIT_EXCEEDED: '回数か数の上限に達しました。',
   INVALID_TOPOLOGY: 'ネットワークの構成として読み取れません。括弧、カンマ、" の閉じ忘れや、機器・ポートの名前を確かめてください。',
   INVALID_WORKSPACE: '入力が長すぎるか、読み取れない文字があります。',
+  ORDER_LOCKED: '継続業務は、基本業務がすべて承認されてから受けられます。', ORDER_ALREADY_TAKEN: 'その番号の業務は、もう受けています。別の番号にしてください。',
+  ORDER_LIMIT: '受けている継続業務が上限です。終わった業務を片付けてください。', ORDER_UNAVAILABLE: 'その番号の業務は作れませんでした。別の番号にしてください（番号は 1〜99999）。',
   TASK_LOCKED: '先に取り組む業務があります。', PHASE_LOCKED: 'この段階に、まだ承認されていない研修があります。',
 };
 
@@ -378,7 +381,7 @@ function renderWorkspace() {
     node(flow, 'p', '技術検証モード。個別業務の前提条件を省略できます。段階を進むには研修の承認が必要です。');
   }
   if (state.programmerCurriculum !== 3 && catalog.practical && state.trainingTrack === 'career') {
-    node(flow, 'p', 'このセーブは、前の版の教材を使っています。実際に操作する新しい教材に切り替えられます。承認済みの業務は残り、作業中のプログラミングの業務だけが最初からになります。切り替える前のデータは、控えとして残します。');
+    node(flow, 'p', 'このセーブは、前の版の教材を使っています。実際に操作する新しい教材に切り替えられます。承認済みの業務は残り、作業中のプログラミング、SQL、報告書の業務だけが最初からになります。切り替える前のデータは、控えとして残します。');
     button(flow, '新しい教材に切り替える', withSave(async () => {
       await store.keepBefore(selectedSlot, serialize(state));
       const result = update('upgradeCurriculum', { practical: catalog.practical }, false);
@@ -437,10 +440,44 @@ function renderWorkspace() {
   } else if (state.phase === 'work') {
     node(flow, 'p', 'この職種の実務教材は未収録です。');
   }
+  if (canTakeOrders(state, pack)) renderOrders(node(root, 'section'));
   renderMail(panel(root, 'mail'));
   const task = tasks.find(item => item.id === selectedTask);
   if (!task) { library?.render(panel(root, 'docs')); return; }
   renderTask(task);
+}
+
+// 継続業務。何件でも、好きな種類を受けられる。点数や回数は記録しない。
+function renderOrders(area) {
+  area.className = 'orders';
+  node(area, 'h2', '継続業務を受ける');
+  node(area, 'p', '受けるたびに、条件、データ、原因の違う業務が届きます。番号を書くと、いつでも同じ業務をもう一度受けられます。');
+  const input = node(node(area, 'label', '業務の番号（空欄なら自動） '), 'input');
+  input.type = 'number'; input.min = 1; input.max = 99_999; input.value = order.number;
+  input.oninput = () => { order.number = input.value; };
+  const list = node(area, 'div');
+  for (const item of pack.continuous.templates.filter(item => item.role === state.role)) button(list, `${item.id} ${item.title}`, () => {
+    const seed = order.number === '' ? 1 + crypto.getRandomValues(new Uint32Array(1))[0] % 99_999 : Number(order.number);
+    const result = update('takeOrder', { template: item.id, seed }, false);
+    if (result.code === 'OK') { pack = curriculumFor(state, catalog); selectedTask = result.data.taskId; order.number = ''; status.textContent = `${item.title}（番号 ${seed}）を受けました。`; }
+    render();
+  });
+  if (!state.orders?.length) return;
+  const done = node(area, 'details');
+  done.open = order.closing !== null;
+  node(done, 'summary', `受けた継続業務を片付ける（${state.orders.length} 件）`);
+  for (const id of state.orders.map(pack.continuous.id)) {
+    const label = `${id}・${statusNames[state.attempts[id]?.status] ?? '未着手'}`;
+    if (order.closing !== id) { button(done, `${label} を片付ける`, () => { order.closing = id; render(); }); continue; }
+    button(done, `${label} の作業の記録と提出物を消す`, () => {
+      order.closing = null;
+      if (selectedTask === id) selectedTask = undefined;
+      workbench.release(); workbench.forget(id); sqlDesk.forget(id); study.forget(id);
+      if (update('closeOrder', { taskId: id }, false).code === 'OK') pack = curriculumFor(state, catalog);
+      render();
+    });
+    button(done, 'やめる', () => { order.closing = null; render(); });
+  }
 }
 
 function renderMail(mailbox) {
