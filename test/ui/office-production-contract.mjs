@@ -109,7 +109,7 @@ async function playOffice(evaluate, input) {
   assert.equal(await evaluate('document.activeElement.id'), 'office-canvas');
 }
 
-export async function runProductionOfficeContract({ navigate, evaluate, preload, input }) {
+export async function runProductionOfficeContract({ navigate, evaluate, preload, input, activate }) {
   const server = spawn(process.execPath, [fileURLToPath(new URL('../../serve.mjs', import.meta.url))], {
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
@@ -121,10 +121,16 @@ export async function runProductionOfficeContract({ navigate, evaluate, preload,
     ]);
     const url = String(output[0]).trim();
     assert.equal(url, 'http://127.0.0.1:4173/');
+    const cold = Boolean(process.env.OFFICE_COLD_START);
+    const titleDwell = Number(process.env.OFFICE_TITLE_DWELL_MS ?? 0);
+    assert.ok(Number.isFinite(titleDwell) && titleDwell >= 0 && titleDwell <= 5000);
     const startGame = `(() => {
       const button = [...document.querySelectorAll('#title-view button')]
         .find(element => element.textContent.trim() === '新規ゲーム');
       if (!button) return false;
+      if (performance.getEntriesByName('qa-title-ready').length === 0) performance.mark('qa-title-ready');
+      if (${cold} && performance.now() - performance.getEntriesByName('qa-title-ready')[0].startTime < ${titleDwell}) return false;
+      performance.mark('qa-new-game-click');
       button.click();
       return true;
     })()`;
@@ -132,12 +138,15 @@ export async function runProductionOfficeContract({ navigate, evaluate, preload,
       await navigate(url);
       if (process.env.OFFICE_PROFILE || input) await delay(800);
       for (let attempt = 0; attempt < 50; attempt++) {
-        if (await evaluate(startGame)) return;
+        if (!cold || await evaluate('document.hasFocus() && !document.hidden')) {
+          if (await evaluate(startGame)) return;
+        } else if (activate) {
+          await activate();
+        }
         await delay(100);
       }
       assert.fail('Production title screen did not start a new game');
     }
-    const cold = Boolean(process.env.OFFICE_COLD_START);
     if (process.env.OFFICE_PROFILE || cold) {
       await preload('(' + installOfficeWebGLProbe.toString() + ')()');
       if (!input && !cold) {
@@ -154,6 +163,12 @@ export async function runProductionOfficeContract({ navigate, evaluate, preload,
         if (sample) {
           console.log('OFFICE_COLD_DRAW:', JSON.stringify({
             renderMs: Math.round(sample.renderMs),
+            navigationToTitleMs: Math.round(sample.navigationToTitleMs),
+            titleToOfficeMs: Math.round(sample.titleToOfficeMs),
+            clickToOfficeMs: Math.round(sample.clickToOfficeMs),
+            shaderPrepMs: sample.shaderPrepMs,
+            shaderPrepStarted: sample.shaderPrepStarted,
+            parallelCompileSupported: sample.parallelCompileSupported,
             bufferUploads: sample.groups.geometry?.byMethod.bufferData?.calls ?? 0,
             drawCalls: sample.groups.draws?.calls ?? 0,
             shadowMs: Math.round(sample.shadowMs),
@@ -264,6 +279,12 @@ export function installOfficeWebGLProbe() {
     const duration = name => performance.getEntriesByName(name).at(-1)?.duration ?? 0;
     return {
       renderMs: first.duration,
+      navigationToTitleMs: performance.getEntriesByName('qa-title-ready').at(-1)?.startTime ?? 0,
+      titleToOfficeMs: first.startTime + first.duration - (performance.getEntriesByName('qa-title-ready').at(-1)?.startTime ?? 0),
+      clickToOfficeMs: first.startTime + first.duration - (performance.getEntriesByName('qa-new-game-click').at(-1)?.startTime ?? 0),
+      shaderPrepMs: Math.round(duration('office-shader-prep')),
+      shaderPrepStarted: performance.getEntriesByName('office-shader-prep-start').length > 0,
+      parallelCompileSupported: performance.getEntriesByName('office-parallel-shader-extension').length > 0,
       shadowMs: duration('office-first-shadow'),
       colorSubmitMs: duration('office-first-color-submit'),
       groups: summaries,
