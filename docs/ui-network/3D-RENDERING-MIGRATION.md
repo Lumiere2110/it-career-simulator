@@ -98,3 +98,16 @@ Firefoxの前面試験で初回描画の bufferData は390回から378回、vert
 
 - [文書フォーカスとアクティブ要素](https://developer.mozilla.org/en-US/docs/Web/API/Document/hasFocus)
 - [WebDriver BiDiのコンテキスト有効化](https://developer.mozilla.org/en-US/docs/Web/WebDriver/Reference/BiDi/Modules/browsingContext/activate)
+
+## NPC形状共有の前面ブラウザー比較
+
+PR #29統合直後を基準に、同じPC・ブラウザー実行ファイル・通常の配信経路・1280×820のビューポート・DPR 1・既定画質で比較した。各版・ブラウザーで前面の試遊を1回実行し、その後に同じブラウザーセッション内で本番ページを新規ナビゲーションして初回描画を5回計測した。各回で新しいオフィスを初期化したが、ブラウザーおよびドライバーのキャッシュは消去していない。再現時は OFFICE_HEADED、OFFICE_PROFILE、OFFICE_PROFILE_REPEATS を1に設定し、既存Chrome・FirefoxのE2Eを順に実行する。
+
+| ブラウザー | 変更前 ms | 変更後 ms | 中央値 | 初回bufferData |
+| --- | --- | --- | --- | --- |
+| Firefox | 419, 423, 425, 420, 425 | 394, 383, 381, 389, 394 | 423 → 389 ms | 378〜379 → 314〜315 |
+| Chrome | 63, 51, 78, 53, 63 | 57, 51, 70, 52, 64 | 63 → 57 ms | 378〜381 → 314〜315 |
+
+本番経路の最初の試遊自体では、Chromeは約113msから91ms、Firefoxは417msから395msだった。5回の中央値はこのPCでの比較で、他のGPUでの改善や完全なコールドスタートを保証する値ではない。
+
+オフィスごとにNPCの頂点データを共有した。関節、各NPCの材質、個別の照準対象、影、解像度は維持。共有ジオメトリは破棄時に一度だけ解放する。両ブラウザーの前面試遊でマウス視点、移動入力、Escでの視点解除、EキーでのPC起動とオフィスへの復帰を確認した。

@@ -260,6 +260,9 @@ async function main() {
       .map(e => e.params.text);
     assert.deepEqual(ffErrors, [], `Firefox console errors: ${ffErrors.join('; ')}`);
 
+    if (process.env.OFFICE_PROFILE_REPEATS) {
+      await bidi.send('browsingContext.setViewport', { context: ctx, viewport: { width: 1280, height: 820, devicePixelRatio: 1 } });
+    }
     await runProductionOfficeContract({
       navigate: async url => {
         await bidi.send('browsingContext.navigate', { context: ctx, url, wait: 'complete' });

@@ -300,6 +300,9 @@ async function main() {
     assert.equal(restoredCheck.fits800, true);
     assert.deepEqual(errors, [], `Chrome errors: ${errors.join('; ')}`);
 
+    if (process.env.OFFICE_PROFILE_REPEATS) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false });
+    }
     await runProductionOfficeContract({
       navigate: url => cdp.send('Page.navigate', { url }),
       evaluate: cdp.evalJs,
