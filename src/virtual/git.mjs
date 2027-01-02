@@ -447,6 +447,8 @@ function readCommitOptions(args) {
     else if (word === '-a' || word === '--all') option.all = true;
     else if (word === '--amend') option.amend = true;
     else if (word === '--allow-empty') option.empty = true;
+    else if (word === '-q' || word === '--quiet') option.quiet = true;
+    else if (word === '--' || !word.startsWith('-')) { option.paths = args.slice(word === '--' ? i + 1 : i); break; }
     else if (word !== '--no-edit') return { bad: word };
   }
   return { ...option, ...(messages.length && { message: messages.join('\n\n') }) };
@@ -816,22 +818,34 @@ const subcommands = {
     const defaulted = (git.merge || picking || option.amend) && option.message === undefined;
     if (option.bad !== undefined || (!defaulted && !option.message?.trim())) return fail('INVALID_ARGUMENT', option.bad ?? '-m');
     if (option.amend && (git.merge || picking)) return fail(git.merge ? 'MERGE_IN_PROGRESS' : 'PICK_IN_PROGRESS');
+    // 場所を指定したコミットは、そのファイルの今の内容だけを入れ、ほかの add 済みの変更は残す。
+    let tree = null;
+    if (option.paths) {
+      const wrong = option.paths.find(word => word.startsWith('-'));
+      if (option.all || wrong || !option.paths.length) return fail('INVALID_ARGUMENT', wrong ?? option.paths[0] ?? '--');
+      if (git.merge || picking) return fail(git.merge ? 'MERGE_IN_PROGRESS' : 'PICK_IN_PROGRESS');
+      const chosen = selectPaths(state, option.paths, [...new Set([...git.index.keys(), ...headTree(git).keys()])]);
+      if (chosen.code !== 'OK') return chosen;
+      const work = workTree(state);
+      tree = new Map(headTree(git));
+      for (const path of chosen.paths) for (const target of [tree, git.index]) if (work.has(path)) target.set(path, work.get(path)); else target.delete(path);
+    }
     if (option.all) { const added = subcommands.add(state, ['-u']); if (added.code !== 'OK') return added; }
     if (git.conflicts.size) return fail('UNMERGED_PATHS', [...git.conflicts][0]);
     const last = option.amend ? git.commits.get(headId(git)) : null;
     if (option.amend && !last) return fail('NO_COMMITS');
     const compared = last ? treeOf(git, last.parents[0]) : headTree(git);
-    if (!git.merge && !option.empty && (last?.parents.length ?? 0) < 2 && changedPaths(compared, git.index).length === 0) return fail('NOTHING_STAGED');
+    if (!git.merge && !option.empty && (last?.parents.length ?? 0) < 2 && changedPaths(compared, tree ?? git.index).length === 0) return fail('NOTHING_STAGED');
     const parents = last ? last.parents : [headId(git), git.merge?.id].filter(Boolean);
     const message = option.message ?? last?.message ?? picking?.message ?? `Merge ${git.merge.label.startsWith('origin/') ? 'remote-tracking branch' : 'branch'} '${git.merge.label}'${intoOf(git)}`;
     if (last) remember(git);
-    const id = createCommit(git, { parents, author: last?.author ?? picking?.author ?? state.user, message, tree: new Map(git.index) });
+    const id = createCommit(git, { parents, author: last?.author ?? picking?.author ?? state.user, message, tree: tree ?? new Map(git.index) });
     moveHead(git, id, last ? 'commit (amend)' : 'commit');
     git.merge = null;
     concludePick(git);
     git.commitNumber += 1;
     return ok({
-      stdout: `[${where(git)} ${short(id)}] ${message}\n`, data: { commitNumber: git.commitNumber, id },
+      stdout: option.quiet ? '' : `[${where(git)} ${short(id)}] ${message}\n`, data: { commitNumber: git.commitNumber, id },
     });
   },
 
@@ -849,6 +863,11 @@ const subcommands = {
       else if (word === '-n' && /^\d+$/.test(words[i + 1] ?? '')) option.limit = Number(words[i += 1]);
       else if (word.startsWith('--author=')) option.author = word.slice(9);
       else if (word.startsWith('--grep=')) option.grep = word.slice(7);
+      else if (/^--(format=|pretty=t?format:)/.test(word)) {
+        option.format = word.replace(/^--(format=|pretty=)(t?format:)?/, '');
+        option.joined = /^--(format=|pretty=)format:/.test(word);
+        if (/%(?!an|[Hhsn%Pp])/.test(option.format.replaceAll('%%', ''))) return fail('INVALID_ARGUMENT', word);
+      }
       else if (word.startsWith('-')) return fail('INVALID_ARGUMENT', word);
       else {
         const range = /^(.*?)\.\.(.*)$/.exec(word);
@@ -881,9 +900,11 @@ const subcommands = {
       const before = treeOf(git, parents[0]);
       return renderDiff(git, changedPaths(before, tree), before, tree, kind);
     };
+    const fill = ({ id, parents, author, message }) => option.format.replace(/%(an|.)/g, (_, key) => ({ H: id, h: short(id), s: message.split('\n')[0], an: author, n: '\n', P: parents.join(' '), p: parents.map(short).join(' '), '%': '%' })[key]);
     return ok({
-      stdout: commits.map(commit => {
+      stdout: commits.map((commit, n) => {
         const body = changes(commit);
+        if (option.format !== undefined) return fill(commit) + (option.joined && n === commits.length - 1 && !body ? '' : '\n') + (body ? '\n' + body : '');
         return option.oneline ? `${mark}${short(commit.id)}${names(commit.id)} ${commit.message.split('\n')[0]}\n${body}`
           : `${mark}commit ${commit.id}${names(commit.id)}\nAuthor: ${commit.author}\n\n${commit.message.split('\n').map(line => '    ' + line + '\n').join('')}\n${body}${body ? '\n' : ''}`;
       }).join(''),
@@ -996,9 +1017,9 @@ const subcommands = {
   pull(state, args) {
     const { git } = state;
     if (!git.remote) return fail('NO_REMOTE');
-    const rebase = args[0] === '--rebase';
-    const only = args[0] === '--ff-only';
-    const rest = rebase || only || args[0] === '--no-rebase' ? args.slice(1) : args;
+    const rebase = args.includes('--rebase');
+    const only = args.includes('--ff-only');
+    const rest = args.filter(arg => !['--rebase', '--no-rebase', '--ff-only', '--no-edit'].includes(arg));
     if (rest.length > 2 || (rest.length && rest[0] !== 'origin')) return fail('INVALID_ARGUMENT', rest[0]);
     const name = rest[1] ?? git.head.branch;
     if (!name) return fail('BRANCH_EXPECTED');
@@ -1143,8 +1164,8 @@ const subcommands = {
 
   rm(state, args) {
     const { git } = state;
-    const [cached, force, recursive] = ['--cached', '-f', '-r'].map(flag => args.includes(flag));
-    const inputs = args.filter(arg => !['--cached', '-f', '-r', '--'].includes(arg));
+    const [cached, force, recursive, quiet] = ['--cached', '-f', '-r', '-q'].map(flag => args.includes(flag));
+    const inputs = args.filter(arg => !['--cached', '-f', '-r', '-q', '--'].includes(arg));
     if (!inputs.length || inputs[0].startsWith('-')) return fail('INVALID_ARGUMENT', inputs[0] ?? 'rm');
     if (!recursive) { const directory = inputs.find(input => resolvePath(state, input).node?.type === 'directory'); if (directory) return fail('IS_DIRECTORY', directory); }
     const selected = selectPaths(state, inputs, [...new Set([...git.index.keys(), ...git.conflicts])]);
@@ -1159,7 +1180,7 @@ const subcommands = {
       if (cached ? edited && staged : edited || staged) return fail('LOCAL_CHANGES', path);
     }
     for (const path of selected.paths) { git.index.delete(path); git.conflicts.delete(path); if (!cached) setWorkFile(state, path, undefined); }
-    return ok({ stdout: selected.paths.map(path => `rm '${relative(git, path)}'\n`).join(''), data: { paths: selected.paths } });
+    return ok({ stdout: quiet ? '' : selected.paths.map(path => `rm '${relative(git, path)}'\n`).join(''), data: { paths: selected.paths } });
   },
 
   mv(state, args) {

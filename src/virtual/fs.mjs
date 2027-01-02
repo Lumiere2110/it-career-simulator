@@ -207,7 +207,7 @@ export function copyPath(state, sourceInput, destinationInput, { recursive = fal
   const sources = [source.path, ...(source.node.type === 'directory' ? descendantsOf(state, source.path) : [])];
   for (const from of sources) {
     const node = state.nodes.get(from);
-    const to = target.path + from.slice(source.path.length);
+    const to = ((target.path === '/' ? '' : target.path) + from.slice(source.path.length)) || '/';
     const existing = state.nodes.get(to);
     if (node.type !== 'symlink' && !allows(node, 'r', state)) return fail('PERMISSION_DENIED', sourceInput);
     if (existing && existing.type !== node.type) {

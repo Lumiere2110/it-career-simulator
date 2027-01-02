@@ -59,6 +59,24 @@ const checks = {
       && (!condition.onTopOf || known.has(refId(state, condition.onTopOf)))
       && (condition.maxCommits === undefined || commits.length <= condition.maxCommits);
   },
+  // 件名に message を含むコミットが、paths のファイルだけを変えていること。初回以外は、1つめの親と比べる。
+  commit_touches: (state, condition) => {
+    const { git } = state;
+    const id = refId(state, condition);
+    if (!id) return false;
+    return [...ancestorsOf(git, id)].some(item => {
+      const commit = git.commits.get(item);
+      if (!commit.message.includes(condition.message)) return false;
+      const [now, before] = [treeOf(git, item), commit.parents.length ? treeOf(git, commit.parents[0]) : new Map()];
+      const changed = [...new Set([...now.keys(), ...before.keys()])].filter(path => now.get(path) !== before.get(path)).sort();
+      return JSON.stringify(changed) === JSON.stringify([...condition.paths].sort());
+    });
+  },
+  // 履歴のどの版にも、そのファイルがないこと。
+  never_committed: (state, condition) => {
+    const id = refId(state, condition);
+    return Boolean(id) && [...ancestorsOf(state.git, id)].every(item => !treeOf(state.git, item).has(condition.path));
+  },
   tag_on: (state, { tag, remote, branch }) => {
     const { git } = state;
     const id = (remote ? git?.extra?.remoteTags : git?.extra?.tags)?.get(tag)?.id;
