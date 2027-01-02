@@ -146,6 +146,28 @@
       {
         "say": "push すると、ほかの人からも見えるようになる。",
         "run": "git push"
+      },
+      {
+        "say": "間違えて編集したときの戻し方も見せるね。エディターで menu.txt の中身を消してしまったとする。",
+        "operate": {
+          "name": "writeFile",
+          "args": [
+            "menu.txt",
+            ""
+          ]
+        }
+      },
+      {
+        "say": "あわてずに、まず git status と git diff で何が起きたかを見る。",
+        "run": "git diff"
+      },
+      {
+        "say": "まだコミットしていない変更なら、git restore で最後に選んだ状態へ戻せる。消した変更は戻らないので、先に diff を見ておくこと。",
+        "run": "git restore menu.txt"
+      },
+      {
+        "say": "元に戻ったね。コミット済みの変更を取り消すときは、履歴を残したまま打ち消す git revert を使うよ。",
+        "run": "cat menu.txt"
       }
     ],
     "guided": [

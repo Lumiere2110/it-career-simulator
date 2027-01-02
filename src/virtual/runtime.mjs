@@ -2,11 +2,11 @@
 import { commands } from './commands.mjs';
 import { assertCondition, unmetConditions } from './conditions.mjs';
 import { ok, fail, parentOf, readFile, removePath, resolvePath, writeFile } from './fs.mjs';
-import { createCommit, mergePull, openPull, reviewPull, runGit } from './git.mjs';
+import { buildGit, mergePull, openPull, pullDiff, reviewPull, runEvents, runGit, submitReview } from './git.mjs';
 import { hasGlob, parseLine, splitV1, wordText } from './lexer.mjs';
 import { basicNetwork } from './network.mjs';
 import { matchGlob } from './pattern.mjs';
-import { LIMITS, deserialize, serialize, userOf, utf8Length, withinLimits } from './save.mjs';
+import { LIMITS, deserialize, serialize, userOf, overLimit, utf8Length } from './save.mjs';
 
 const HISTORY = 200;
 const V1_COMMANDS = ['pwd', 'cd', 'cat', 'git', 'resolve', 'tcp-check'];
@@ -18,6 +18,7 @@ const cloneState = state => ({
   nodes: new Map(state.nodes),
   observations: [...state.observations],
   network: structuredClone(state.network),
+  ...(state.system && { system: structuredClone(state.system) }),
   git: state.git && {
     ...state.git, commits: new Map(state.git.commits), branches: new Map(state.git.branches),
     index: new Map(state.git.index), conflicts: new Set(state.git.conflicts),
@@ -25,6 +26,10 @@ const cloneState = state => ({
       ...state.git.remote, branches: new Map(state.git.remote.branches), tracking: new Map(state.git.remote.tracking),
       pulls: structuredClone(state.git.remote.pulls),
     },
+    ...(state.git.extra && { extra: {
+      ...state.git.extra, stash: [...state.git.extra.stash], tags: new Map(state.git.extra.tags), remoteTags: new Map(state.git.extra.remoteTags),
+      reflog: [...state.git.extra.reflog], picking: state.git.extra.picking && { ...state.git.extra.picking }, fired: [...state.git.extra.fired],
+    } }),
   },
 });
 
@@ -35,53 +40,29 @@ function buildNodes(scenario) {
     addDirectory(parentOf(path));
     nodes.set(path, { type: 'directory', mode: 0o755 });
   };
-  for (const path of [scenario.cwd, ...(scenario.directories ?? [])]) addDirectory(path);
+  for (const path of [scenario.cwd ?? '/', ...(scenario.directories ?? [])]) addDirectory(path);
   for (const [path, text] of Object.entries(scenario.files ?? {})) {
     addDirectory(parentOf(path));
     nodes.set(path, { type: 'file', mode: 0o644, text });
   }
-  for (const [path, mode] of Object.entries(scenario.modes ?? {})) {
+  // 仮想 Linux では、標準のディレクトリと所有者を作ったあとに system が付ける。
+  for (const [path, mode] of Object.entries(scenario.system ? {} : scenario.modes ?? {})) {
     nodes.set(path, { ...nodes.get(path), mode: parseInt(mode, 8) });
   }
   return nodes;
 }
 
-// 教材では commits の key でコミットを指す。files はその時点の全ファイル。
-function buildGit(definition) {
-  const git = {
-    root: definition.root, commits: new Map(), branches: new Map(), head: { branch: definition.head ?? 'main' },
-    index: new Map(), merge: null, conflicts: new Set(), commitNumber: 0, remote: null,
-  };
-  const ids = new Map();
-  for (const { key, parents = [], author, message, files } of definition.commits ?? []) {
-    ids.set(key, createCommit(git, {
-      parents: parents.map(parent => ids.get(parent)), author, message, tree: new Map(Object.entries(files)),
-    }));
-  }
-  const refs = object => new Map(Object.entries(object ?? {}).map(([name, key]) => {
-    if (!ids.has(key)) throw new Error('unknown commit key: ' + key);
-    return [name, ids.get(key)];
-  }));
-  git.branches = refs(definition.branches);
-  git.index = new Map(git.commits.get(git.branches.get(git.head.branch))?.tree);
-  if (definition.remote) {
-    git.remote = {
-      branches: refs(definition.remote), tracking: refs(definition.tracking ?? definition.remote), pulls: [],
-      protected: definition.protected ?? [],
-    };
-  }
-  return git;
-}
-
-function buildState(scenario, network) {
+function buildState(scenario, network, system) {
   const git = scenario.git ? buildGit(scenario.git) : null;
   const files = { ...Object.fromEntries(git?.index ?? []), ...scenario.files };
   const directories = [...(scenario.directories ?? []), ...(git ? [git.root] : [])];
-  return {
+  const state = {
     user: userOf(scenario), cwd: scenario.cwd, git,
     nodes: buildNodes({ ...scenario, files, directories }),
     network: network.create(scenario.network ?? {}), observations: [],
   };
+  if (scenario.system) system.create(state, scenario, servicesFor(scenario, network));
+  return state;
 }
 
 // 一致するパスがなければ、実シェルと同じく書いたままの文字を渡す。
@@ -133,18 +114,11 @@ function runLine(session, state, line, network) {
       const opened = writeFile(state, wordText(command.output), '');
       if (opened.code !== 'OK') return opened;
     }
-    if (name === 'git') result = runGit(state, args);
+    if (name === 'git') result = runGit(state, args, gitSetting(session.scenario));
     else if (Object.hasOwn(commands, name)) {
       result = commands[name]({ state, stdin, network, history: session.history }, args);
     } else if (Object.hasOwn(network.commands, name)) {
-      result = network.execute({ name, args, state: state.network, definition: session.scenario.network ?? {} });
-      if (result.code === 'OK') {
-        state.network = result.state ?? state.network;
-        for (const item of result.observations ?? []) {
-          const key = JSON.stringify(item);
-          if (!state.observations.some(known => JSON.stringify(known) === key)) state.observations.push(item);
-        }
-      }
+      result = callNetwork(network, session.scenario.network)(state, name, args);
     } else return fail('UNSUPPORTED_COMMAND', name);
     if (result.code !== 'OK') return { ...result, subject: result.subject ?? name };
     let stdout = result.stdout ?? '';
@@ -157,6 +131,21 @@ function runLine(session, state, line, network) {
     stdin = stdout;
   }
   return ok({ data: { ...result.data, stdout: stdin, exitCode: result.exitCode ?? 0 } });
+}
+
+// ネットワークのコマンドを、注入されたシミュレーターで動かす。
+function callNetwork(network, definition) {
+  return (state, name, args) => {
+    const result = network.execute({ name, args, state: state.network, definition: definition ?? {} });
+    if (result.code === 'OK') {
+      state.network = result.state ?? state.network;
+      for (const item of result.observations ?? []) {
+        const key = JSON.stringify(item);
+        if (!state.observations.some(known => JSON.stringify(known) === key)) state.observations.push(item);
+      }
+    }
+    return result;
+  };
 }
 
 function runV1(session, state, line, network) {
@@ -177,11 +166,29 @@ function runV1(session, state, line, network) {
   return ok({ data });
 }
 
+// 教材が用意する、つなげるリモートと、同僚の操作。
+const gitSetting = scenario => ({ remotes: scenario.remotes, events: scenario.git?.events ?? scenario.gitEvents });
+// 画面からの操作の後にも、同僚の操作を起こす。
+function withEvents(state, scenario, name, result) {
+  if (result.code === 'OK') runEvents(state, name, gitSetting(scenario));
+  return result;
+}
+const servicesFor = (scenario, network) => ({ git: (state, args) => runGit(state, args, gitSetting(scenario)), network, callNetwork: callNetwork(network, scenario.network) });
+
+// system: 仮想 Linux（os/kernel.mjs の linux）。scenario.system のある教材にだけ必要。
 // profile: 'training' は全機能。'v1' は共通インターフェース v1 の文法・コマンド・data だけに絞る。
-export function createRuntime({ scenarios, network = basicNetwork, profile = 'training' }) {
+export function createRuntime({ scenarios, network = basicNetwork, profile = 'training', system = null }) {
+  // 仮想 Linux の条件は、判定のときに環境の複製でコマンドを動かすことがある。
+  const extraChecks = scenario => {
+    if (!scenario.system) return {};
+    if (!system || profile === 'v1') throw new Error('scenario needs a system: ' + scenario.id);
+    const checks = system.checksFor({ cloneState, scenario, services: servicesFor(scenario, network), initial: () => buildState(scenario, network, system), judge: (condition, state) => unmetConditions(condition, state, checks) });
+    return checks;
+  };
+  const checksOf = new Map(scenarios.map(scenario => [scenario, extraChecks(scenario)]));
   for (const scenario of scenarios) {
-    for (const condition of Object.values(scenario.tasks ?? {})) assertCondition(condition);
-    for (const rule of scenario.review?.rules ?? []) assertCondition(rule.condition);
+    for (const condition of Object.values(scenario.tasks ?? {})) assertCondition(condition, checksOf.get(scenario));
+    for (const rule of scenario.review?.rules ?? []) assertCondition(rule.condition, checksOf.get(scenario));
   }
   const sessions = new Map();
   let issued = 0;
@@ -207,7 +214,9 @@ export function createRuntime({ scenarios, network = basicNetwork, profile = 'tr
     if (result.code !== 'OK') return failed(session, result);
     if (serialize({ ...session, state }, network) !== serialize(session, network)) {
       const next = { ...session, state, revision: session.revision + 1 };
-      if (!withinLimits(state, serialize(next, network))) return failed(session, fail('LIMIT_EXCEEDED'));
+      const reason = overLimit(state, serialize(next, network)) ?? (state.system && !system.withinLimits(state) ? 'プロセスが多すぎます' : null);
+      // 簡易ターミナルの結果の形は変えない。
+      if (reason) return failed(session, fail('LIMIT_EXCEEDED', state.system && reason));
       sessions.set(sessionId, next);
     }
     return { code: 'OK', revision: sessions.get(sessionId).revision, data: result.data ?? null };
@@ -217,16 +226,17 @@ export function createRuntime({ scenarios, network = basicNetwork, profile = 'tr
   const api = {
     createSession(scenarioId, scenarioVersion) {
       const scenario = findScenario(scenarioId, scenarioVersion);
-      return scenario ? register({ scenario, revision: 0, state: buildState(scenario, network) })
+      return scenario ? register({ scenario, revision: 0, state: buildState(scenario, network, system) })
         : failed(null, fail('SCENARIO_MISMATCH'));
     },
     execute(sessionId, expectedRevision, line) {
-      const limit = profile === 'v1' ? 256 : 1024;
       return update(sessionId, expectedRevision, (state, session) => {
+        const limit = profile === 'v1' ? 256 : state.system ? system.limits.lineLength : 1024;
         if (typeof line !== 'string' || line.length > limit || utf8Length(line) > limit || !line.isWellFormed()) {
           return fail('INVALID_INPUT');
         }
         if (line.trim()) session.history = [...session.history, line].slice(-HISTORY);
+        if (state.system) return system.run(state, session.scenario, line, servicesFor(session.scenario, network));
         return (profile === 'v1' ? runV1 : runLine)(session, state, line, network);
       });
     },
@@ -235,7 +245,7 @@ export function createRuntime({ scenarios, network = basicNetwork, profile = 'tr
       return session ? { code: 'OK', revision: session.revision, data: serialize(session, network) } : missing();
     },
     restore(json) {
-      const { code, session } = deserialize(json, findScenario, network);
+      const { code, session } = deserialize(json, findScenario, network, system);
       return session ? register(session) : failed(null, { code });
     },
     evaluate(sessionId, taskId) {
@@ -243,7 +253,7 @@ export function createRuntime({ scenarios, network = basicNetwork, profile = 'tr
       if (!session) return missing();
       const tasks = session.scenario.tasks ?? {};
       if (!Object.hasOwn(tasks, taskId)) return failed(session, fail('TASK_NOT_FOUND'));
-      const unmetConditionIds = unmetConditions(tasks[taskId], session.state);
+      const unmetConditionIds = unmetConditions(tasks[taskId], session.state, checksOf.get(session.scenario));
       const status = unmetConditionIds.length ? 'pending' : 'passed';
       return { code: 'OK', revision: session.revision, data: { taskId, revision: session.revision, status, unmetConditionIds } };
     },
@@ -262,10 +272,12 @@ export function createRuntime({ scenarios, network = basicNetwork, profile = 'tr
         code: 'OK', revision: session.revision,
         data: structuredClone({
           cwd, history: session.history, observations,
-          nodes: [...nodes].map(([path, { type, mode }]) => ({ path, type, mode })),
+          nodes: [...nodes].map(([path, node]) => ({ path, type: node.type, mode: node.mode, ...(session.state.system && system.describeNode(session.state, node)) })),
+          ...(session.state.system && { system: system.describe(session.state) }),
           git: git && {
             root: git.root, head: git.head, branches: Object.fromEntries(git.branches), merging: git.merge !== null,
             conflicts: [...git.conflicts],
+            ...(git.extra && { tags: Object.fromEntries([...git.extra.tags].map(([name, { id }]) => [name, id])), stash: git.extra.stash.map(({ message }) => message), picking: git.extra.picking?.kind ?? null }),
             remote: git.remote && { branches: Object.fromEntries(git.remote.branches), pulls: git.remote.pulls },
           },
         }),
@@ -279,6 +291,12 @@ export function createRuntime({ scenarios, network = basicNetwork, profile = 'tr
         ? { code: 'OK', revision: session.revision, data: { path: found.path, text: found.node.text } }
         : failed(session, found);
     },
+    pullDiff(sessionId, number) {
+      const session = sessions.get(sessionId);
+      if (!session) return missing();
+      const found = pullDiff(session.state, number);
+      return found.code === 'OK' ? { code: 'OK', revision: session.revision, data: found.data } : failed(session, found);
+    },
     writeFile: (sessionId, expectedRevision, path, text) => update(sessionId, expectedRevision, state => {
       if (!checkPath(path) || typeof text !== 'string' || !text.isWellFormed()) return fail('INVALID_ARGUMENT');
       const written = writeFile(state, path, text);
@@ -288,16 +306,20 @@ export function createRuntime({ scenarios, network = basicNetwork, profile = 'tr
       const removed = checkPath(path) ? removePath(state, path) : fail('INVALID_ARGUMENT');
       return removed.code === 'OK' ? ok({ data: { path: removed.removed[0] } }) : removed;
     }),
-    openPull: (sessionId, expectedRevision, pull) => update(sessionId, expectedRevision, state => openPull(state, pull)),
+    openPull: (sessionId, expectedRevision, { title, body, source, target } = {}) => update(sessionId, expectedRevision, (state, { scenario }) =>
+      withEvents(state, scenario, 'open-pull', openPull(state, { title, body, source, target }))),
+    // 同僚の PR へのレビュー。コメントが空なら承認。修正を頼むと、シナリオの request-changes のできごとで同僚が直す。
+    submitReview: (sessionId, expectedRevision, number, comments) => update(sessionId, expectedRevision, (state, { scenario }) =>
+      withEvents(state, scenario, comments?.length ? 'request-changes' : 'approve', submitReview(state, number, comments))),
     // NPC は、シナリオの規則のうち PR の内容が満たさないものを指摘する。
     requestReview: (sessionId, expectedRevision, number) => update(sessionId, expectedRevision, (state, { scenario }) => {
       if (!state.git?.remote) return fail('NO_REMOTE');
       const findings = (scenario.review?.rules ?? [])
-        .filter(({ condition }) => unmetConditions(condition, state).length)
+        .filter(({ condition }) => unmetConditions(condition, state, checksOf.get(scenario)).length)
         .map(({ condition, comment }) => ({ id: condition.id, comment }));
-      return reviewPull(state, number, findings, scenario.review?.reviewer ?? 'npc:reviewer');
+      return withEvents(state, scenario, 'review', reviewPull(state, number, findings, scenario.review?.reviewer ?? 'npc:reviewer'));
     }),
-    mergePull: (sessionId, expectedRevision, number) => update(sessionId, expectedRevision, state =>
-      state.git?.remote ? mergePull(state, number) : fail('NO_REMOTE')),
+    mergePull: (sessionId, expectedRevision, number) => update(sessionId, expectedRevision, (state, { scenario }) =>
+      withEvents(state, scenario, 'merge-pull', state.git?.remote ? mergePull(state, number) : fail('NO_REMOTE'))),
   };
 }

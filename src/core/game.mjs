@@ -8,17 +8,22 @@ const saveLimit = 4 * 1024 * 1024;
 const encoder = new TextEncoder();
 const terminal = new Set(['approved', 'submitted']);
 
+export function curriculumFor(state, pack) {
+  return state?.programmerCurriculum === 2 ? pack.programmerRevision ?? pack : pack;
+}
+
 export function createGame({ mode, pack }) {
   if (!['technical', 'player'].includes(mode)) throw new Error('Invalid mode');
   return {
     packId: pack.id, packVersion: pack.version, revision: 0,
     mode, phase: phases[0], role: null, attempts: {}, artifacts: [],
+    ...(pack.programmerRevision && { programmerCurriculum: 2 }),
     ...(pack.version >= 4 && { trainingTrack: pack.version >= 8 ? 'career' : 'integrated' }),
   };
 }
 
 export function scopedTasks(state, pack) {
-  return pack.tasks.filter(task => task.phase === state.phase &&
+  return curriculumFor(state, pack).tasks.filter(task => task.phase === state.phase &&
     (task.tracks ? task.tracks.includes(state.trainingTrack) : !task.track || task.track === state.trainingTrack) &&
     (task.role === null || task.role === state.role));
 }
@@ -50,6 +55,7 @@ export function available(state, task, pack) {
 
 export function dispatch(state, action, pack) {
   const error = code => ({ code, state, events: [] });
+  pack = curriculumFor(state, pack);
   if (action.expectedRevision !== state.revision) return error('REVISION_CONFLICT');
   const next = copy(state);
   const task = pack.tasks.find(item => item.id === action.taskId);
@@ -279,6 +285,7 @@ export function restore(json, pack) {
     state?.packId !== pack.id || state?.packVersion !== pack.version) throw new Error('PACK_MISMATCH');
   if (!Number.isSafeInteger(state.revision) || state.revision < 0 || save.revision !== state.revision ||
     (pack.version >= 4 && !['legacy', 'integrated', 'career'].includes(state.trainingTrack)) ||
+    (state.programmerCurriculum !== undefined && (state.programmerCurriculum !== 2 || !pack.programmerRevision)) ||
     !phases.includes(state.phase) || !['technical', 'player'].includes(state.mode) ||
     (state.role !== null && !roles.includes(state.role)) ||
     !state.attempts || typeof state.attempts !== 'object' || Array.isArray(state.attempts) ||

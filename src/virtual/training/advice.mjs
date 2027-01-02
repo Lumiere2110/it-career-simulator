@@ -40,3 +40,43 @@ const ADVICE = {
 };
 
 export const adviceFor = code => ADVICE[code] ?? 'うまくいかなかったね。表示された内容を、上から順に読んでみよう。';
+
+// 仮想 Linux は、失敗も本物と同じようにエラーの文で返す。よくある文だけを助言に直す。
+// 知らない文には何も言わない。教材のプログラムがわざと出すエラーを、操作の誤りと取り違えないため。
+const ON_LINUX = [
+  [/^bash: .+: Permission denied$/, 126, '実行の権限がないね。ls -l で x が付いているか見て、必要なら chmod u+x で足そう。'],
+  [/^bash: .+: command not found$/, null, 'そのコマンドは見つからないよ。つづりを確かめて、help で一覧を見てみよう。'],
+  [/: No such file or directory$/, null, line => line.startsWith('mkdir:') ? '途中のフォルダーがまだないよ。上から順に作るか、mkdir -p でまとめて作ろう。' : ADVICE.NOT_FOUND],
+  [/: Not a directory$/, null, ADVICE.NOT_DIRECTORY],
+  [/: Directory not empty$/, null, '中身が残っているフォルダーだよ。ls で中を確かめてから、どうするか決めよう。'],
+  [/: Is a directory$|^cp: -r not specified/, null, ADVICE.IS_DIRECTORY],
+  [/: File exists$/, null, ADVICE.ALREADY_EXISTS],
+  [/^\S+: .+: Permission denied$/, null, ADVICE.PERMISSION_DENIED],
+  [/ are the same file$/, null, ADVICE.SAME_FILE],
+  [/^rm: it is dangerous to operate/, null, ADVICE.REFUSED],
+  [/is not in the sudoers file/, null, '管理者の権限は使えない利用者だよ。sudo なしでできる方法を探そう。'],
+  [/: unbound variable$/, null, 'まだ値を入れていない変数だよ。名前のつづりを確かめよう。'],
+  [/^(bash|sed|awk): .*(syntax error|unterminated)/, null, ADVICE.INVALID_INPUT],
+  [/: (invalid (option|mode|number)|missing (destination file )?operand|too many arguments|検索する文字がありません)/, null, ADVICE.INVALID_ARGUMENT],
+  [/^fatal: not a git repository/, null, ADVICE.NOT_IN_REPOSITORY],
+  [/^fatal: コミットする変更がありません/, null, ADVICE.NOTHING_STAGED],
+  [/^fatal: まだコミットがありません/, null, ADVICE.NO_COMMITS],
+  [/^fatal: .*先に git pull してください/, null, ADVICE.NON_FAST_FORWARD],
+  [/^fatal: .* は保護されています/, null, ADVICE.PROTECTED_BRANCH],
+  [/^fatal: .*解消していない競合/, null, ADVICE.UNMERGED_PATHS],
+  [/^fatal: 統合の途中です/, null, ADVICE.MERGE_IN_PROGRESS],
+  [/^fatal: .*手元の変更が失われる/, null, ADVICE.WOULD_OVERWRITE],
+  [/^fatal: 追加済みの変更があります/, null, ADVICE.DIRTY_INDEX],
+  [/^fatal: '.*' が見つかりません（枝/, null, ADVICE.REVISION_NOT_FOUND],
+  [/^fatal: pathspec /, null, ADVICE.NOT_FOUND],
+  [/^fatal: '.*' はすでにあります/, null, '同じ名前がもうあるよ。git branch で確かめて、別の名前にするか、git switch で切り替えよう。'],
+  [/^fatal: .* の使い方が違うか/, null, ADVICE.INVALID_ARGUMENT],
+];
+// 一番先に起きた失敗について、1つだけ助言する。なければ undefined。
+export function adviceOnOutput({ stderr = '', exitCode = 0 } = {}) {
+  for (const line of stderr.split('\n')) {
+    const found = ON_LINUX.find(([pattern, exit]) => pattern.test(line) && (exit === null || exit === exitCode));
+    if (found) return typeof found[2] === 'function' ? found[2](line) : found[2];
+  }
+  return undefined;
+}

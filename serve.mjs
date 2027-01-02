@@ -42,6 +42,23 @@ const modules = [
   'src/virtual/db/er.mjs', 'src/virtual/db/locks.mjs', 'src/virtual/db/engine-wasm.mjs',
   'src/virtual/db/vendor/sqlite3.mjs', 'src/virtual/training/evaluate-database.mjs', 'src/virtual/training/lesson.mjs', 'src/virtual/training/advice.mjs',
   'src/virtual/db/engine-sqljs.mjs', 'src/virtual/db/statements.mjs',
+  // 自主練習（src/core/practice-lab.mjs）と、その Worker
+  'src/core/practice-lab.mjs', 'src/virtual/browser/practice-worker.mjs', 'src/virtual/browser/sql-client.mjs',
+  'src/virtual/browser/workbench-worker.mjs', 'src/virtual/business/records.mjs', 'src/virtual/completion.mjs',
+  'src/virtual/db/catalog.mjs', 'src/virtual/db/csv.mjs', 'src/virtual/db/design.mjs', 'src/virtual/db/diagnose.mjs',
+  'src/virtual/db/impact.mjs', 'src/virtual/db/roles.mjs', 'src/virtual/db/workbench.mjs',
+  'src/virtual/evaluators.mjs', 'src/virtual/jobs/continuous.mjs', 'src/virtual/jobs/db/changes.mjs',
+  'src/virtual/jobs/db/queries.mjs', 'src/virtual/jobs/db/repairs.mjs', 'src/virtual/jobs/db/templates.mjs',
+  'src/virtual/jobs/git/templates.mjs', 'src/virtual/jobs/index.mjs', 'src/virtual/jobs/kit.mjs',
+  'src/virtual/jobs/os/templates.mjs', 'src/virtual/jobs/sql-checks.mjs', 'src/virtual/jobs/workspace.mjs',
+  'src/virtual/os/accounts.mjs', 'src/virtual/os/archive.mjs', 'src/virtual/os/awk.mjs', 'src/virtual/os/budget.mjs',
+  'src/virtual/os/encoding-tools.mjs', 'src/virtual/os/file-tools.mjs', 'src/virtual/os/kernel.mjs',
+  'src/virtual/os/machine.mjs', 'src/virtual/os/manual.mjs', 'src/virtual/os/options.mjs', 'src/virtual/os/regex.mjs',
+  'src/virtual/os/sed.mjs', 'src/virtual/os/shell.mjs', 'src/virtual/os/syntax.mjs',
+  'src/virtual/os/system-tools.mjs', 'src/virtual/os/text-tools.mjs', 'src/virtual/os/time.mjs',
+  'src/virtual/projects/database.mjs', 'src/virtual/projects/index.mjs', 'src/virtual/projects/kit.mjs',
+  'src/virtual/projects/operations.mjs', 'src/virtual/training/briefs.mjs', 'src/virtual/training/diagnosis.mjs',
+  'src/virtual/training/evaluate-postgres.mjs',
 ];
 for (const file of modules) routes.set('/' + file, [file, 'text/javascript; charset=utf-8']);
 for (const id of ['CT-01', 'CT-02', 'CT-06', 'CT-08', 'DBE-01', 'DBE-02', 'DBE-03', 'DBE-04', 'DBE-05', 'DBE-06', 'DBE-07', 'DBE-09', 'DBE-10', 'DBE-11', 'DBE-12', 'DBE-13', 'DBE-14', 'DBE-15']) {
@@ -50,6 +67,7 @@ for (const id of ['CT-01', 'CT-02', 'CT-06', 'CT-08', 'DBE-01', 'DBE-02', 'DBE-0
     routes.set('/' + file, [file, 'application/json; charset=utf-8']);
   }
 }
+routes.set('/fixtures/programmer-curriculum.json', ['fixtures/programmer-curriculum.json', 'application/json; charset=utf-8']);
 routes.set('/fixtures/trial-lessons.json', ['fixtures/trial-lessons.json', 'application/json; charset=utf-8']);
 routes.set('/fixtures/dbe-variants.json', ['fixtures/dbe-variants.json', 'application/json; charset=utf-8']);
 routes.set('/src/virtual/db/vendor/sqlite3.wasm', ['src/virtual/db/vendor/sqlite3.wasm', 'application/wasm']);
@@ -59,6 +77,12 @@ routes.set('/sqlite/sql-wasm.wasm', ['node_modules/sql.js/dist/sql-wasm.wasm', '
 createServer(async (request, response) => {
   if (request.method === 'GET' && request.url === '/favicon.ico') {
     response.writeHead(204).end();
+    return;
+  }
+  // Free-form SQL stays off unless whoever starts the server opts in (ADR-001).
+  if (request.method === 'GET' && request.url === '/lab-config.json') {
+    response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff' })
+      .end(JSON.stringify({ freeSql: process.env.IT_CAREER_FREE_SQL === '1' }));
     return;
   }
   const entry = request.method === 'GET' && routes.get(request.url);

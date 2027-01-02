@@ -135,6 +135,33 @@
           "feedback": "注文が1件もないときは、退会していない全員が対象です。"
         }
       ]
+    },
+    {
+      "id": "many-customers",
+      "visible": false,
+      "errorHint": "顧客が多いときも、時間の上限までに終わる書き方にしてください。",
+      "setup": [
+        "CREATE TABLE customers (customer_id INTEGER PRIMARY KEY, name TEXT NOT NULL, left_on TEXT);",
+        "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers (customer_id), ordered_on TEXT NOT NULL, status TEXT NOT NULL);",
+        "INSERT INTO customers WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 400) SELECT x, 'C' || x, CASE WHEN x % 50 = 0 THEN '2026-08-01' END FROM n;",
+        "INSERT INTO orders WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 800) SELECT x, CASE WHEN x % 11 = 0 THEN NULL ELSE 1 + x % 400 END, date('2026-01-01', '+' || (x % 365) || ' days'), 'paid' FROM n WHERE 1 + x % 400 NOT IN (7, 50, 123, 399);",
+        "INSERT INTO orders VALUES (9001, 7, '2025-12-31', 'paid'), (9002, 123, '2026-06-01', 'cancelled'), (9003, 123, '2026-06-02', 'cancelled');"
+      ],
+      "checks": [
+        {
+          "type": "result",
+          "columns": ["customer_id", "name"],
+          "rows": [
+            [7, "C7"],
+            [123, "C123"],
+            [399, "C399"]
+          ],
+          "options": {
+            "rowOrder": true
+          },
+          "feedback": "顧客が多いデータで、抜けか余分があります。会員番号のない注文、前の年だけの購入、取り消しだけの顧客を確かめてください。"
+        }
+      ]
     }
   ]
 }

@@ -94,3 +94,16 @@ export function addTrialCurriculum(pack, material, followupEngine) {
   return { ...pack, version: 8, roles: pack.roles.filter(role => primaryRoles.includes(role.id)),
     previousRoles: pack.roles, tasks: catalog, cases: expandedCases, projects };
 }
+
+export function addProgrammerRevision(pack, records) {
+  const replacements = new Map(records.map(record => [record.id, record]));
+  const cases = { ...pack.cases };
+  const tasks = pack.tasks.map(task => {
+    const replacement = replacements.get(task.id);
+    if (!replacement || task.role !== 'programmer') return task;
+    const { cases: examples, ...lesson } = replacement;
+    cases[task.id] = examples;
+    return { ...task, ...lesson };
+  });
+  return { ...pack, programmerRevision: { ...pack, tasks, cases } };
+}

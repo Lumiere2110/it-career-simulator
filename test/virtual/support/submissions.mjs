@@ -104,7 +104,7 @@ export const submissions = {
       [fix(TARGET.replace(" AND status = 'open'", '')), 'sample'], [fix(TARGET.replace('BETWEEN', '>').replace(" AND '2026-12-07'", '')), 'sample'],
       [fix(TARGET.replace("'2026-12-07'", "'2026-12-06'")), 'boundaries'], [fix(TARGET.replace("coupon = 'WINTER10' AND ", '')), 'sample'],
       [`UPDATE orders SET discount = subtotal / 10 WHERE ${TARGET}`, 'procedure'], [fix(TARGET).replace('SELECT * FROM orders; ', ''), 'procedure'],
-      [fix(TARGET).replace('COMMIT', 'ROLLBACK'), 'sample'], [fix(TARGET).replace('COMMIT;', ''), 'sample'],
+      [fix(TARGET.replace("coupon = 'WINTER10'", "coupon LIKE 'WINTER10%'")), 'many-orders'], [fix(TARGET).replace('COMMIT', 'ROLLBACK'), 'sample'], [fix(TARGET).replace('COMMIT;', ''), 'sample'],
       ['BEGIN; UPDATE orders SET discount = 1000 WHERE order_id = 1; UPDATE orders SET discount = 300 WHERE order_id = 4; SELECT * FROM orders; COMMIT', 'boundaries'],
     ],
   },

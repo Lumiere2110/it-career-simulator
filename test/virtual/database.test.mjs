@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { compareResults, diffContents } from '../../src/virtual/db/compare.mjs';
 import { createDatabase, createDbClient } from '../../src/virtual/db/database.mjs';
 import { splitStatements } from '../../src/virtual/db/statements.mjs';
@@ -127,4 +129,40 @@ test('プログラム実行環境の窓口は、1文・パラメーター・回�
   assert.equal(client.query('SELECT 1; SELECT 2').code, 'INVALID_INPUT');
   assert.equal(client.query('SELECT ?', [{}]).code, 'INVALID_INPUT');
   assert.equal(client.query('SELECT 1').code, 'LIMIT_EXCEEDED');
+});
+
+test('長く使っても、実行した文の記録でメモリが増え続けない。評価のときは記録する', () => {
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc');
+  const db = open('CREATE TABLE a (id INTEGER PRIMARY KEY, n TEXT)');
+  const use = times => {
+    for (let n = 0; n < times; n += 1) db.execute(`INSERT INTO a VALUES (${n % 50}, 'x') ON CONFLICT (id) DO UPDATE SET n = '${n}'; SELECT count(*) FROM a`);
+    gc();
+    return process.memoryUsage().heapUsed;
+  };
+  const before = use(2000);
+  assert.ok(use(12_000) - before < 2 * 1024 * 1024);
+  assert.throws(() => db.events(), /recordEvents/);
+  db.recordEvents();
+  db.execute('DELETE FROM a; SELECT 1');
+  assert.deepEqual(db.events().map(({ kind, changes, tables }) => [kind, changes, tables]), [['change', 50, ['a']], ['query', null, []]]);
+});
+
+test('大きすぎる内容は、JavaScript 側に組み立てる前に断る', async () => {
+  const { wasmEngine } = await import('./support/wasm-engine.mjs');
+  let largest = 0;
+  const engine = { ...wasmEngine, open() {
+    const connection = wasmEngine.open();
+    return { ...connection, run(...args) { const result = connection.run(...args); largest = Math.max(largest, JSON.stringify(result.rows).length); return result; } };
+  } };
+  const database = createDatabase(engine);
+  // 約 20 MB。結果の表示には出ないので、実行そのものは成功する。
+  const filled = database.execute("CREATE TABLE big (id INTEGER PRIMARY KEY, body BLOB); WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 20) INSERT INTO big SELECT x, printf('%.*c', 900000, 'a') FROM n");
+  assert.equal(filled.code, 'OK');
+  largest = 0;
+  assert.deepEqual(database.dump(), { code: 'LIMIT_EXCEEDED', dump: null });
+  assert.ok(largest < 2000, `取り出した最大の長さ ${largest}`);
+  assert.equal(database.execute('DELETE FROM big').code, 'OK');
+  assert.equal(database.dump().code, 'OK');
+  database.close();
 });
