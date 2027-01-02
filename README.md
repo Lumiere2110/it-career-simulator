@@ -1,6 +1,6 @@
 # IT Career Simulator
 
-試験版 0.8.1。Node.js 26 で npm ci --ignore-scripts の後に npm start を実行し、ブラウザーで <http://127.0.0.1:4173/> を開く。3DオフィスからPCへ入り、共通研修と3職種の業務を体験できる。
+試験版 0.8.2。Node.js 26 で npm ci --ignore-scripts の後に npm start を実行し、ブラウザーで <http://127.0.0.1:4173/> を開く。3DオフィスからPCへ入り、共通研修と3職種の業務を体験できる。
 
 ```text
 npm ci --ignore-scripts

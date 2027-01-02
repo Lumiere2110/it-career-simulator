@@ -19,7 +19,22 @@ export function validDesktopLayout(raw) {
   return { openApps, focusedId: openApps.includes(raw.focusedId) ? raw.focusedId : 'tasks', geometry };
 }
 
-export function createOfficeShell({ root, getContext }) {
+const preferenceKey = 'it-career-simulator.office-preferences.v1';
+
+function readReducedMotion() {
+  try {
+    const value = JSON.parse(window.localStorage.getItem(preferenceKey));
+    return value?.version === 1 && typeof value.reducedMotion === 'boolean' ? value.reducedMotion : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function createCanvasOffice(canvas, callbacks) {
+  return canvas.getContext('2d') ? createProductionOffice3D(canvas, callbacks) : null;
+}
+
+export function createOfficeShell({ root, getContext, createOffice = createCanvasOffice }) {
   const titleHost = byId('title-game');
   const panels = new Map();
   let mode = 'title';
@@ -42,10 +57,22 @@ export function createOfficeShell({ root, getContext }) {
     });
   }
   let wm;
+  let office;
+  let officeActive = false;
+  function syncOfficeActivity() {
+    const active = mode === 'office' && !document.hidden && document.hasFocus();
+    if (active === officeActive) return;
+    officeActive = active;
+    office?.setActive(active);
+  }
   function navigate(view) {
+    const changed = mode !== view;
     mode = view;
     for (const name of ['title', 'office', 'desktop']) byId(name + '-view').classList.toggle('hidden', name !== view);
-    office?.setActive(view === 'office');
+    syncOfficeActivity();
+    if (view !== 'office' && document.pointerLockElement === canvas) document.exitPointerLock();
+    if (changed && view === 'office') (office ? canvas : byId('office-open-pc')).focus();
+    if (changed && view === 'desktop') byId('desktop-to-office').focus();
     if (view !== 'desktop') {
       byId('app-launcher').classList.add('hidden');
       visual?.stopPlay();
@@ -102,10 +129,9 @@ export function createOfficeShell({ root, getContext }) {
     if (steps.length) mentor.start(steps);
   }
   function openPc() { navigate('desktop'); wm.openApp('tasks'); }
-  let office;
   const canvas = byId('office-canvas');
-  if (canvas.getContext('2d')) {
-    office = createProductionOffice3D(canvas, {
+  try {
+    office = createOffice(canvas, {
       onRoomChange: facility => {
         byId('office-room-badge').textContent = facility.name;
         for (const button of byId('office-room-pills').children) {
@@ -124,25 +150,40 @@ export function createOfficeShell({ root, getContext }) {
           hasFault: false, summary: task?.id ?? '' };
       },
     });
+  } catch {
+    office = null;
   }
+  if (!office) byId('office-stage').classList.add('hidden');
   for (const facility of OFFICE_FACILITIES) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'room-pill';
     button.dataset.goFac = facility.id;
     button.textContent = facility.name;
-    button.onclick = () => office?.teleportToFacility(facility.id);
+    button.disabled = !office;
+    button.onclick = () => office.teleportToFacility(facility.id);
     byId('office-room-pills').append(button);
   }
   const settings = byId('office-low-motion');
-  settings.checked = office?.getSettings().reducedMotion ?? false;
-  settings.onchange = () => office?.updateSettings({ reducedMotion: settings.checked });
+  settings.checked = readReducedMotion() ?? office?.getSettings().reducedMotion ?? false;
+  office?.updateSettings({ reducedMotion: settings.checked });
+  settings.onchange = () => {
+    office?.updateSettings({ reducedMotion: settings.checked });
+    try {
+      window.localStorage.setItem(preferenceKey, JSON.stringify({ version: 1, reducedMotion: settings.checked }));
+    } catch {
+      // The current preference still applies when browser storage is unavailable.
+    }
+  };
+  window.addEventListener('blur', syncOfficeActivity);
+  window.addEventListener('focus', syncOfficeActivity);
+  document.addEventListener('visibilitychange', syncOfficeActivity);
   byId('office-open-pc').onclick = openPc;
   byId('office-mentor').onclick = talkToMentor;
   byId('desktop-to-office').onclick = () => { mentor.stop(); navigate('office'); };
   byId('btn-launcher').onclick = () => byId('app-launcher').classList.toggle('hidden');
   window.addEventListener('keydown', event => {
-    if (!event.altKey || mode === 'title') return;
+    if (!event.altKey || event.repeat || event.isComposing || mode === 'title') return;
     if (event.key.toLowerCase() === 'o') {
       event.preventDefault();
       if (mode === 'office') openPc();
