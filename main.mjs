@@ -437,34 +437,38 @@ function renderWorkspace() {
 }
 
 try {
-  const response = await fetch('./fixtures/foundation-pack.json');
-  if (!response.ok) throw new Error('教材を読み込めませんでした。');
-  const base = await response.json();
-  const lessonsResponse = await fetch('./fixtures/terminal-lessons.json');
-  if (!lessonsResponse.ok) throw new Error('共通研修の教材を読み込めませんでした。');
-  const networkResponse = await fetch('./fixtures/network-lessons.json');
-  if (!networkResponse.ok) throw new Error('仮想ネットワークの教材を読み込めませんでした。');
-  async function loadRecord(id, type) {
-    const response = await fetch('/src/virtual/training/' + type + '/' + id + '.json');
-    if (!response.ok) throw new Error(id + ' の教材を読み込めませんでした。');
+  async function loadJson(url, message) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(message);
     return response.json();
   }
-  const records = new Map(await Promise.all([...integratedIds, ...dbeIds, ...advancedDbeIds].map(async id => [id, {
-    task: await loadRecord(id, 'tasks'), cases: await loadRecord(id, 'cases'),
-  }])));
+  function loadRecord(id, type) {
+    return loadJson('/src/virtual/training/' + type + '/' + id + '.json', id + ' の教材を読み込めませんでした。');
+  }
+  const [base, lessons, network] = await Promise.all([
+    loadJson('./fixtures/foundation-pack.json', '教材を読み込めませんでした。'),
+    loadJson('./fixtures/terminal-lessons.json', '共通研修の教材を読み込めませんでした。'),
+    loadJson('./fixtures/network-lessons.json', '仮想ネットワークの教材を読み込めませんでした。'),
+  ]);
+  const records = new Map(await Promise.all([...integratedIds, ...dbeIds, ...advancedDbeIds].map(async id => {
+    // The browser limits the concurrent fetches on this origin.
+    const task = await loadRecord(id, 'tasks');
+    const cases = await loadRecord(id, 'cases');
+    return [id, { task, cases }];
+  })));
   const sql = await globalThis.initSqlJs({ locateFile: () => '/sqlite/sql-wasm.wasm' });
-  const dbeEngine = await createWasmEngine({
-    wasm: await (await fetch('/src/virtual/db/vendor/sqlite3.wasm')).arrayBuffer(),
-    now: () => performance.now(),
-  });
-  const integrated = addNetworkCareer(createIntegratedPack(base, await lessonsResponse.json(), await networkResponse.json(),
-    records, createSqlJsEngine(sql), {
-      dbeEngine,
-      variants: await (await fetch('/fixtures/dbe-variants.json')).json(),
-    }));
-  const trial = await fetch('/fixtures/trial-lessons.json');
-  if (!trial.ok) throw new Error('試験版教材を読み込めませんでした。');
-  pack = addAdvancedDbe(addTrialCurriculum(integrated, await trial.json(), dbeEngine), records, dbeEngine);
+  const wasmResponse = await fetch('/src/virtual/db/vendor/sqlite3.wasm');
+  if (!wasmResponse.ok) throw new Error('データベースを初期化できませんでした。');
+  const dbeEngine = await createWasmEngine({ wasm: await wasmResponse.arrayBuffer(), now: () => performance.now() });
+  const [variants, trial] = await Promise.all([
+    loadJson('/fixtures/dbe-variants.json', 'データベースの教材を読み込めませんでした。'),
+    loadJson('/fixtures/trial-lessons.json', '試験版教材を読み込めませんでした。'),
+  ]);
+  const integrated = addNetworkCareer(createIntegratedPack(base, lessons, network, records, createSqlJsEngine(sql), {
+    dbeEngine,
+    variants,
+  }));
+  pack = addAdvancedDbe(addTrialCurriculum(integrated, trial, dbeEngine), records, dbeEngine);
   render();
 } catch (error) {
   status.textContent = error.message;
