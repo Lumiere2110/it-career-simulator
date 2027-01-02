@@ -7,7 +7,7 @@
 //   remote: null | { branches: Map, tracking: Map, pulls: [] }
 // }
 // まだコミットのないリポジトリでは、head.branch が branches に存在しない。
-import { allows, childrenOf, fail, isWithin, ok, parentOf, resolvePath } from './fs.mjs';
+import { allows, childrenOf, fail, isWithin, ok, parentOf, resolvePath, stamp } from './fs.mjs';
 import { mergeText, unifiedDiff } from './textdiff.mjs';
 
 const BRANCH = /^(?!.*(\.\.|\/\/|\/$|\.$|\.lock$))[A-Za-z0-9_][A-Za-z0-9_./-]*$/;
@@ -92,9 +92,9 @@ function setWorkFile(state, path, text) {
   if (text !== undefined) {
     const missing = [];
     for (let dir = parentOf(path); !state.nodes.has(dir); dir = parentOf(dir)) missing.push(dir);
-    missing.reverse().forEach(dir => state.nodes.set(dir, { type: 'directory', mode: 0o755 }));
+    missing.reverse().forEach(dir => state.nodes.set(dir, { type: 'directory', mode: 0o755, ...stamp(state) }));
     const old = state.nodes.get(path);
-    state.nodes.set(path, { type: 'file', mode: old?.mode ?? 0o644, text });
+    state.nodes.set(path, { type: 'file', mode: old?.mode ?? 0o644, text, ...stamp(state) });
     return;
   }
   state.nodes.delete(path);
@@ -339,7 +339,7 @@ const subcommands = {
     if (selected.code !== 'OK') return selected;
     for (const path of selected.paths) {
       if (!work.has(path)) git.index.delete(path);
-      else if (!allows(state.nodes.get(path), 'r')) return fail('PERMISSION_DENIED', path);
+      else if (!allows(state.nodes.get(path), 'r', state)) return fail('PERMISSION_DENIED', path);
       else git.index.set(path, work.get(path));
       git.conflicts.delete(path);
     }

@@ -4,8 +4,8 @@ import { createRuntime } from './runtime.mjs';
 import { evaluateSql, explainUnmet, text, workspaceScenario } from './training/evaluate.mjs';
 
 // 端末を使う業務。command の戻り値は src/core の端末と同じ { code, data, state }。
-export function createWorkspaceAdapter(task, cases, { network } = {}) {
-  const runtime = createRuntime({ scenarios: [workspaceScenario(task, cases)], ...(network && { network }) });
+export function createWorkspaceAdapter(task, cases, { network, system } = {}) {
+  const runtime = createRuntime({ scenarios: [workspaceScenario(task, cases)], ...(network && { network }), ...(system && { system }) });
 
   // 1回ごとに復元して破棄する。runtime の中にセッションを残さない。
   function withSession(state, action) {

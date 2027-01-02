@@ -147,7 +147,7 @@ test('保護されたブランチには直接 push できず、承認された P
 
 test('差分と統合の境界', () => {
   assert.match(unifiedDiff('x', 'a', 'a\n'), /-a\n\\ No newline at end of file\n\+a\n/);
-  assert.match(unifiedDiff('x', undefined, 'a\n'), /--- \/dev\/null\n\+\+\+ b\/x\n@@ -0,0 \+1,1 @@/);
+  assert.match(unifiedDiff('x', undefined, 'a\n'), /--- \/dev\/null\n\+\+\+ b\/x\n@@ -0,0 \+1 @@/);
   const labels = { ours: 'o', theirs: 't' };
   assert.deepEqual(mergeText('a\n', 'a\nb\n', 'a\nb\n', labels), { text: 'a\nb\n', conflict: false });
   assert.equal(mergeText('a\nb\n', 'A\nb\n', 'a\nB\n', labels).conflict, true);

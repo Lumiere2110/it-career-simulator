@@ -48,20 +48,24 @@ const checks = {
     pull.source === source && pull.target === target && pull.status === wanted) ?? false,
 };
 
-export function assertCondition(node, seen = new Set(), depth = 1) {
+// extra は、仮想 Linux（os/kernel.mjs）が加える判定。
+export function assertCondition(node, extra = {}, seen = new Set(), depth = 1) {
   if (typeof node?.id !== 'string' || seen.has(node.id)) throw new Error('condition id is missing or duplicated');
   seen.add(node.id);
   if (depth > MAX_DEPTH) throw new Error('condition is nested too deeply: ' + node.id);
   if (node.kind === 'all' || node.kind === 'any') {
     if (!node.conditions?.length) throw new Error('empty condition group: ' + node.id);
-    node.conditions.forEach(child => assertCondition(child, seen, depth + 1));
-  } else if (!Object.hasOwn(checks, node.kind ?? '')) throw new Error('unknown condition kind: ' + node.kind);
+    node.conditions.forEach(child => assertCondition(child, extra, seen, depth + 1));
+    return;
+  }
+  if (node.kind === 'probe' && node.then) assertCondition(node.then, extra, seen, depth + 1);
+  if (!Object.hasOwn(checks, node.kind ?? '') && !Object.hasOwn(extra, node.kind ?? '')) throw new Error('unknown condition kind: ' + node.kind);
 }
 
-export function unmetConditions(node, state) {
-  if (node.kind === 'all') return node.conditions.flatMap(child => unmetConditions(child, state));
+export function unmetConditions(node, state, extra = {}) {
+  if (node.kind === 'all') return node.conditions.flatMap(child => unmetConditions(child, state, extra));
   const met = node.kind === 'any'
-    ? node.conditions.some(child => unmetConditions(child, state).length === 0)
-    : checks[node.kind](state, node);
+    ? node.conditions.some(child => unmetConditions(child, state, extra).length === 0)
+    : (Object.hasOwn(checks, node.kind) ? checks : extra)[node.kind](state, node);
   return met ? [] : [node.id];
 }

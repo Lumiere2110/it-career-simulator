@@ -1,20 +1,15 @@
 import { isIPv4, normalizeHost } from './network.mjs';
 import { createCommit, isBranchName } from './git.mjs';
-import { isWithin, parentOf } from './fs.mjs';
+import { isWithin, parentOf, utf8Length } from './fs.mjs';
 
+export { utf8Length };
+
+// 3 は、仮想 Linux の状態がある保存データ。ない教材は 2 のまま書き、どちらも読める。
 export const SCHEMA_VERSION = 2;
+export const SYSTEM_SCHEMA_VERSION = 3;
 export const LIMITS = { saveBytes: 1024 * 1024, entries: 512, textBytes: 64 * 1024, observations: 128 };
 
 export const userOf = scenario => scenario.user ?? 'trainee';
-
-export function utf8Length(text) {
-  let bytes = 0;
-  for (const char of text) {
-    const code = char.codePointAt(0);
-    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-  }
-  return bytes;
-}
 
 const sorted = map => [...map].sort(([a], [b]) => (a < b ? -1 : 1));
 
@@ -30,8 +25,10 @@ export function serialize({ scenario, revision, state }, network) {
   const { git } = state;
   const body = {
     cwd: state.cwd,
-    nodes: sorted(state.nodes).map(([path, node]) => node.type === 'directory'
-      ? { path, type: node.type, mode: node.mode } : { path, type: node.type, mode: node.mode, text: ref(node.text) }),
+    nodes: sorted(state.nodes).map(([path, node]) => ({
+      path, type: node.type, mode: node.mode, ...(node.type === 'file' && { text: ref(node.text) }),
+      ...(state.system && { uid: node.uid, gid: node.gid, mtime: node.mtime, ...(node.size !== undefined && { size: node.size }), ...(node.target !== undefined && { target: node.target }) }),
+    })),
     git: git && {
       head: git.head, commitNumber: git.commitNumber, branches: sorted(git.branches), index: tree(git.index),
       merge: git.merge, conflicts: [...git.conflicts].sort(),
@@ -42,9 +39,10 @@ export function serialize({ scenario, revision, state }, network) {
     },
     network: { provider: network.id, state: state.network },
     observations: state.observations,
+    ...(state.system && { system: state.system }),
   };
   return JSON.stringify({
-    schemaVersion: SCHEMA_VERSION, scenarioId: scenario.id, scenarioVersion: scenario.version, revision,
+    schemaVersion: state.system ? SYSTEM_SCHEMA_VERSION : SCHEMA_VERSION, scenarioId: scenario.id, scenarioVersion: scenario.version, revision,
     state: { ...body, texts },
   });
 }
@@ -162,18 +160,22 @@ function checkObservation(item, seen) {
   seen.add(key);
 }
 
-function readState(raw, scenario, network) {
-  shape(raw, ['cwd', 'nodes', 'git', 'network', 'observations', 'texts']);
+function readState(raw, scenario, network, system) {
+  shape(raw, ['cwd', 'nodes', 'git', 'network', 'observations', 'texts', ...(system ? ['system'] : [])]);
   need(Array.isArray(raw.texts) && raw.texts.every(isText) && Array.isArray(raw.nodes));
   const readText = number => { need(isCount(number) && number < raw.texts.length); return raw.texts[number]; };
   const nodes = new Map();
   for (const item of raw.nodes) {
     const isFile = item?.type === 'file';
-    shape(item, isFile ? ['path', 'type', 'mode', 'text'] : ['path', 'type', 'mode']);
+    const isLink = Boolean(system) && item?.type === 'symlink';
+    const extra = system ? ['uid', 'gid', 'mtime', ...(isFile && item.size !== undefined ? ['size'] : []), ...(isLink ? ['target'] : [])] : [];
+    shape(item, [...(isFile ? ['path', 'type', 'mode', 'text'] : ['path', 'type', 'mode']), ...extra]);
     need(isPath(item.path) && !nodes.has(item.path) && isCount(item.mode) && item.mode <= 0o777);
-    need(isFile || item.type === 'directory');
-    nodes.set(item.path, isFile
-      ? { type: 'file', mode: item.mode, text: readText(item.text) } : { type: 'directory', mode: item.mode });
+    need(isFile || isLink || item.type === 'directory');
+    need(extra.every(key => key === 'target' ? isText(item.target) && item.target !== '' : isCount(item[key])));
+    nodes.set(item.path, {
+      type: item.type, mode: item.mode, ...(isFile && { text: readText(item.text) }), ...Object.fromEntries(extra.map(key => [key, item[key]])),
+    });
   }
   for (const path of ['/', raw.cwd, ...[...nodes.keys()].map(parentOf)]) need(nodes.get(path)?.type === 'directory');
   need((raw.git === null) === !scenario.git);
@@ -182,8 +184,10 @@ function readState(raw, scenario, network) {
   need(Array.isArray(raw.observations));
   const seen = new Set();
   raw.observations.forEach(item => checkObservation(item, seen));
+  system?.validate(raw.system, scenario);
   return {
-    user: userOf(scenario), cwd: raw.cwd, nodes, git: raw.git && readGit(raw.git, scenario, readText),
+    ...(system && { system: raw.system }),
+    user: system ? raw.system.who.name : userOf(scenario), cwd: raw.cwd, nodes, git: raw.git && readGit(raw.git, scenario, readText),
     network: raw.network.state, observations: raw.observations,
   };
 }
@@ -225,20 +229,21 @@ function readV1State(raw, scenario, network) {
   return state;
 }
 
-export function deserialize(json, findScenario, network) {
+export function deserialize(json, findScenario, network, system) {
   if (typeof json !== 'string' || json.length > LIMITS.saveBytes || utf8Length(json) > LIMITS.saveBytes) {
     return { code: 'INVALID_SAVE' };
   }
   try {
     const raw = JSON.parse(json);
     need(raw !== null && typeof raw === 'object' && Number.isInteger(raw.schemaVersion));
-    if (raw.schemaVersion !== 1 && raw.schemaVersion !== SCHEMA_VERSION) return { code: 'UNSUPPORTED_SAVE_VERSION' };
+    if (![1, SCHEMA_VERSION, SYSTEM_SCHEMA_VERSION].includes(raw.schemaVersion)) return { code: 'UNSUPPORTED_SAVE_VERSION' };
     need(!hasDuplicateKeys(json));
     shape(raw, ['schemaVersion', 'scenarioId', 'scenarioVersion', 'revision', 'state']);
     need(typeof raw.scenarioId === 'string' && isCount(raw.scenarioVersion) && isCount(raw.revision));
     const scenario = findScenario(raw.scenarioId, raw.scenarioVersion);
     if (!scenario) return { code: 'SCENARIO_MISMATCH' };
-    const state = (raw.schemaVersion === 1 ? readV1State : readState)(raw.state, scenario, network);
+    need(Boolean(scenario.system) === (raw.schemaVersion === SYSTEM_SCHEMA_VERSION));
+    const state = (raw.schemaVersion === 1 ? readV1State : readState)(raw.state, scenario, network, scenario.system && system);
     const session = { scenario, revision: raw.revision, state };
     need(withinLimits(state, serialize(session, network)));
     return { code: 'OK', session };
