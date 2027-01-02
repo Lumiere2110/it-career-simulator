@@ -9,6 +9,16 @@ import { setTimeout as delay } from 'node:timers/promises';
 export async function verifyOfficeDesktopRoundTrip(evaluate) {
   assert.equal(await evaluate('document.activeElement.id'), 'office-canvas');
 
+  const dialogue = await evaluate(`(() => {
+    document.querySelector('#office-mentor').click();
+    const panel = document.querySelector('#office-dialogue');
+    const visible = !panel.classList.contains('hidden');
+    const desktopHidden = document.querySelector('#desktop-view').classList.contains('hidden');
+    document.querySelector('#office-dialogue-close').click();
+    return { visible, desktopHidden, closed: panel.classList.contains('hidden'), focus: document.activeElement.id };
+  })()`);
+  assert.deepEqual(dialogue, { visible: true, desktopHidden: true, closed: true, focus: 'office-canvas' });
+
   const desktop = await evaluate(`(() => {
     document.querySelector('#office-open-pc').click();
     return {
@@ -99,7 +109,7 @@ async function playOffice(evaluate, input) {
   assert.equal(await evaluate('document.activeElement.id'), 'office-canvas');
 }
 
-export async function runProductionOfficeContract({ navigate, evaluate, preload, input }) {
+export async function runProductionOfficeContract({ navigate, evaluate, preload, input, activate }) {
   const server = spawn(process.execPath, [fileURLToPath(new URL('../../serve.mjs', import.meta.url))], {
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
@@ -111,10 +121,16 @@ export async function runProductionOfficeContract({ navigate, evaluate, preload,
     ]);
     const url = String(output[0]).trim();
     assert.equal(url, 'http://127.0.0.1:4173/');
+    const cold = Boolean(process.env.OFFICE_COLD_START);
+    const titleDwell = Number(process.env.OFFICE_TITLE_DWELL_MS ?? 0);
+    assert.ok(Number.isFinite(titleDwell) && titleDwell >= 0 && titleDwell <= 5000);
     const startGame = `(() => {
       const button = [...document.querySelectorAll('#title-view button')]
         .find(element => element.textContent.trim() === '新規ゲーム');
       if (!button) return false;
+      if (performance.getEntriesByName('qa-title-ready').length === 0) performance.mark('qa-title-ready');
+      if (${cold} && performance.now() - performance.getEntriesByName('qa-title-ready')[0].startTime < ${titleDwell}) return false;
+      performance.mark('qa-new-game-click');
       button.click();
       return true;
     })()`;
@@ -122,20 +138,54 @@ export async function runProductionOfficeContract({ navigate, evaluate, preload,
       await navigate(url);
       if (process.env.OFFICE_PROFILE || input) await delay(800);
       for (let attempt = 0; attempt < 50; attempt++) {
-        if (await evaluate(startGame)) return;
+        if (!cold || await evaluate('document.hasFocus() && !document.hidden')) {
+          if (await evaluate(startGame)) return;
+        } else if (activate) {
+          await activate();
+        }
         await delay(100);
       }
       assert.fail('Production title screen did not start a new game');
     }
-    if (process.env.OFFICE_PROFILE) {
+    if (process.env.OFFICE_PROFILE || cold) {
       await preload('(' + installOfficeWebGLProbe.toString() + ')()');
-      if (!input) {
+      if (!input && !cold) {
         // Headless Firefox can expose a visible document without desktop focus.
         // Enable rendering for the timing run only; the headed input test uses real focus.
         await preload('document.hasFocus = () => true');
       }
     }
     await openNewGame();
+    if (cold) {
+      assert.equal(await evaluate('document.hasFocus() && !document.hidden'), true);
+      for (let attempt = 0; attempt < 50; attempt++) {
+        const sample = await evaluate('window.readOfficeWebGLProbe?.()');
+        if (sample) {
+          console.log('OFFICE_COLD_DRAW:', JSON.stringify({
+            renderMs: Math.round(sample.renderMs),
+            navigationToTitleMs: Math.round(sample.navigationToTitleMs),
+            titleToOfficeMs: Math.round(sample.titleToOfficeMs),
+            clickToOfficeMs: Math.round(sample.clickToOfficeMs),
+            shaderPrepMs: sample.shaderPrepMs,
+            shaderPrepSubmitMs: sample.shaderPrepSubmitMs,
+            shaderPrepBeforeTitle: sample.shaderPrepBeforeTitle,
+            shaderPrepStarted: sample.shaderPrepStarted,
+            parallelCompileSupported: sample.parallelCompileSupported,
+            bufferUploads: sample.groups.geometry?.byMethod.bufferData?.calls ?? 0,
+            drawCalls: sample.groups.draws?.calls ?? 0,
+            shadowMs: Math.round(sample.shadowMs),
+            colorSubmitMs: Math.round(sample.colorSubmitMs),
+            syncWebGLMs: Math.round(Object.values(sample.groups).reduce((total, group) => total + group.ms, 0)),
+            slowWebGLMethods: Object.values(sample.groups).flatMap(group => Object.entries(group.byMethod))
+              .sort((a, b) => b[1].ms - a[1].ms).slice(0, 4)
+              .map(([name, data]) => [name, Math.round(data.ms)]),
+          }));
+          return;
+        }
+        await delay(100);
+      }
+      assert.fail('Fresh browser did not render the office');
+    }
     assert.equal(await evaluate('Boolean(document.querySelector("#office-canvas").getContext("webgl2"))'), true);
     if (process.env.OFFICE_PROFILE || input) await delay(1000);
     if (input) {
@@ -153,6 +203,24 @@ export async function runProductionOfficeContract({ navigate, evaluate, preload,
       )));
     }
     await verifyOfficeDesktopRoundTrip(evaluate);
+    if (process.env.OFFICE_PROFILE_REPEATS) {
+      const samples = [];
+      for (let i = 0; i < 5; i++) {
+        await openNewGame();
+        let sample;
+        for (let attempt = 0; attempt < 50 && !sample; attempt++) {
+          sample = await evaluate('window.readOfficeWebGLProbe?.()');
+          if (!sample) await delay(100);
+        }
+        assert.ok(sample, 'Initial office draw did not finish during the benchmark');
+        samples.push({
+          renderMs: Math.round(sample.renderMs),
+          bufferUploads: sample.groups.geometry?.byMethod.bufferData?.calls ?? 0,
+          drawCalls: sample.groups.draws?.calls ?? 0,
+        });
+      }
+      console.log('OFFICE_FIRST_DRAW_SERIES:', JSON.stringify(samples));
+    }
     await preload(`(() => {
       const getContext = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (...args) {
@@ -176,21 +244,26 @@ export function installOfficeWebGLProbe() {
     draws: ['drawElements', 'drawElementsInstanced', 'drawArrays', 'drawArraysInstanced', 'clear'],
   };
   let first;
-  for (const [group, methods] of Object.entries(groups)) {
-    for (const name of methods) {
-      const proto = WebGL2RenderingContext.prototype;
-      const original = proto[name];
-      if (typeof original !== 'function') continue;
-      proto[name] = function (...args) {
-        if (first || this.canvas.id !== 'office-canvas') return original.apply(this, args);
-        const start = performance.now();
-        try {
-          return original.apply(this, args);
-        } finally {
-          calls.push({ group, name, start, duration: performance.now() - start });
-        }
-      };
+  const categories = new Map(Object.entries(groups).flatMap(([group, methods]) => methods.map(name => [name, group])));
+  const contextPrototype = WebGL2RenderingContext.prototype;
+  const methods = new Set();
+  for (let proto = contextPrototype; proto && proto !== Object.prototype; proto = Object.getPrototypeOf(proto)) {
+    for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(proto))) {
+      if (name !== 'constructor' && typeof descriptor.value === 'function') methods.add(name);
     }
+  }
+  for (const name of methods) {
+    const original = contextPrototype[name];
+    const group = categories.get(name) ?? 'other';
+    contextPrototype[name] = function (...args) {
+      if (first || this.canvas.id !== 'office-canvas') return original.apply(this, args);
+      const start = performance.now();
+      try {
+        return original.apply(this, args);
+      } finally {
+        calls.push({ group, name, start, duration: performance.now() - start });
+      }
+    };
   }
   window.readOfficeWebGLProbe = () => {
     first ??= performance.getEntriesByName('office-first-render').at(-1);
@@ -205,6 +278,21 @@ export function installOfficeWebGLProbe() {
       method.calls++;
       method.ms += duration;
     }
-    return { renderMs: first.duration, groups: summaries };
+    const duration = name => performance.getEntriesByName(name).at(-1)?.duration ?? 0;
+    return {
+      renderMs: first.duration,
+      navigationToTitleMs: performance.getEntriesByName('qa-title-ready').at(-1)?.startTime ?? 0,
+      titleToOfficeMs: first.startTime + first.duration - (performance.getEntriesByName('qa-title-ready').at(-1)?.startTime ?? 0),
+      clickToOfficeMs: first.startTime + first.duration - (performance.getEntriesByName('qa-new-game-click').at(-1)?.startTime ?? 0),
+      shaderPrepMs: Math.round(duration('office-shader-prep')),
+      shaderPrepSubmitMs: Math.round(duration('office-shader-prep-submit')),
+      shaderPrepBeforeTitle: (performance.getEntriesByName('office-shader-prep-start').at(-1)?.startTime ?? Infinity) <
+        (performance.getEntriesByName('qa-title-ready').at(-1)?.startTime ?? 0),
+      shaderPrepStarted: performance.getEntriesByName('office-shader-prep-start').length > 0,
+      parallelCompileSupported: performance.getEntriesByName('office-parallel-shader-extension').length > 0,
+      shadowMs: duration('office-first-shadow'),
+      colorSubmitMs: duration('office-first-color-submit'),
+      groups: summaries,
+    };
   };
 }

@@ -132,6 +132,19 @@ async function main() {
       : tree.contexts.find(item => item.url === 'about:blank')?.context ??
         (await bidi.send('browsingContext.create', { type: 'tab' })).context;
 
+    if (process.env.OFFICE_COLD_START) {
+      await bidi.send('browsingContext.setViewport', { context: ctx, viewport: { width: 1280, height: 820, devicePixelRatio: 1 } });
+      await runProductionOfficeContract({
+        navigate: async url => {
+          await bidi.send('browsingContext.navigate', { context: ctx, url, wait: 'complete' });
+          await bidi.send('browsingContext.activate', { context: ctx });
+        },
+        evaluate: expr => bidi.evalJs(ctx, expr),
+        preload: source => bidi.send('script.addPreloadScript', { functionDeclaration: '() => { ' + source + ' }' }),
+      });
+      return;
+    }
+
     if (process.env.OFFICE_PROFILE) {
       await bidi.send('script.addPreloadScript', { functionDeclaration: installOfficeWebGLProbe.toString() });
     }
@@ -260,6 +273,9 @@ async function main() {
       .map(e => e.params.text);
     assert.deepEqual(ffErrors, [], `Firefox console errors: ${ffErrors.join('; ')}`);
 
+    if (process.env.OFFICE_PROFILE_REPEATS) {
+      await bidi.send('browsingContext.setViewport', { context: ctx, viewport: { width: 1280, height: 820, devicePixelRatio: 1 } });
+    }
     await runProductionOfficeContract({
       navigate: async url => {
         await bidi.send('browsingContext.navigate', { context: ctx, url, wait: 'complete' });

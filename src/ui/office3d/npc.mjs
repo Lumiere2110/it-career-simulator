@@ -3,7 +3,7 @@
 
 import * as THREE from '../vendor/three.module.min.mjs';
 
-function createHumanoid({ shirtHex, pantsHex, hairHex, tieHex = null }) {
+function createHumanoid(geometry, { shirtHex, pantsHex, hairHex, tieHex = null }) {
   const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c7a5, roughness: 0.65 });
   const shirtMat = new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.72 });
   const pantsMat = new THREE.MeshStandardMaterial({ color: pantsHex, roughness: 0.8 });
@@ -15,19 +15,19 @@ function createHumanoid({ shirtHex, pantsHex, hairHex, tieHex = null }) {
   root.add(body);
 
   // 骨盤・胴体
-  const hips = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.22), pantsMat);
+  const hips = new THREE.Mesh(geometry.hips, pantsMat);
   hips.position.y = 0.86;
   hips.castShadow = true;
   body.add(hips);
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.24), shirtMat);
+  const torso = new THREE.Mesh(geometry.torso, shirtMat);
   torso.position.y = 1.2;
   torso.castShadow = true;
   body.add(torso);
 
   if (tieHex) {
     const tie = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06, 0.34, 0.02),
+      geometry.tie,
       new THREE.MeshStandardMaterial({ color: tieHex, roughness: 0.6 }),
     );
     tie.position.set(0, 1.22, 0.13);
@@ -37,20 +37,20 @@ function createHumanoid({ shirtHex, pantsHex, hairHex, tieHex = null }) {
   // 頭部ピボット（会話時の視線・頷き用）
   const headPivot = new THREE.Group();
   headPivot.position.set(0, 1.5, 0);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.08, 8), skinMat);
+  const neck = new THREE.Mesh(geometry.neck, skinMat);
   neck.position.y = 0.02;
   headPivot.add(neck);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 14, 12), skinMat);
+  const head = new THREE.Mesh(geometry.head, skinMat);
   head.position.y = 0.16;
   head.castShadow = true;
   headPivot.add(head);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.142, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+  const hair = new THREE.Mesh(geometry.hair, hairMat);
   hair.position.set(0, 0.18, -0.01);
   headPivot.add(hair);
   // 目（正面 +Z 向き）
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
   for (const ex of [-0.045, 0.045]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 6), eyeMat);
+    const eye = new THREE.Mesh(geometry.eye, eyeMat);
     eye.position.set(ex, 0.17, 0.124);
     headPivot.add(eye);
   }
@@ -60,17 +60,17 @@ function createHumanoid({ shirtHex, pantsHex, hairHex, tieHex = null }) {
   const makeArm = side => {
     const shoulder = new THREE.Group();
     shoulder.position.set(side * 0.27, 1.4, 0);
-    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.3, 0.11), shirtMat);
+    const upper = new THREE.Mesh(geometry.upperArm, shirtMat);
     upper.position.y = -0.14;
     upper.castShadow = true;
     shoulder.add(upper);
 
     const elbow = new THREE.Group();
     elbow.position.set(0, -0.28, 0);
-    const lower = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.26, 0.095), shirtMat);
+    const lower = new THREE.Mesh(geometry.lowerArm, shirtMat);
     lower.position.y = -0.12;
     elbow.add(lower);
-    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.08), skinMat);
+    const hand = new THREE.Mesh(geometry.hand, skinMat);
     hand.position.y = -0.27;
     elbow.add(hand);
     shoulder.add(elbow);
@@ -84,16 +84,16 @@ function createHumanoid({ shirtHex, pantsHex, hairHex, tieHex = null }) {
   const makeLeg = side => {
     const hip = new THREE.Group();
     hip.position.set(side * 0.11, 0.82, 0);
-    const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.42, 0.14), pantsMat);
+    const thigh = new THREE.Mesh(geometry.thigh, pantsMat);
     thigh.position.y = -0.2;
     thigh.castShadow = true;
     hip.add(thigh);
     const knee = new THREE.Group();
     knee.position.set(0, -0.4, 0);
-    const shin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.38, 0.12), pantsMat);
+    const shin = new THREE.Mesh(geometry.shin, pantsMat);
     shin.position.y = -0.18;
     knee.add(shin);
-    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.07, 0.22), shoeMat);
+    const shoe = new THREE.Mesh(geometry.shoe, shoeMat);
     shoe.position.set(0, -0.38, 0.04);
     knee.add(shoe);
     hip.add(knee);
@@ -112,6 +112,22 @@ function lerpAngle(a, b, t) {
 }
 
 export function createOfficeNpcs(scene, interactablesOut) {
+  // Leave materials and transforms on each rig; the unmodified vertices are shared.
+  const geometry = {
+    hips: new THREE.BoxGeometry(0.36, 0.16, 0.22),
+    torso: new THREE.BoxGeometry(0.42, 0.52, 0.24),
+    tie: new THREE.BoxGeometry(0.06, 0.34, 0.02),
+    neck: new THREE.CylinderGeometry(0.055, 0.06, 0.08, 8),
+    head: new THREE.SphereGeometry(0.135, 14, 12),
+    hair: new THREE.SphereGeometry(0.142, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    eye: new THREE.SphereGeometry(0.014, 6, 6),
+    upperArm: new THREE.BoxGeometry(0.11, 0.3, 0.11),
+    lowerArm: new THREE.BoxGeometry(0.095, 0.26, 0.095),
+    hand: new THREE.BoxGeometry(0.08, 0.08, 0.08),
+    thigh: new THREE.BoxGeometry(0.14, 0.42, 0.14),
+    shin: new THREE.BoxGeometry(0.12, 0.38, 0.12),
+    shoe: new THREE.BoxGeometry(0.12, 0.07, 0.22),
+  };
   const npcs = [];
 
   const registerNpc = (rig, meta) => {
@@ -124,7 +140,7 @@ export function createOfficeNpcs(scene, interactablesOut) {
   };
 
   // 1. 上司（佐藤）：上司席で着席・PC作業 / プレイヤー接近や障害発生時は立ち上がって向き直る
-  const mentorRig = createHumanoid({ shirtHex: 0x2c4a70, pantsHex: 0x1e293b, hairHex: 0x27272a, tieHex: 0x991b1b });
+  const mentorRig = createHumanoid(geometry, { shirtHex: 0x2c4a70, pantsHex: 0x1e293b, hairHex: 0x27272a, tieHex: 0x991b1b });
   mentorRig.root.position.set(-9.35, 0, 3.2);
   mentorRig.root.rotation.y = Math.PI / 2;
   scene.add(mentorRig.root);
@@ -142,7 +158,7 @@ export function createOfficeNpcs(scene, interactablesOut) {
   });
 
   // 2. 同僚A（PG担当）：チーム席で着席＆キーボード入力アニメーション
-  const pgRig = createHumanoid({ shirtHex: 0x3b6e5c, pantsHex: 0x334155, hairHex: 0x1c1917 });
+  const pgRig = createHumanoid(geometry, { shirtHex: 0x3b6e5c, pantsHex: 0x334155, hairHex: 0x1c1917 });
   pgRig.root.position.set(-1.1, 0, -4.45);
   pgRig.root.rotation.y = Math.PI;
   scene.add(pgRig.root);
@@ -160,7 +176,7 @@ export function createOfficeNpcs(scene, interactablesOut) {
   });
 
   // 3. 同僚B（DB/インフラ担当）：中央通路〜検証ラボ前を巡回歩行し、話しかけられると立ち止まって向き直る
-  const dbRig = createHumanoid({ shirtHex: 0x4b5563, pantsHex: 0x1f2937, hairHex: 0x292524, tieHex: 0x2563eb });
+  const dbRig = createHumanoid(geometry, { shirtHex: 0x4b5563, pantsHex: 0x1f2937, hairHex: 0x292524, tieHex: 0x2563eb });
   const waypoints = [
     { x: 1.6, z: -2.6, pause: 3.2 },
     { x: 1.6, z: 1.8, pause: 2.5 },
@@ -283,13 +299,15 @@ export function createOfficeNpcs(scene, interactablesOut) {
   }
 
   function dispose() {
+    const materials = new Set();
     for (const npc of npcs) {
       npc.rig.root.traverse(obj => {
-        if (obj.geometry) obj.geometry.dispose();
-        if (obj.material) obj.material.dispose();
+        if (obj.material) materials.add(obj.material);
       });
       scene.remove(npc.rig.root);
     }
+    for (const meshGeometry of Object.values(geometry)) meshGeometry.dispose();
+    for (const material of materials) material.dispose();
   }
 
   return {
