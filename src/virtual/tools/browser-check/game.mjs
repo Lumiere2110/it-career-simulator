@@ -33,15 +33,15 @@ const server = createServer((request, response) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 
 const stop = launch(process.argv[2], `http://127.0.0.1:${server.address().port}/`);
-const timer = setTimeout(() => finish(null), 90_000);
+const timer = setTimeout(() => finish(null), 300_000);
 const report = await finished;
 clearTimeout(timer);
 stop();
 server.close();
 server.closeAllConnections();
 
-if (!report) { console.error('90 秒以内に結果が返りませんでした。'); process.exit(1); }
-console.log(report.agent + (report.improved ? '（training-ui.patch を当てたゲーム）' : '') + (report.freeQuery ? '（free-query.patch を当てたゲーム）' : ''));
+if (!report) { console.error('5 分以内に結果が返りませんでした。'); process.exit(1); }
+console.log(report.agent + (report.improved ? '（training-ui.patch を当てたゲーム）' : '') + (report.sqlOpen ? '（自由入力の SQL を許可）' : '') + (report.freeQuery ? '（free-query.patch を当てたゲーム）' : ''));
 for (const { name, passed, error, ms } of report.results) console.log(`${passed ? '成功' : '失敗'} ${name} ${ms}ms${error ? '\n     ' + error : ''}`);
 const problems = [...missing, ...report.problems];
 for (const problem of problems) console.log(`失敗 ページのエラー: ${problem}`);

@@ -254,6 +254,201 @@ const teamwork = (mode, slot, prepare, finish) => [
     await finish?.();
   }],
 ];
+
+// 共通研修の後。配属、専門研修、DB エンジニアの実務を、画面の操作だけで最後まで進める。
+const operation = name => text => JSON.stringify({ ...JSON.parse(text), operation: name });
+const choose = (label, value, scope) => {
+  const control = reach(one([...scope.querySelectorAll('select')].filter(item => shown(item) && squash(item.closest('label').firstChild.textContent) === label), label), label);
+  control.value = value;
+  if (control.value !== value) throw new Error(`「${label}」に ${value} がありません`);
+  control.dispatchEvent(new Event('change', { bubbles: true }));
+};
+const PLANS = {
+  'DBE-01': [{ 注文の対象: 'active', 明細がない注文: 'include', 注文件数の数え方: 'orders' }, { 注文件数の数え方: 'rows' }],
+  'DBE-05': [{ 会員のメールアドレス: 'unique', 本の在庫数: 'nonnegative', '貸出中の会員・本の削除': 'restrict', 返却日: 'ordered' }, { 本の在庫数: 'positive' }],
+  'DBE-07': [{ 対象注文: 'open', 割引額の計算: 'subtotal', 変更手順: 'verify' }, { 変更手順: 'rollback' }],
+};
+const plansOf = id => PLANS[id] ?? [{ 実行案: '1' }, { 実行案: '0' }];
+const plan = async values => { const scope = await app('SQL管理'); for (const [label, value] of Object.entries(values)) choose(label, value, scope); return scope; };
+const DBE = ['01', '02', '03', '04', '05', '06', '07', '09', '10', '11', '12', '13', '14', '15'].map(number => 'DBE-' + number);
+const career = [
+  ...edited('CT-09', 'コードエディター', '作業領域', text => text, [/設定項目を確認/], operation('assert-boundaries')),
+  ...edited('CT-10', 'コードエディター', '作業領域', text => text, [/設定項目を確認/], operation('report-summary')),
+  ['配属: DB エンジニアを選び、専門研修に合格して、実務へ進む', async () => {
+    await load('1');
+    const scope = windowOf('業務管理');
+    await press('次の段階へ', scope);
+    await press('データベースエンジニア', scope);
+    await press('次の段階へ', scope);
+    await openTask('DBE-S01', '未着手');
+    await press('開始', scope);
+    await fill('コードエディター', '作業領域', operation('report-summary'));
+    await submit('提出');
+    await says('提出・レビュー', /評価 合格/);
+    await press('次の段階へ', await app('業務管理'));
+    if ([...scope.querySelectorAll('button')].some(item => item.textContent.startsWith('DBE-08'))) throw new Error('公開を保留している DBE-08 が出ています');
+    await save();
+  }],
+  ...DBE.flatMap((id, index) => [[`${id}: 誤った計画が差し戻される`, async () => {
+    const [right, wrong] = plansOf(id);
+    await load('1');
+    // DBE-11 と 13 は枝分かれなので、次の業務を止めない。
+    const next = DBE.slice(index + 1).find(item => !['DBE-11', 'DBE-13'].includes(item));
+    if (next && !['DBE-11', 'DBE-13'].includes(id)) await openTask(next, '未解放');
+    await openTask(id, '未着手');
+    await press('開始', windowOf('業務管理'));
+    await press('選択したSQLを実行', await plan({ ...right, ...wrong }));
+    await says('SQL管理', /SQL 実行結果 /);
+    await submit('提出');
+    await says('提出・レビュー', /評価 要修正/);
+    await save();
+  }], [`${id}: ページを読み込み直し、正しい計画で合格する`, async () => {
+    await load('1');
+    await openTask(id, '要修正');
+    await plan(plansOf(id)[0]);
+    await approve(id);
+  }]]),
+];
+
+// 自主練習。業務の記録と保存データには、何も残らない。
+const LAB = '練習用の端末';
+async function lab(kind, key) {
+  const scope = await app('業務管理');
+  choose('種類', kind, scope);
+  choose('業務', key, scope);
+  await press('この練習を始める', scope);
+}
+async function labRun(...list) {
+  await app('ターミナル');
+  for (const line of list) { type(LAB, line, windowOf('ターミナル')); await press('コマンドを実行', windowOf('ターミナル')); }
+  return windowOf('ターミナル').querySelector('pre').textContent;
+}
+async function write(path, text) {
+  const scope = await app('ファイル管理');
+  type('練習用ファイルのパス', path, scope);
+  type('練習用ファイルの内容', text, await app('コードエディター'));
+  await press('練習用ファイルを保存', windowOf('コードエディター'));
+  if (status()) throw new Error('保存できません: ' + status());
+}
+const graded = async pattern => { await press('練習を提出', await app('提出・レビュー')); await says('提出・レビュー', pattern); };
+const practiceStages = [
+  ['自主練習: 通常の進行では、自由入力の SQL を選べず、仮想 Linux の業務に合格できる', async () => {
+    await load('1');
+    const scope = await app('業務管理');
+    await press('自主練習を開く', scope);
+    await says('業務管理', /練習を選ぶ/);
+    if (named('注意を読んで、自由入力の SQL を使う', document).length || scope.querySelector('option[value="sql"]')) throw new Error('通常の進行で、自由入力の SQL を使えます');
+    await lab('os', 'X-OS-08');
+    await graded(/評価 要修正/);
+    expectText(await labRun('systemctl status catalog'), 'catalog');
+    type(LAB, 'sudo journa', windowOf('ターミナル'));
+    const input = windowOf('ターミナル').querySelector('input');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    if (input.value !== 'sudo journalctl ') throw new Error('補完されません: ' + input.value);
+    await labRun('sudo journalctl -u catalog', "sudo sed -i 's/^cache_mb=0/cache_mb=256/' /etc/catalog/catalog.conf", 'sudo systemctl restart catalog', 'sleep 1h', 'systemctl is-active catalog; free -m');
+    await graded(/評価 合格/);
+    await press('業務に戻る', await app('業務管理'));
+    await openTask('DBE-15', '承認済み');
+  }],
+  ['自主練習: Git の業務を、端末、エディター、PR の画面で合格する', async () => {
+    await load('1');
+    await press('自主練習を開く', windowOf('業務管理'));
+    await says('業務管理', /練習を選ぶ/);
+    await lab('git', 'X-GIT-04');
+    await labRun('git switch -c feature/print');
+    await write('settings.txt', 'print=on\n');
+    await labRun("git commit -am '印刷を有効にする'", 'git push -u origin feature/print');
+    const scope = await app('Git管理');
+    type('PR の題名', '印刷を有効にする', scope);
+    choose('変更したブランチ', 'feature/print', scope);
+    await press('PR を作る', scope);
+    await press('PR 1 の差分を見る', windowOf('Git管理'));
+    await says('Git管理', /print=on/);
+    await press('PR 1 のレビューを頼む', windowOf('Git管理'));
+    await says('Git管理', /changes_requested/);
+    await press('PR 1 を統合する', windowOf('Git管理'));
+    expectText(status(), 'REVIEW_REQUIRED');
+    await labRun("echo 'print_limit=30' >> settings.txt", "echo '- 印刷を有効にした' >> CHANGELOG.md", "git commit -am '指摘を反映'", 'git push');
+    await press('PR 1 のレビューを頼む', await app('Git管理'));
+    await press('PR 1 を統合する', windowOf('Git管理'));
+    await says('Git管理', /merged/);
+    await graded(/評価 合格/);
+  }],
+  ['自主練習: 許可したときだけ、注意に同意して、自由入力の SQL で業務を解き、止まらない SQL から復帰する', async () => {
+    await load('2');
+    await press('自主練習を開く', windowOf('業務管理'));
+    await says('業務管理', /練習を選ぶ/);
+    if (windowOf('業務管理').querySelector('option[value="sql"]')) throw new Error('同意の前に、自由入力の SQL を選べます');
+    // ふつうに起動したサーバーでは、技術検証モードでも、同意のボタンそのものが出ない。
+    progress.sqlOpen = (await (await fetch('/lab-config.json')).json()).freeSql;
+    if (!progress.sqlOpen) { if (named('注意を読んで、自由入力の SQL を使う', document).length) throw new Error('許可していないのに、自由入力の SQL を使えます'); return; }
+    await press('注意を読んで、自由入力の SQL を使う', windowOf('業務管理'));
+    await lab('sql', 'X-DB-01');
+    const sql = text => type('提出する SQL', text, windowOf('SQL管理'));
+    const look = async (name, pattern) => { await until(() => status() !== '実行しています。', () => '前の SQL が終わりません'); await press(name, windowOf('SQL管理')); await until(() => status() !== '実行しています。', () => 'SQL が終わりません'); await says('SQL管理', pattern); };
+    sql("DELETE FROM loans");
+    await look('変わる行を先に調べる', /WHERE/);
+    await look('練習用データで実行', /変更 \d+ 行/);
+    sql('SELECT count(*) AS left_rows FROM loans');
+    await look('練習用データで実行', /left_rows\s*0/);
+    sql("ATTACH 'x' AS y");
+    await look('練習用データで実行', /使えません|許可|実行できません|できない/);
+    sql('WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT max(x) FROM n');
+    await look('練習用データで実行', /時間/);
+    sql('SELECT count(*) AS left_rows FROM loans');
+    await look('練習用データで実行', /left_rows\s*0/);
+    sql("SELECT m.month, g.name, COALESCE(SUM(l.copies), 0) AS total FROM months m CROSS JOIN genres g LEFT JOIN loans l ON l.genre_id = g.id AND substr(l.loaned_on, 1, 7) = m.month GROUP BY m.month, g.id, g.name ORDER BY m.month, g.id");
+    await graded(/評価 合格/);
+  }],
+  ['自主練習: SQL を入力せずに、DB の構造とデータを調べ、CSV を入れて元に戻す', async () => {
+    await load('1');
+    await press('自主練習を開く', windowOf('業務管理'));
+    await says('業務管理', /練習を選ぶ/);
+    await lab('db', 'X-DB-01');
+    await says('SQL管理', /データベース管理/);
+    if (/提出する SQL/.test(windowOf('SQL管理').innerText) || named('練習を提出', document).length) throw new Error('SQL を入力できます');
+    const look = async (name, pattern) => { await press(name, windowOf('SQL管理')); await until(() => status() !== '実行しています。', () => 'DB の操作が終わりません'); await says('SQL管理', pattern); };
+    await look('表と索引の一覧', /genres/);
+    type('表の名前', 'genres', windowOf('SQL管理'));
+    await look('表の中身', /文学/);
+    type('取り込む CSV', 'id,name\n9,音楽\n', windowOf('SQL管理'));
+    await look('CSV を表に取り込む', /imported/);
+    await look('表の中身', /音楽/);
+    await look('最初の状態に戻す', /成功/);
+    await look('表の中身', /文学/);
+    if (/音楽/.test(windowOf('SQL管理').innerText)) throw new Error('最初の状態に戻りません');
+  }],
+  ['自主練習: 許可したときだけ、長期プロジェクトの最初の工程を開き、提出しないと次へ進めない', async () => {
+    if (!progress.sqlOpen) return;
+    await load('2');
+    await press('自主練習を開く', windowOf('業務管理'));
+    await says('業務管理', /練習を選ぶ/);
+    await press('注意を読んで、自由入力の SQL を使う', windowOf('業務管理'));
+    choose('種類', 'project', windowOf('業務管理'));
+    await press('プロジェクトの一覧を読み込む', windowOf('業務管理'));
+    await until(() => windowOf('業務管理').querySelector('option[value="LP-01"]'), () => '一覧が出ません');
+    await press('この練習を始める', windowOf('業務管理'));
+    await until(() => windowOf('業務管理').innerText.includes('前の工程が先'), () => '工程が出ません');
+    const steps = [...windowOf('業務管理').querySelectorAll('button')].filter(item => /・(未着手|前の工程が先)$/.test(item.textContent));
+    if (steps[0].disabled || !steps[1].disabled) throw new Error('工程の順番が違います');
+    steps[0].click();
+    await says('SQL管理', /提出する SQL/);
+    await press('練習を提出', await app('提出・レビュー'));
+    await says('提出・レビュー', /評価 要修正/);
+  }],
+  ['自主練習の後も、ゲームの記録は変わらない', async () => {
+    const data = slot => new Promise((resolve, reject) => { const request = indexedDB.open('it-career-simulator', 1); request.onerror = reject; request.onsuccess = () => { const got = request.result.transaction('slots').objectStore('slots').get(slot); got.onsuccess = () => { request.result.close(); resolve(got.result); }; }; });
+    const before = await data('1');
+    await load('1');
+    await press('自主練習を開く', windowOf('業務管理'));
+    await says('業務管理', /練習を選ぶ/);
+    await lab('os', 'X-OS-01');
+    await labRun('ls');
+    await save();
+    if (await data('1') !== before) throw new Error('自主練習で、保存データが変わりました');
+  }],
+];
+
 const STAGES = [
   ['CT-01: 新規ゲームから、実演、誘導練習を終え、移動し忘れた提出が差し戻される', async () => {
     await newGame('新規ゲーム', '1');
@@ -346,6 +541,8 @@ const STAGES = [
     expectText(document.querySelector('#desktop-task-badge').textContent, 'CT-09');
   }),
   ...teamwork('技術検証モード', '2', () => newGame('技術検証を開始', '2')),
+  ...career,
+  ...practiceStages,
 ];
 
 const [name, stage] = STAGES[progress.at];

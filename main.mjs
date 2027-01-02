@@ -1,3 +1,4 @@
+import { completeLine, createHistory } from './src/virtual/completion.mjs';
 import { addAdvancedDbe, advancedDbeIds } from './src/core/advanced-dbe.mjs';
 import { addProgrammerRevision, addTrialCurriculum } from './src/core/trial-curriculum.mjs';
 import { createOfficeShell } from './src/ui/career-shell.mjs';
@@ -17,6 +18,11 @@ let pack;
 let state;
 let selectedTask;
 let practiceFeedback;
+let lab;
+let freeSqlOffered = false; // サーバーが許しているか
+let freeSql = false;        // 注意に同意したか
+// 練習用ファイルの、まだ書き込んでいない入力。{ taskId, state, text }。別のゲームの入力が残らないよう、state で照合する。
+let practiceDraft;
 let selectedSlot = '1';
 const shell = createOfficeShell({
   root, getContext: () => ({
@@ -41,6 +47,17 @@ function node(parent, tag, text) {
   return result;
 }
 
+// 模擬 PR の操作が断られたときに、次にすることを伝える。
+const pullMessages = {
+  REVIEW_REQUIRED: 'まだ統合できません。先にレビューを依頼し、承認を受けてください。承認の後に push した変更も、もう一度レビューが必要です。',
+  MERGE_CONFLICT: 'main と同じ行を変えているため、統合できません。main を自分のブランチに取り込み、競合を直して push してください。',
+  NOTHING_TO_MERGE: 'main との違いがありません。コミットと push を済ませたか確かめてください。',
+  REVISION_NOT_FOUND: 'ブランチがリモートにありません。ブランチの名前と、push を済ませたかを確かめてください。',
+  ALREADY_EXISTS: '同じブランチの PR が、すでに開いています。新しく作らず、その PR を使ってください。',
+  NOT_FOUND: 'その番号の PR はありません。PR 番号を確かめてください。',
+  REFUSED: 'この PR は、すでに統合されています。',
+};
+
 function button(parent, text, handler) {
   const control = node(parent, 'button', text);
   control.addEventListener('click', handler);
@@ -49,6 +66,7 @@ function button(parent, text, handler) {
 
 function update(type, extra = {}, redraw = true) {
   const result = dispatch(state, { type, expectedRevision: state.revision, ...extra }, pack);
+  if (practiceDraft?.state === state) practiceDraft.state = result.state;
   state = result.state;
   status.textContent = result.code === 'OK' ? '' : {
     PROJECT_INPUT_REQUIRED: 'メールを開き、ほかの職種の担当者から成果物を受け取ってください。',
@@ -57,12 +75,37 @@ function update(type, extra = {}, redraw = true) {
   return result;
 }
 
+// 自主練習は、開いたときだけ読み込む。読み込めなくても、業務は続けられる。
+async function openLab() {
+  const before = state;
+  try {
+    const { createPracticeLab } = await import('/src/core/practice-lab.mjs');
+    const config = await fetch('/lab-config.json').then(response => response.ok ? response.json() : null).catch(() => null);
+    if (state !== before || lab) return;
+    freeSqlOffered = config?.freeSql === true;
+    lab = createPracticeLab({
+      node, button, panel, draw: render, reveal: id => shell.reveal(id),
+      say: text => { status.textContent = text; }, sql: () => state.mode === 'technical' && freeSqlOffered && freeSql,
+    });
+    selectedTask = undefined;
+    status.textContent = '';
+    render();
+  } catch (error) { status.textContent = '自主練習を開けませんでした。' + error.message; }
+}
+function closeLab() {
+  lab?.close();
+  lab = undefined;
+  freeSql = false;
+}
+
 const store = new Promise((resolve, reject) => {
   const request = indexedDB.open('it-career-simulator', 1);
   request.onupgradeneeded = () => request.result.createObjectStore('slots');
   request.onsuccess = () => resolve(request.result);
   request.onerror = () => reject(request.error);
 });
+
+const histories = new Map();
 
 async function slot(mode, value) {
   const db = await store;
@@ -116,6 +159,8 @@ function renderPractice(area, task, attempt) {
       const updated = update('updatePractice', { taskId: task.id, practice: result.state }, false);
       if (updated.code !== 'OK') return;
     }
+    // 書き込んだ後と、練習を最初に戻した後は、ファイルの内容を出し直す。
+    if (result.code === 'OK' && (['skip', 'restart'].includes(action.type) || action.name === 'writeFile')) practiceDraft = undefined;
     practiceFeedback = { taskId: task.id, state, events: result.events ?? [],
       output: (result.data?.stdout ?? '').slice(0, 4096) };
     status.textContent = result.code === 'OK' ? '' : result.code;
@@ -142,6 +187,17 @@ function renderPractice(area, task, attempt) {
   form.onsubmit = event => { event.preventDefault(); operate('command', input.value); };
   if (task.id === 'CT-08') {
     const text = node(node(section, 'label', '練習用 menu.txt '), 'textarea');
+    const draft = () => practiceDraft?.taskId === task.id && practiceDraft.state === state;
+    // 中身を読むだけなので、act が返す状態は使わない。練習は進まない。
+    const open = async () => {
+      const result = await lesson.act(rehearsal, { type: 'operate', name: 'command', args: ['cat menu.txt'] });
+      if (!text.isConnected || draft()) return;
+      text.value = result.code === 'OK' ? result.data.stdout : '';
+      text.placeholder = result.code === 'OK' ? '' : '今いる場所に menu.txt がありません。';
+    };
+    text.oninput = () => { practiceDraft = { taskId: task.id, state, text: text.value }; };
+    if (draft()) text.value = practiceDraft.text; else open();
+    button(section, '今の内容を開く', () => { practiceDraft = undefined; open(); });
     button(section, '練習ファイルへ書き込む', () => operate('writeFile', 'menu.txt', text.value));
     button(section, '練習 PR を作成', () => operate('openPull', { title: '夕食メニュー', source: 'feature/dinner', target: 'main' }));
   }
@@ -161,15 +217,16 @@ function renderWorkspace() {
   slots.value = selectedSlot;
   slots.onchange = () => { selectedSlot = slots.value; };
   button(saves, '新規ゲーム', () => {
-    state = createGame({ mode: 'player', pack: catalog }); pack = curriculumFor(state, catalog); selectedTask = undefined; shell.start(); render();
+    closeLab(); state = createGame({ mode: 'player', pack: catalog }); pack = curriculumFor(state, catalog); selectedTask = undefined; shell.start(); render();
   });
   button(saves, '技術検証を開始', () => {
-    state = createGame({ mode: 'technical', pack: catalog }); pack = curriculumFor(state, catalog); selectedTask = undefined; shell.start(); render();
+    closeLab(); state = createGame({ mode: 'technical', pack: catalog }); pack = curriculumFor(state, catalog); selectedTask = undefined; shell.start(); render();
   });
   button(saves, '読み込む', withSave(async () => {
     const { data, layout } = await slot('readonly');
     if (data === undefined) { status.textContent = '空のスロットです。'; return; }
     state = restore(data, catalog);
+    closeLab();
     pack = curriculumFor(state, catalog);
     shell.load(layout);
     selectedTask = undefined;
@@ -180,8 +237,19 @@ function renderWorkspace() {
   button(saves, '保存する', withSave(async () => {
     await slot('readwrite', serialize(state)); status.textContent = '保存しました。';
   }));
+  if (lab) {
+    const area = node(root, 'section');
+    button(area, '業務に戻る', () => { closeLab(); status.textContent = ''; render(); });
+    if (state.mode === 'technical' && freeSqlOffered && !freeSql) {
+      node(area, 'p', '自由入力の SQL は、安全性の確認が終わっていない試験用の機能です。Worker は完全な隔離ではなく、重い SQL でページが止まることがあります。始める前に、ゲームを保存してください。');
+      button(area, '注意を読んで、自由入力の SQL を使う', () => { freeSql = true; render(); });
+    }
+    lab.render(root);
+    return;
+  }
   const flow = node(root, 'section');
   node(flow, 'h2', stages[state.phase]);
+  if (state.phase === 'work' || state.mode === 'technical') button(flow, '自主練習を開く', openLab);
   if (state.mode === 'technical') {
     node(flow, 'p', '技術検証モード。個別業務の前提条件を省略できます。段階を進むには研修の承認が必要です。');
   }
@@ -337,7 +405,9 @@ function renderWorkspace() {
       results.setAttribute('aria-live', 'polite');
       const pull = (type, extra) => {
         const result = update(type, { taskId: task.id, ...extra }, false);
-        results.textContent = result.data ? JSON.stringify(result.data, null, 2) : result.code;
+        const message = pullMessages[result.code];
+        if (message) status.textContent = message;
+        results.textContent = result.data ? JSON.stringify(result.data, null, 2) : message ? message + '（' + result.code + '）' : result.code;
       };
       button(pulls, '模擬 PR を作成', () => pull('openVirtualPull', {
         pull: { source: 'feature/color', target: 'main', title: 'サイトの色を変更' },
@@ -474,11 +544,38 @@ function renderWorkspace() {
     node(form, 'button', '実行').type = 'submit';
     const output = node(terminal, 'pre');
     output.setAttribute('aria-live', 'polite');
+    if (workspace) {
+      // 履歴は画面を開いている間だけ持つ。保存データの形は変えない。
+      if (!histories.has(task.id)) histories.set(task.id, createHistory());
+      const history = histories.get(task.id);
+      input.maxLength = 1024;
+      input.title = 'Tab で補完、↑ と ↓ で履歴。Tab で次の欄へ移るときは、先に Esc を押します。';
+      let leave = false;
+      input.addEventListener('keydown', event => {
+        if (event.isComposing) return;
+        if (event.key === 'Escape') { leave = true; return; }
+        if (event.key === 'Tab' && !event.shiftKey && !leave && input.value) {
+          event.preventDefault();
+          const view = workspace.inspect(state.attempts[task.id].terminal ?? workspace.create());
+          const done = completeLine(input.value, view, input.selectionStart);
+          input.value = done.line;
+          input.setSelectionRange(done.cursor, done.cursor);
+          if (done.candidates.length > 1) output.textContent = done.candidates.map(item => item.text).join('  ');
+        } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+          event.preventDefault();
+          input.value = event.key === 'ArrowUp' ? history.previous(input.value) : history.next(input.value);
+        }
+        if (event.key !== 'Shift') leave = false;
+      });
+    }
     form.addEventListener('submit', event => {
       event.preventDefault();
       const result = update('command', { taskId: task.id, line: input.value }, false);
-      output.textContent = result.data ? JSON.stringify(result.data, null, 2) : result.code;
-      input.select();
+      if (workspace) histories.get(task.id).add(input.value);
+      output.textContent = workspace && result.data ? '$ ' + input.value + '\n' + [result.data.stdout, result.data.stderr].filter(Boolean).join('\n')
+        : result.data ? JSON.stringify(result.data, null, 2) : result.code;
+      if (workspace) input.value = '';
+      else input.select();
     });
   }
   for (const choice of task.dialogue) {
