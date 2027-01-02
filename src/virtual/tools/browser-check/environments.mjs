@@ -1,8 +1,8 @@
 // ふつうと違う条件での確認。
-//   node src/virtual/tools/browser-check/environments.mjs "<ブラウザー>" <hidden | phone | soak | crowd | slow | small | starved> [秒]
+//   node src/virtual/tools/browser-check/environments.mjs "<ブラウザー>" <hidden | phone | soak | crowd | slow | small | starved> [秒] [操作]
 //   hidden: 隠れたタブで check.mjs の全項目と、Worker の強制停止
 //   phone:  スマートフォン相当の画面と、遅い CPU（Chrome だけ。実機ではない）
-//   soak:   休まず操作を続け、遅くなったりメモリが増え続けたりしないか
+//   soak:   休まず操作を続け、遅くなったりメモリが増え続けたりしないか。操作は command,sql,bench,job,restart から選べる（none は何もしない）
 //   crowd:  SQL の Worker を同時にたくさん開く
 //   slow:   ブラウザーの全プロセスを1つの CPU コアだけで動かし、check.mjs の全項目（Windows だけ）
 //   small:  メモリの少ない端末向けの設定と、小さい JavaScript のメモリで check.mjs の全項目（Chrome だけ）
@@ -10,7 +10,8 @@
 import { close, finished, giveUp, show, url } from './host.mjs';
 import { launch, oneCore, processMemory } from './remote.mjs';
 
-const [browser, kind, seconds = '45'] = process.argv.slice(2);
+const [browser, kind, seconds = '45', only = 'command,sql,bench,job,restart'] = process.argv.slice(2);
+const does = name => only.split(',').includes(name);
 const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 const blank = new URL('/src/virtual/tools/browser-check/blank.html', url).href;
 let good = true;
@@ -77,7 +78,8 @@ const kinds = {
       const { usedSize } = await page.command('Runtime.getHeapUsage');
       return Math.round(usedSize / 1024);
     };
-    await page.run(async () => {
+    await page.run(async only => {
+      const does = Object.fromEntries(only.split(',').map(name => [name, true]));
       const [{ createSqlClient }, { createWorkspaceAdapter }, { createJob }, { linux }] = await Promise.all([import('/src/virtual/browser/sql-client.mjs'), import('/src/virtual/adapter.mjs'), import('/src/virtual/jobs/index.mjs'), import('/src/virtual/os/kernel.mjs')]);
       const wasmUrl = '/src/virtual/db/vendor/sqlite3.wasm';
       const sql = createSqlClient({ workerUrl: '/src/virtual/browser/sql-worker.mjs', wasmUrl, timeout: 1500 });
@@ -97,33 +99,38 @@ const kinds = {
         const timed = async (name, action) => { const from = performance.now(); const result = await action(); counts[name] += 1; slow[name] = Math.max(slow[name], Math.round(performance.now() - from)); return result; };
         while (performance.now() < end) {
           round += 1;
-          for (const line of [`echo ${round} > ~/n${round}; cat ~/n${round}; rm ~/n${round}`, 'ls -la ~; ps aux; df -h', 'history | tail -3']) { const done = await timed('command', () => adapter.command(state, line)); need(done.code === 'OK', `${line}: ${done.code} ${done.subject}`); state = done.state; }
+          if (does.none) { await new Promise(resolve => setTimeout(resolve, 200)); continue; }
+          if (does.command) for (const line of [`echo ${round} > ~/n${round}; cat ~/n${round}; rm ~/n${round}`, 'ls -la ~; ps aux; df -h', 'history | tail -3']) { const done = await timed('command', () => adapter.command(state, line)); need(done.code === 'OK', `${line}: ${done.code} ${done.subject}`); state = done.state; }
           const id = round % 200;
-          need((await timed('sql', () => sql.execute(`INSERT INTO a VALUES (${id}, 'x${round}') ON CONFLICT (id) DO UPDATE SET n = excluded.n; SELECT count(*) FROM a`))).code === 'OK', 'sql');
-          need((await timed('bench', () => bench.call('execute', `BEGIN; INSERT INTO a (n) VALUES ('${round}'); DELETE FROM a WHERE id < (SELECT max(id) FROM a) - 50; COMMIT`))).code === 'OK', 'bench');
-          if (round % 50 === 0) { adapter.evaluate(state); const other = createJob(`X-OS-${String(round / 50 % 20 + 1).padStart(2, '0')}`, round); createWorkspaceAdapter(other.task, other.cases, { system: linux }).create(); counts.job += 1; }
-          if (round % 400 === 0) {
+          if (does.sql) need((await timed('sql', () => sql.execute(`INSERT INTO a VALUES (${id}, 'x${round}') ON CONFLICT (id) DO UPDATE SET n = excluded.n; SELECT count(*) FROM a`))).code === 'OK', 'sql');
+          if (does.bench) need((await timed('bench', () => bench.call('execute', `BEGIN; INSERT INTO a (n) VALUES ('${round}'); DELETE FROM a WHERE id < (SELECT max(id) FROM a) - 50; COMMIT`))).code === 'OK', 'bench');
+          if (does.job && round % 50 === 0) { adapter.evaluate(state); const other = createJob(`X-OS-${String(round / 50 % 20 + 1).padStart(2, '0')}`, round); createWorkspaceAdapter(other.task, other.cases, { system: linux }).create(); counts.job += 1; }
+          if (does.restart && (round % 400 === 0 || only === 'restart')) {
             need((await sql.execute("SELECT instr(printf('%0900000d', 0), printf('%0450000d', 1))")).restarted, 'restart');
             const { code, results } = await sql.execute('SELECT count(*) FROM a');
-            need(code === 'OK' && results[0].rows[0][0] === Math.min(round, 200), `restored ${JSON.stringify(results)}`);
+            need(code === 'OK' && results[0].rows[0][0] === (does.sql ? Math.min(round, 200) : 0), `restored ${JSON.stringify(results)}`);
             counts.restart += 1;
           }
         }
         return { counts: { ...counts }, slow, saved: Math.round(state.length / 1024), wrong };
       };
-    });
-    const parts = 6;
+    }, only);
+    const parts = Math.max(6, Math.round(Number(seconds) / 100));
     const seen = [];
     for (let n = 0; n < parts; n += 1) {
       const part = await page.run(milliseconds => globalThis.work(milliseconds), Number(seconds) * 1000 / parts);
-      seen.push({ ...part, heap: await memory(), whole: processMemory(app.pid) });
-      console.log(`     ${n + 1}/${parts} 操作 ${JSON.stringify(part.counts)} 最長 ${JSON.stringify(part.slow)}ms 保存 ${part.saved}KB JavaScript ${seen.at(-1).heap ?? '-'}KB 全体 ${seen.at(-1).whole ?? '-'}MB`);
+      const used = processMemory(app.pid);
+      seen.push({ ...part, heap: await memory(), whole: used?.whole });
+      console.log(`     ${n + 1}/${parts} 操作 ${JSON.stringify(part.counts)} 最長 ${JSON.stringify(part.slow)}ms 保存 ${part.saved}KB JavaScript ${seen.at(-1).heap ?? '-'}KB 全体 ${seen.at(-1).whole ?? '-'}MB ${JSON.stringify(used?.kinds ?? {})}`);
     }
     const last = seen.at(-1);
     say(last.wrong.length === 0, `続けた操作がすべて成功 ${last.wrong.join(' / ')}`);
     if (last.heap) say(last.heap < seen[1].heap * 1.3 + 1024, `メモリが増え続けない ${seen.map(item => item.heap).join(' → ')}KB`);
     if (last.whole) say(last.whole < seen[1].whole * 1.3 + 50, `ブラウザー全体のメモリが増え続けない ${seen.map(item => item.whole).join(' → ')}MB`);
-    say(last.counts.command - seen[4].counts.command > (seen[1].counts.command - seen[0].counts.command) * 0.5, `遅くならない（区間ごとの命令 ${seen.map((item, n) => item.counts.command - (seen[n - 1]?.counts.command ?? 0)).join('、')}）`);
+    const middle = list => list.map(item => item.whole).sort((a, b) => a - b)[Math.floor(list.length / 2)];
+    const third = Math.floor(parts / 3);
+    if (last.whole && parts >= 12) console.log(`     全体のメモリの中央値 前 ${middle(seen.slice(0, third))} → 中 ${middle(seen.slice(third, -third))} → 後 ${middle(seen.slice(-third))}MB`);
+    if (does('command')) say(last.counts.command - seen.at(-2).counts.command > (seen[1].counts.command - seen[0].counts.command) * 0.5, `遅くならない（区間ごとの命令 ${seen.map((item, n) => item.counts.command - (seen[n - 1]?.counts.command ?? 0)).join('、')}）`);
   },
 
   async crowd(app) {

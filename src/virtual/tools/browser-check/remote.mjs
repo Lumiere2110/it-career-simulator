@@ -35,11 +35,15 @@ export function oneCore(pid) {
   if (!masks.length || masks.some(mask => mask !== '4')) throw new Error('CPU を限れません: ' + stdout);
 }
 
-// 起動したブラウザーの全プロセスが使っているメモリ（MB）。SQL の WASM と Worker も入る。Windows だけ。
+// 起動したブラウザーの全プロセスが使っているメモリ（MB）と、種類ごとの内訳。SQL の WASM と Worker は renderer に入る。Windows だけ。
 export function processMemory(pid) {
   if (process.platform !== 'win32') return null;
-  const { stdout } = spawnSync('powershell', ['-NoProfile', '-Command', `$all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, PrivatePageCount; $ids = @(${pid}); do { $n = $ids.Count; $ids = @($ids) + @($all | Where-Object { $ids -contains $_.ParentProcessId -and $ids -notcontains $_.ProcessId } | ForEach-Object ProcessId) } while ($ids.Count -gt $n); ($all | Where-Object { $ids -contains $_.ProcessId } | Measure-Object PrivatePageCount -Sum).Sum`], { encoding: 'utf8' });
-  return Math.round(Number(stdout.trim()) / 1024 / 1024);
+  const { stdout } = spawnSync('powershell', ['-NoProfile', '-Command', `$all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, PrivatePageCount, CommandLine; $ids = @(${pid}); do { $n = $ids.Count; $ids = @($ids) + @($all | Where-Object { $ids -contains $_.ParentProcessId -and $ids -notcontains $_.ProcessId } | ForEach-Object ProcessId) } while ($ids.Count -gt $n); $all | Where-Object { $ids -contains $_.ProcessId } | ForEach-Object { $kind = if ($_.CommandLine -match '--utility-sub-type=(\\w+)') { $matches[1] } elseif ($_.CommandLine -match '--type=([\\w-]+)') { $matches[1] } else { 'main' }; $kind + ' ' + $_.PrivatePageCount }`], { encoding: 'utf8' });
+  const kinds = {};
+  for (const line of stdout.trim().split(/\r?\n/)) { const [kind, bytes] = line.split(' '); kinds[kind] = (kinds[kind] ?? 0) + Number(bytes) / 1024 / 1024; }
+  const whole = Math.round(Object.values(kinds).reduce((sum, size) => sum + size, 0));
+  for (const kind of Object.keys(kinds)) kinds[kind] = Math.round(kinds[kind]);
+  return { whole, kinds };
 }
 
 export async function launch(browser, extra = []) {

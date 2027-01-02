@@ -40,7 +40,7 @@ const INTERNAL = "name NOT LIKE 'sqlite\\_%' ESCAPE '\\'";
 
 export function createDatabase(engine) {
   let connection = engine.open();
-  let events = [];
+  let events = null; // 実行した文の記録。評価のときだけ取る。いつも取ると、長く使ったときにメモリが増え続ける。
   let broken = false;
   const run = (sql, params = [], maxRows = Infinity) => connection.run(sql, params, maxRows);
   const all = sql => run(sql).rows;
@@ -54,7 +54,7 @@ export function createDatabase(engine) {
     try {
       const { columns, rows, truncated, steps } = run(statement.text, params, DB_LIMITS.rows);
       const changes = checked.kind === 'change' ? Number(all('SELECT changes()')[0][0]) : null;
-      events.push({ kind: checked.kind, changes, inTransaction, tables: tables().filter(name =>
+      events?.push({ kind: checked.kind, changes, inTransaction, tables: tables().filter(name =>
         statement.tokens.some(token => token.text.replace(/^["`[]|["`\]]$/g, '').toLowerCase() === name.toLowerCase())) });
       return { code: 'OK', kind: checked.kind, sql: statement.text, columns, rows, truncated, changes, steps };
     } catch (error) {
@@ -167,7 +167,7 @@ export function createDatabase(engine) {
       }
       connection.close();
       connection = next;
-      events = [];
+      if (events) events = [];
       return { code: 'OK' };
     },
 
@@ -180,8 +180,12 @@ export function createDatabase(engine) {
         return [name, { columns, rows, primaryKey }];
       }));
     },
-    events: () => structuredClone(events),
-    clearEvents: () => { events = []; },
+    // recordEvents を呼んでからの、成功した文の記録。
+    recordEvents: () => { events = []; },
+    events() {
+      if (!events) throw new Error('recordEvents を先に呼んでください');
+      return structuredClone(events);
+    },
     close: () => { if (!broken) connection.close(); broken = true; },
   };
   return api;

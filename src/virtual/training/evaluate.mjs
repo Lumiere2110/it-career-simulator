@@ -185,7 +185,7 @@ export function evaluateSql({ cases, submission, engine, extension = {} }) {
       const setup = item.setup ? database.execute(text(item.setup)) : { code: 'OK' };
       if (setup.code !== 'OK') throw new Error(`invalid case ${item.id}: ${setup.results.at(-1)?.message}`);
       const before = database.contents();
-      database.clearEvents();
+      database.recordEvents();
       const run = item.sessions ? extension.runSessions(item, submission, database) : runSequence(item, pick, database);
       if (run.code !== 'OK') {
         return report(false, run.code, run.feedback ? run.feedback : item.visible
