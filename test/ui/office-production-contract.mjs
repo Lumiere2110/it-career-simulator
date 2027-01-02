@@ -117,6 +117,14 @@ export async function runProductionOfficeContract({ navigate, evaluate, preload,
       }
       assert.fail('Production title screen did not start a new game');
     }
+    if (process.env.OFFICE_PROFILE) {
+      await preload('(' + installOfficeWebGLProbe.toString() + ')()');
+      if (!input) {
+        // Headless Firefox can expose a visible document without desktop focus.
+        // Enable rendering for the timing run only; the headed input test uses real focus.
+        await preload('document.hasFocus = () => true');
+      }
+    }
     await openNewGame();
     assert.equal(await evaluate('Boolean(document.querySelector("#office-canvas").getContext("webgl2"))'), true);
     if (process.env.OFFICE_PROFILE || input) await delay(1000);
@@ -127,6 +135,9 @@ export async function runProductionOfficeContract({ navigate, evaluate, preload,
       await evaluate('document.title = "IT Career Simulator"');
     }
     if (process.env.OFFICE_PROFILE || input) {
+      if (process.env.OFFICE_PROFILE) {
+        console.log('PRODUCTION_WEBGL_CALLS:', JSON.stringify(await evaluate('window.readOfficeWebGLProbe?.()')));
+      }
       console.log('PRODUCTION_OFFICE_STARTUP:', JSON.stringify(await evaluate(
         'performance.getEntriesByType("measure").filter(entry => entry.name.startsWith("office-")).map(entry => [entry.name, Math.round(entry.duration)])',
       )));
@@ -143,4 +154,47 @@ export async function runProductionOfficeContract({ navigate, evaluate, preload,
   } finally {
     server.kill();
   }
+}
+
+export function installOfficeWebGLProbe() {
+  const calls = [];
+  const groups = {
+    programs: ['compileShader', 'linkProgram', 'getProgramParameter', 'getShaderParameter', 'getActiveUniform', 'getActiveAttrib', 'getUniformLocation', 'useProgram'],
+    textures: ['texImage2D', 'texSubImage2D', 'texStorage2D', 'generateMipmap'],
+    geometry: ['bufferData', 'bufferSubData', 'vertexAttribPointer'],
+    renderTargets: ['renderbufferStorage', 'framebufferTexture2D', 'framebufferRenderbuffer'],
+    draws: ['drawElements', 'drawElementsInstanced', 'drawArrays', 'drawArraysInstanced', 'clear'],
+  };
+  let first;
+  for (const [group, methods] of Object.entries(groups)) {
+    for (const name of methods) {
+      const proto = WebGL2RenderingContext.prototype;
+      const original = proto[name];
+      if (typeof original !== 'function') continue;
+      proto[name] = function (...args) {
+        if (first || this.canvas.id !== 'office-canvas') return original.apply(this, args);
+        const start = performance.now();
+        try {
+          return original.apply(this, args);
+        } finally {
+          calls.push({ group, name, start, duration: performance.now() - start });
+        }
+      };
+    }
+  }
+  window.readOfficeWebGLProbe = () => {
+    first ??= performance.getEntriesByName('office-first-render').at(-1);
+    if (!first) return null;
+    const summaries = {};
+    for (const { group, name, start, duration } of calls) {
+      if (start < first.startTime || start >= first.startTime + first.duration) continue;
+      const entry = summaries[group] ??= { calls: 0, ms: 0, byMethod: {} };
+      const method = entry.byMethod[name] ??= { calls: 0, ms: 0 };
+      entry.calls++;
+      entry.ms += duration;
+      method.calls++;
+      method.ms += duration;
+    }
+    return { renderMs: first.duration, groups: summaries };
+  };
 }

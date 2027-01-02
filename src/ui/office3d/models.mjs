@@ -44,8 +44,23 @@ function createMaterialLibrary(textures) {
   };
 }
 
+// Materials are owned by a single office environment. Equal boxes built with
+// the same material can share immutable vertices and the corresponding GPU buffers.
+const boxGeometryByMaterial = new WeakMap();
+
+function boxGeometry(material, width, height, depth) {
+  let sizes = boxGeometryByMaterial.get(material);
+  if (!sizes) {
+    sizes = new Map();
+    boxGeometryByMaterial.set(material, sizes);
+  }
+  const size = `${width}/${height}/${depth}`;
+  if (!sizes.has(size)) sizes.set(size, new THREE.BoxGeometry(width, height, depth));
+  return sizes.get(size);
+}
+
 function addBox(parent, w, h, d, mat, x = 0, y = 0, z = 0, cast = true, recv = true) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  const mesh = new THREE.Mesh(boxGeometry(mat, w, h, d), mat);
   mesh.position.set(x, y, z);
   mesh.castShadow = cast;
   mesh.receiveShadow = recv;
@@ -71,7 +86,7 @@ function buildOfficeChair(mats, x, z, rotY = 0) {
   g.add(col);
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2;
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.032, 0.04), mats.steelDark);
+    const leg = new THREE.Mesh(boxGeometry(mats.steelDark, 0.28, 0.032, 0.04), mats.steelDark);
     leg.position.set(Math.cos(a) * 0.14, 0.06, Math.sin(a) * 0.14);
     leg.rotation.y = -a;
     g.add(leg);
@@ -682,11 +697,15 @@ export function buildOfficeEnvironment(scene, textures) {
   }
 
   function dispose() {
+    const geometries = new Set();
+    const materials = new Set();
     root.traverse(obj => {
-      if (obj.geometry) obj.geometry.dispose();
-      if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
-      else if (obj.material) obj.material.dispose();
+      if (obj.geometry) geometries.add(obj.geometry);
+      if (Array.isArray(obj.material)) obj.material.forEach(material => materials.add(material));
+      else if (obj.material) materials.add(obj.material);
     });
+    for (const geometry of geometries) geometry.dispose();
+    for (const material of materials) material.dispose();
     scene.remove(root);
   }
 
