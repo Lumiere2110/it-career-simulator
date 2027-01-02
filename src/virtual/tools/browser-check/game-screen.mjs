@@ -425,9 +425,8 @@ const joint = (suffix, slot, work) => ['PJ-01', 'PJ-02', 'PJ-03'].flatMap(projec
   await says('社内メール', /業務仕様書.*営業/);
   await save();
 }], ...work(`${project}-${suffix}`)]);
+const graduation = [...programmed('CT-09'), ...reported('CT-10')];
 const career = [
-  ...programmed('CT-09'),
-  ...reported('CT-10'),
   ['配属: DB エンジニアを選び、専門研修に合格して、実務へ進む', async () => {
     await load('1');
     const scope = windowOf('業務管理');
@@ -615,7 +614,21 @@ const other = (role, name, training, work, prefix, suffix) => [
   ...joint(suffix, '2', work),
 ];
 
-const STAGES = [
+// 分けて動かすとき、共通研修を終えた所の保存を、スロットに入れる。
+const { part, save: seeded } = await (await fetch('/check/part.json')).json();
+const seed = slot => ['準備: 共通研修を終えた保存データを読み込む', async () => {
+  await newGame('新規ゲーム', slot);
+  const scope = await app('業務管理');
+  const file = scope.querySelector('input[type="file"]');
+  file.closest('details').open = true;
+  const list = new DataTransfer();
+  list.items.add(new File([seeded], 'save.json', { type: 'application/json' }));
+  file.files = list.files;
+  file.dispatchEvent(new Event('change'));
+  await until(() => /読み込みました/.test(status()), () => '読み込めません: ' + status());
+  await saveTo(slot);
+}];
+const START = [
   ['CT-01: 新規ゲームから、実演、誘導練習を終え、移動し忘れた提出が差し戻される', async () => {
     await newGame('新規ゲーム', '1');
     // 通常の進行では、前の業務の承認を受けるまで始められない。
@@ -694,6 +707,28 @@ const STAGES = [
     await approve('CT-06');
   }],
   ...edited('CT-07', 'ネットワーク管理', '仮想ネットワーク構成（JSON）', close('ALLOW-TELNET-23'), [/不合格の項目/, /DBポートが開放/], close('ALLOW-DB-5432'), { apply: '構成を適用' }),
+  ['社内技術資料: 20 テーマを開いて例を動かし、確認問題に答え、用語集を調べる', async () => {
+    await load('1');
+    const scope = await app('社内技術資料');
+    await press('技術資料', scope);
+    const themes = [...scope.querySelectorAll('.library h3 ~ button')].map(item => squash(item.textContent));
+    if (themes.length !== 20) throw new Error(`テーマが ${themes.length} 件です`);
+    for (const name of themes) {
+      await press(name, scope);
+      const first = scope.querySelector('.trial-command');
+      if (first) { reach(first, '例の命令').click(); await until(() => scope.querySelector('.trial-output pre'), () => `${name} の例が動きません`); }
+      else if (named('動かす', scope).length) { await press('動かす', scope); await until(() => scope.querySelector('.library [aria-live] > *'), () => `${name} の例が動きません`); }
+      await press('◀ 資料の一覧へ', scope);
+    }
+    await press('SQL の基本', scope);
+    await press('売れていない本棚が消える', scope);
+    await says('社内技術資料', /✓ その通りです/);
+    await press('LEFT JOIN', scope);
+    await says('社内技術資料', /使う場面/);
+    await press('技術資料', scope);
+    await press('CT-06 データベース基礎', scope);
+    if (document.querySelector('#desktop-task-badge').textContent !== 'CT-06') throw new Error('関連する業務が開きません');
+  }],
   ...teamwork('通常の進行', '1', () => load('1'), async () => {
     const scope = await app('業務管理');
     await says('業務管理', /承認済み 8 \/ 10/);
@@ -701,11 +736,17 @@ const STAGES = [
     expectText(document.querySelector('#desktop-task-badge').textContent, 'CT-09');
   }),
   ...teamwork('技術検証モード', '2', () => newGame('技術検証を開始', '2')),
-  ...career,
-  ...practiceStages,
-  ...other('programmer', 'プログラマー', [...reported('PG-D01', '2'), ...programmed('PG-S01', '2')], id => programmed(id, '2'), 'PG', 'PG'),
-  ...other('network', 'ネットワークエンジニア', [...reported('NE-D01', '2'), ...reported('NE-S01', '2')], id => networked(id, '2'), 'NE', 'NET'),
+  ...graduation,
 ];
+const PROGRAMMER = other('programmer', 'プログラマー', [...reported('PG-D01', '2'), ...programmed('PG-S01', '2')], id => programmed(id, '2'), 'PG', 'PG');
+const NETWORK = other('network', 'ネットワークエンジニア', [...reported('NE-D01', '2'), ...reported('NE-S01', '2')], id => networked(id, '2'), 'NE', 'NET');
+const STAGES = {
+  all: [...START, ...career, ...practiceStages, ...PROGRAMMER, ...NETWORK],
+  start: START,
+  database: [seed('1'), ['準備: 技術検証のセーブを作る', async () => { await newGame('技術検証を開始', '2'); await save(); }], ...career, ...practiceStages],
+  programmer: [seed('3'), ...PROGRAMMER],
+  network: [seed('3'), ...NETWORK],
+}[part];
 
 const [name, stage] = STAGES[progress.at];
 const began = performance.now();

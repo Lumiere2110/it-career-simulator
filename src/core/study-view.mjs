@@ -155,7 +155,7 @@ export function createStudyView({ node, button, redraw, say }) {
         const page = attempt.study ?? 0;
         const now = pages[page];
         if (now.kind === 'background') card(parent, '上司', now.text);
-        else { const box = card(parent, now.term, now.text); box.classList.add('study-term'); node(parent, 'p', '分からない言葉は、社内技術資料の「用語集」でいつでも調べられます。'); }
+        else { const box = card(parent, now.term, now.text); box.classList.add('study-term'); if (actions.glossary) button(parent, '用語集で、使う場面と例を見る', () => actions.glossary(now.term)); }
         const controls = node(parent, 'div');
         controls.className = 'study-controls';
         button(controls, '◀ 前へ', () => actions.study(page - 1)).disabled = page === 0;
