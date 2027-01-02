@@ -8,7 +8,7 @@ export const files = {
   'dir/a.txt': 'alpha\nbeta\n', 'dir/b.txt': 'alpha\ngamma\n', 'dir/sub/c.log': 'ERROR one\nINFO two\nERROR three\n', 'dir/.hidden': 'h\n', 'my file.txt': 'spaced name\n', 'empty': '',
   's.sh': 'echo "args: $# $1 $2"\nfor a in "$@"; do echo "<$a>"; done\nexit 3\n',
 };
-export const corpus = readFileSync(new URL('corpus.txt', import.meta.url), 'utf8').split('\n').reduce((list, l) => { const last = list.at(-1); if (last !== undefined && /<<EOF$/.test(last.split('\n')[0]) && !/\nEOF$/.test(last)) list[list.length - 1] += '\n' + l; else list.push(l); return list; }, []);
+export const corpus = readFileSync(new URL('corpus.txt', import.meta.url), 'utf8').split(/\r?\n/).reduce((list, l) => { const last = list.at(-1); if (last !== undefined && /<<EOF$/.test(last.split('\n')[0]) && !/\nEOF$/.test(last)) list[list.length - 1] += '\n' + l; else list.push(l); return list; }, []);
 export function random(seed, count) {
   let s = seed * 7919; const r = n => { s = (s * 1103515245 + 12345) % 2147483648; return Math.floor(s / 65536) % n; }; const p = l => l[r(l.length)];
   const file = () => p(['words', 'nums', 'noeol', 'people.csv', 'access.log', 'app.conf', 'dir/a.txt', 'dir/sub/c.log', 'empty']);

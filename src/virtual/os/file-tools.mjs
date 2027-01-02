@@ -437,6 +437,8 @@ function file({ state }, args, io) {
 function tar(ctx, args, io) {
   const { state, system } = ctx;
   const list = /^[a-z]+$/.test(args[0] ?? '') ? ['-' + args[0], ...args.slice(1)] : [...args];
+  // 途中のディレクトリに合えば、その中身も除く。
+  const excluded = name => name.split('/').some((part, i, parts) => excludes.some(glob => glob.test(part) || glob.test(parts.slice(0, i + 1).join('/'))));
   const excludes = list.filter(arg => arg.startsWith('--exclude=')).map(arg => compileGlob(arg.slice(10)));
   const { opts, rest, bad } = options(list.filter(arg => !arg.startsWith('--exclude=')), 'cxtzvpf:C:', { create: 'c', extract: 'x', list: 't', gzip: 'z', verbose: 'v', file: 'f', directory: 'C' });
   if (bad || !opts.f || [opts.c, opts.x, opts.t].filter(Boolean).length !== 1) return usage(io, 'tar', bad ?? '-c（作る）、-x（取り出す）、-t（一覧）のどれか1つと、-f ファイル名を指定してください');
@@ -456,7 +458,7 @@ function tar(ctx, args, io) {
         for (const path of targets(state, found.path, true)) {
           const node = state.nodes.get(path);
           const name = (input.replace(/(.)\/+$/, '$1') + path.slice(found.path.length)).replace(/^\/+/, '');
-          if (path === archive.path || excludes.some(glob => glob.test(name) || glob.test(baseOf(path)))) continue;
+          if (path === archive.path || excluded(name)) continue;
           if (node.type === 'file' && !allows(node, 'r', state)) { code = complain(io, 'tar', `${name}: Cannot open: Permission denied`, 2); continue; }
           entries.push({ ...node, path: name });
           if (opts.v) io.out.write(name + (node.type === 'directory' ? '/' : '') + '\n');

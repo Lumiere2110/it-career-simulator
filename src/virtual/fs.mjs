@@ -198,7 +198,8 @@ export function copyPath(state, sourceInput, destinationInput, { recursive = fal
   const source = resolveExisting(state, sourceInput);
   if (source.code !== 'OK') return source;
   if (source.node.type === 'directory' && !recursive) return fail('IS_DIRECTORY', sourceInput);
-  const target = placeInto(state, source.path, destinationInput);
+  // dir/. は、ディレクトリではなく中身を写す。
+  const target = source.node.type === 'directory' && /(^|\/)\.\.?\/*$/.test(sourceInput) ? resolvePath(state, destinationInput) : placeInto(state, source.path, destinationInput);
   if (target.code !== 'OK') return target;
   if (target.path === source.path) return fail('SAME_FILE', sourceInput);
   if (source.node.type === 'directory' && isWithin(source.path, target.path)) return fail('REFUSED', destinationInput);

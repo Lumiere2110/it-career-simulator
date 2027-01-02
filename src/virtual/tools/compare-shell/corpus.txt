@@ -79,3 +79,9 @@ a=1 b=$a; echo $b; a=5 bash -c 'echo $a'; echo $a; export E=9; bash -c 'echo $E'
 if grep -q apple words; then echo yes; elif false; then echo no; else echo other; fi; if false; then :; fi; echo $?
 for i in $(seq 1 3); do for j in a b; do [ $j = b ] && break; echo $i$j; done; done; while true; do break; done; echo end
 echo ${x:=set} $x; echo ${y-unset} ${#y}; z=; echo "${z-unset}" "${z:-empty}"; p=a.b.c; echo ${p%.*} ${p%%.*} ${p#*.} ${p##*.}
+mkdir cp1; cp -r dir/. cp1/; ls -A cp1 cp1/sub; cp -a dir/. cp2; ls -A cp2; cp -r dir/./ cp1; ls -A cp1; cp -r dir cp1; ls -A cp1
+tar -cf ex1.tar --exclude=dir/sub dir; tar -tf ex1.tar; tar -cf ex2.tar --exclude='*/sub' dir; tar -tf ex2.tar; tar -cf ex3.tar --exclude=sub --exclude='*.txt' dir; tar -tf ex3.tar
+find dir -type f -print0 | sort -z | xargs -0 -r -n 1 echo; find . -name 'my*' -print0 | sort -z | xargs -0 cat
+find dir -type f -name '*.txt' | sort | while read -r file; do echo "$(grep -c a "$file") $(basename "$file")"; done; for f in 'my file.txt'; do y=$(echo "$f" | cut -c1-2); mkdir -p "ar/$y"; cp "$f" "ar/$y/"; done; ls -R ar
+printf '%s\n' 'a=1' 'b = 2' | sed 's/ *= */=/' | while IFS='=' read -r k v; do echo "$k:$v"; done; printf 'x y\n' | sed -E 's/^ +//; /x/a added'; printf 'U=1\nE=2\n' | sed 's|^E=|N=3\n&|'
+tail -n 1 dir/*.txt; grep -rl alpha dir | sort; grep -m1 -o 'r[a-z]*' words; awk '$1 >= "a" && $2 != "" {print $2, $1}' words

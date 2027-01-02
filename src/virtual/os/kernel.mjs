@@ -253,6 +253,8 @@ function checksFor({ cloneState, scenario, services, judge, initial }) {
       copy.system = clone(state.system);
       copy.system.stack = [];
       const { shell, machine } = open(copy, scenario, services);
+      const folder = path => { if (!copy.nodes.has(path)) { folder(parentOf(path)); copy.nodes.set(path, { type: 'directory', mode: 0o755, uid: 0, gid: 0, mtime: copy.system.clock }); } };
+      for (const path of Object.keys(setup?.files ?? {})) folder(parentOf(path));
       for (const [path, content] of Object.entries(setup?.files ?? {})) copy.nodes.set(path, { type: 'file', mode: 0o644, uid: 0, gid: 0, mtime: copy.system.clock, ...copy.nodes.get(path), text: content });
       try {
         const seconds = at === undefined ? advance : parseTime(at) - copy.system.clock;
