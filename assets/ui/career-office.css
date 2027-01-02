@@ -18,3 +18,15 @@
 .demo-row-wide { justify-content: space-between; }
 .demo-step-title { color: var(--brand); font-weight: 700; }
 .demo-preview { padding: .4rem .55rem; background: var(--code-bg); color: var(--code-text); overflow: auto; border-radius: .3rem; }
+
+/* 3D内の会話・設備確認。オフィスの下部に重ね、デスクトップには遷移しない。 */
+.office-dialogue {
+  position: absolute; z-index: 45; left: 50%; bottom: 62px; transform: translateX(-50%);
+  box-sizing: border-box; width: min(740px, calc(100% - 24px)); max-height: calc(100% - 116px);
+  overflow: auto; padding: 16px 20px; border: 1px solid #64748b; border-radius: 10px;
+  color: #f8fafc; background: rgba(15, 23, 42, .96); box-shadow: 0 12px 36px #0f172a55;
+}
+.office-dialogue-heading { font-size: 16px; font-weight: 700; color: #bae6fd; }
+.office-dialogue p { margin: 8px 0 12px; font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; }
+.office-dialogue-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.office-dialogue :focus-visible { outline: 2px solid #7dd3fc; outline-offset: 3px; }
