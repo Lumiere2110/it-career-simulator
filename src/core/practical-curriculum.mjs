@@ -6,9 +6,16 @@ import { STUDY as COMMON_STUDY, TOUR } from '../content/study.mjs';
 import { STUDY_DB } from '../content/study-db.mjs';
 import { createReportForm } from './report-form.mjs';
 import { createCodePractice, createStepPractice } from './step-practice.mjs';
+import { createProjectWork } from './project-work.mjs';
 import { createSqlTask, sqlEnvironment } from './sql-task.mjs';
 
 const STUDY = { ...COMMON_STUDY, ...STUDY_DB };
+const JOINT_PAGES = [
+  { kind: 'background', text: 'ほかの職種の人たちと、1つのシステムを作る業務だよ。担当するのは自分の職種の分だけ。ほかの分は、担当者が作って、社内メールで届けてくれる。' },
+  { kind: 'background', text: '資料は、書かれた時期も人も違う。食い違いを見つけたら、自分で決めずに、担当者に確かめよう。作業の途中で、変更の依頼が届くこともある。' },
+  { kind: 'term', term: '結合試験', text: '別々に作った部分をつないで、全体として正しく動くかを確かめる試験。' },
+];
+const JOINT_REFLECTION = { question: '業務仕様書と API 仕様書の内容が違っていた。どうする？', options: ['新しそうな方に合わせて、そのまま作る', '書いた人に確かめて、決まったことを関係者に伝える', '両方に対応できるように、複雑に作る'], right: 1, why: '自分の判断で決めると、つないだときに初めて食い違いが見つかります。早く確かめて、資料も直してもらいます。' };
 const careerOnly = { tracks: ['career'] };
 const hints = list => list.map((text, i) => ({ mode: i === list.length - 1 ? 'independent' : 'pair', text }));
 
@@ -83,6 +90,13 @@ export function addPracticalCurriculum(pack, { records, engine }) {
     sql.set(task.id, work.evaluate);
     changed.set(task.id, work.task);
   }
+  const joint = createProjectWork(engine);
+  for (const [id, item] of joint.work) {
+    if (!from.tasks.some(task => task.id === id)) continue;
+    changed.set(id, item.change);
+    if (item.code) { workspace.set(id, item.app); code.set(id, { spec: item.code, app: item.app }); delete cases[id]; }
+    if (item.sql) { sqlWork.set(id, item.sql); sql.set(id, item.sql.evaluate); }
+  }
   const tasks = [];
   for (const task of from.tasks) {
     const change = changed.get(task.id);
@@ -115,9 +129,10 @@ export function addPracticalCurriculum(pack, { records, engine }) {
     const terms = lesson.terms ?? spec?.terms ?? [];
     const pages = [...(lesson.background ?? []).map(text => ({ kind: 'background', text })), ...terms.map(([term, text]) => ({ kind: 'term', term, text }))];
     if (pages.length || lesson.reflection) study.set(task.id, { pages, reflection: lesson.reflection ?? null, approved: lesson.approved ?? spec?.approved ?? null });
+    else if (joint.work.has(task.id)) study.set(task.id, { pages: JOINT_PAGES, reflection: JOINT_REFLECTION, approved: joint.work.get(task.id).approved ?? null });
     if (lesson.demo) practice.set(task.id, createStepPractice(lesson, lesson.db ? sqlEnvironment(engine, lesson.db) : from.networkJobs?.has(task.id) ? networkEnvironment(from, task.id) : null));
   }
-  return { ...pack, practical: { ...from, programmerRevision: undefined, tasks, cases, workspace, practice, study, forms, code, sql, sqlWork, tour: TOUR } };
+  return { ...pack, practical: { ...from, programmerRevision: undefined, projects: from.projects.map(project => joint.projects.find(item => item.id === project.id) ?? project), tasks, cases, workspace, practice, study, forms, code, sql, sqlWork, tour: TOUR } };
 }
 
 // 承認された業務の数だけで決まる、今の段階。経験値や能力値ではない。

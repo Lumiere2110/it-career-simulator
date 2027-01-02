@@ -12,6 +12,7 @@ import { unifiedDiff } from './src/virtual/textdiff.mjs';
 import { adviceFor } from './src/virtual/training/advice.mjs';
 import { available, checkWorkspace, createGame, curriculumFor, dispatch, missingPrerequisites, phaseProgress, restore, scopedTasks, serialize } from './src/core/game.mjs';
 import { createEditor } from './src/core/code-editor.mjs';
+import { messagesOf } from './src/core/messages.mjs';
 import { createSqlDesk } from './src/core/sql-desk.mjs';
 import { createSaveStore } from './src/core/save-store.mjs';
 import { createStudyView } from './src/core/study-view.mjs';
@@ -434,28 +435,51 @@ function renderWorkspace() {
   } else if (state.phase === 'work') {
     node(flow, 'p', 'この職種の実務教材は未収録です。');
   }
-  if (state.phase === 'work') renderMail(panel(root, 'mail'));
+  renderMail(panel(root, 'mail'));
   const task = tasks.find(item => item.id === selectedTask);
   if (!task) return;
   renderTask(task);
 }
 
 function renderMail(mailbox) {
+  if (pack.study) renderInbox(mailbox);
+  if (state.phase !== 'work') return;
   for (const project of pack.projects) {
     const projectArea = node(mailbox, 'section');
     node(projectArea, 'h2', project.id + ' ' + project.title);
+    const missing = project.deliverables.filter(item => item.role !== state.role && !state.artifacts.some(artifact => artifact.id === project.id + ':' + item.id));
+    if (missing.length > 1) button(projectArea, `${project.id} の資料をまとめて受け取る`, () => { for (const item of missing) update('requestNpcArtifact', { projectId: project.id, deliverableId: item.id }, false); render(); });
     for (const deliverable of project.deliverables) {
       const id = project.id + ':' + deliverable.id;
       const artifact = state.artifacts.find(item => item.id === id);
       if (artifact) {
-        node(projectArea, 'h3', deliverable.title);
-        node(projectArea, 'pre', artifact.data);
+        const paper = node(projectArea, 'details');
+        node(paper, 'summary', deliverable.title);
+        node(paper, 'pre', artifact.data);
       } else if (deliverable.role !== state.role) {
         button(projectArea, deliverable.title + 'を受け取る', () => update('requestNpcArtifact', {
           projectId: project.id, deliverableId: deliverable.id,
         }));
       }
     }
+  }
+}
+
+const opened = new Set(); // 開いたメール。この画面を開いている間だけ覚える
+function renderInbox(mailbox) {
+  const inbox = node(mailbox, 'section');
+  inbox.className = 'inbox';
+  node(inbox, 'h2', '受信トレイ');
+  const messages = messagesOf(state, pack);
+  if (!messages.length) node(inbox, 'p', '届いたメールはありません。');
+  for (const message of messages) {
+    const box = node(inbox, 'details');
+    box.className = 'mail-' + message.kind;
+    node(box, 'summary', `${message.subject}　${message.from}`);
+    box.open = opened.has(message.id);
+    box.ontoggle = () => opened[box.open ? 'add' : 'delete'](message.id);
+    node(box, 'p', message.text).className = 'report-brief';
+    button(box, '業務を開く', () => { selectedTask = message.taskId; render(); shell.reveal('tasks'); });
   }
 }
 

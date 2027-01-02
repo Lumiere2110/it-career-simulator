@@ -6,6 +6,8 @@ const phases = ['onboarding', 'common', 'placement', 'specialty', 'work'];
 const copy = structuredClone;
 const saveLimit = 4 * 1024 * 1024;
 const encoder = new TextEncoder();
+// 新しい教材では、何度でも出し直せる。控えは、業務ごとに新しい 8 件だけを残す。
+const submissionLimit = state => state.programmerCurriculum === 3 ? 9999 : 16;
 const terminal = new Set(['approved', 'submitted']);
 
 export function curriculumFor(state, pack) {
@@ -238,11 +240,12 @@ export function dispatch(state, action, pack) {
           else attempt.workspace = attempt.snapshots[action.index];
           break;
         case 'submit': {
-          if (attempt.submissions >= 16) return error('LIMIT_EXCEEDED');
+          if (attempt.submissions >= submissionLimit(state)) return error('LIMIT_EXCEEDED');
           attempt.report = checkWorkspace(task, attempt, pack);
           attempt.status = 'submitted';
           attempt.submissions++;
           artifactId = task.id + '-' + attempt.submissions;
+          if (state.programmerCurriculum === 3) next.artifacts = next.artifacts.filter(item => item.projectId !== undefined || item.id !== `${task.id}-${attempt.submissions - 8}`);
           next.artifacts.push({
             id: artifactId, taskId: task.id, producer: state.role ?? 'employee',
             revision: state.revision + 1, kind: 'workspace', data: workspace ? attempt.virtualState : attempt.workspace,
@@ -345,7 +348,7 @@ export function restore(json, pack) {
       (attempt.networkObservations !== undefined &&
         (!tasksById.get(id).networkConditions || !validNetworkObservations(attempt.networkObservations, pack.network))) ||
       !Array.isArray(attempt.dialogue) || attempt.dialogue.some(item => typeof item !== 'string') ||
-      !Number.isSafeInteger(attempt.submissions) || attempt.submissions < 0 || attempt.submissions > 16 ||
+      !Number.isSafeInteger(attempt.submissions) || attempt.submissions < 0 || attempt.submissions > submissionLimit(state) ||
       !Number.isSafeInteger(attempt.guidance) || attempt.guidance < 0 ||
       (terminal.has(attempt.status) && typeof attempt.report?.passed !== 'boolean')) throw new Error('INVALID_SAVE');
   }
