@@ -127,15 +127,32 @@ export async function runProductionOfficeContract({ navigate, evaluate, preload,
       }
       assert.fail('Production title screen did not start a new game');
     }
-    if (process.env.OFFICE_PROFILE) {
+    const cold = Boolean(process.env.OFFICE_COLD_START);
+    if (process.env.OFFICE_PROFILE || cold) {
       await preload('(' + installOfficeWebGLProbe.toString() + ')()');
-      if (!input) {
+      if (!input && !cold) {
         // Headless Firefox can expose a visible document without desktop focus.
         // Enable rendering for the timing run only; the headed input test uses real focus.
         await preload('document.hasFocus = () => true');
       }
     }
     await openNewGame();
+    if (cold) {
+      assert.equal(await evaluate('document.hasFocus() && !document.hidden'), true);
+      for (let attempt = 0; attempt < 50; attempt++) {
+        const sample = await evaluate('window.readOfficeWebGLProbe?.()');
+        if (sample) {
+          console.log('OFFICE_COLD_DRAW:', JSON.stringify({
+            renderMs: Math.round(sample.renderMs),
+            bufferUploads: sample.groups.geometry?.byMethod.bufferData?.calls ?? 0,
+            drawCalls: sample.groups.draws?.calls ?? 0,
+          }));
+          return;
+        }
+        await delay(100);
+      }
+      assert.fail('Fresh browser did not render the office');
+    }
     assert.equal(await evaluate('Boolean(document.querySelector("#office-canvas").getContext("webgl2"))'), true);
     if (process.env.OFFICE_PROFILE || input) await delay(1000);
     if (input) {

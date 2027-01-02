@@ -113,6 +113,17 @@ async function main() {
     cdp.on('Runtime.exceptionThrown', e => errors.push(e.exceptionDetails?.text || 'exception'));
     cdp.on('Runtime.consoleAPICalled', e => { if (e.type === 'error') errors.push(e.args.map(a => a.value || a.description).join(' ')); });
 
+    if (process.env.OFFICE_COLD_START) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false });
+      await cdp.send('Page.bringToFront');
+      await runProductionOfficeContract({
+        navigate: url => cdp.send('Page.navigate', { url }),
+        evaluate: cdp.evalJs,
+        preload: source => cdp.send('Page.addScriptToEvaluateOnNewDocument', { source }),
+      });
+      return;
+    }
+
     const loaded = new Promise(res => cdp.on('Page.loadEventFired', res));
     await cdp.send('Page.navigate', { url });
     await loaded;
