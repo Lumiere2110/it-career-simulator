@@ -101,17 +101,24 @@ test('projects request other-role NPC artifacts and v6 saves preserve the previo
   state.role = 'network-engineer';
   state.attempts['NE-15'] = { status: 'approved', workspace: solutions['NE-15'], snapshots: [],
     guidance: 0, dialogue: [], submissions: 1, report: { passed: true } };
-  const project = pack.projects[0];
   const act = (type, extra = {}, code = 'OK') => {
     const result = dispatch(state, { type, expectedRevision: state.revision, ...extra }, pack);
     assert.equal(result.code, code);
     state = restore(serialize(result.state), pack);
   };
-  act('start', { taskId: 'PJ-01-NET' }, 'PROJECT_INPUT_REQUIRED');
-  for (const item of project.deliverables.filter(item => item.role !== state.role)) {
-    act('requestNpcArtifact', { projectId: project.id, deliverableId: item.id });
+  for (const project of pack.projects) {
+    const taskId = project.id + '-NET';
+    act('start', { taskId }, 'PROJECT_INPUT_REQUIRED');
+    for (const item of project.deliverables.filter(item => item.role !== state.role)) {
+      act('requestNpcArtifact', { projectId: project.id, deliverableId: item.id });
+    }
+    act('start', { taskId });
+    act('edit', { taskId, text: solutions[taskId] });
+    act('submit', { taskId });
+    act('review', { taskId });
+    assert.equal(state.attempts[taskId].status, 'approved');
+    assert.equal(state.artifacts.at(-1).producer, state.role);
   }
-  act('start', { taskId: 'PJ-01-NET' });
   const older = createGame({ mode: 'player', pack: base });
   older.phase = 'work';
   older.role = 'programmer';
