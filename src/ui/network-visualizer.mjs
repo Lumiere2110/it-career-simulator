@@ -80,6 +80,36 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
     return [...fwd, ...ret];
   }
 
+  function summarizeHopCaption(hop) {
+    if (!hop) return '';
+    if (hop.dhcp) return `【DHCP】${hop.deviceName} が ${hop.dhcp.phase} を処理しました${hop.dhcp.assignedIp ? `（割当IP: ${hop.dhcp.assignedIp}）` : ''}。`;
+    if (hop.dns) return `【DNS】${hop.deviceName} が ${hop.dns.query} の名前解決を処理（結果: ${hop.dns.answer || hop.dns.status}）。`;
+    if (hop.acl) return `【ACL】${hop.deviceName} がルール ${hop.acl.ruleId || '暗黙拒否'} で ${hop.acl.action === 'permit' ? '通過を許可' : 'パケットを破棄'} しました。`;
+    if (hop.nat) return `【NAT】${hop.deviceName} が ${hop.nat.before} を ${hop.nat.after} へ変換しました。`;
+    if (hop.arp) return `【ARP】${hop.deviceName} が同一セグメントの宛先MACアドレスを解決しました。`;
+    if (hop.macLearning) return `【Ethernet/MAC学習】${hop.deviceName} が ${hop.macLearning.inPort} で送信元MACを学習し ${hop.macLearning.outPort} へ転送しました。`;
+    if (hop.vlan) return `【VLAN】${hop.deviceName} が VLAN ${hop.vlan.vlanId}（${hop.vlan.tagged ? '802.1Qタグ付き' : 'アクセス'}）として処理しました。`;
+    if (hop.routing) return `【ルーティング】${hop.deviceName} が経路 ${hop.routing.matchedCidr} に一致させ、${hop.routing.outIf} から次ホップへ転送しました。`;
+    return `【${hop.layer || 'L3'}】${hop.deviceName}：${hop.decision || hop.detail || hop.action}`;
+  }
+
+  function collectTraceProtocols(steps) {
+    const tags = new Set();
+    for (const h of steps) {
+      if (h.frame?.srcMac || h.macLearning) tags.add('Ethernet');
+      if (h.arp) tags.add('ARP');
+      if (h.vlan) tags.add('VLAN');
+      if (h.frame?.srcIp) tags.add('IPv4');
+      if (h.routing) tags.add('ルーティング');
+      if (h.nat) tags.add('NAT/NAPT');
+      if (h.acl) tags.add('ACL');
+      if (h.dns) tags.add('DNS');
+      if (h.dhcp) tags.add('DHCP');
+      if (h.tcp || h.frame?.protocol === 'TCP' || h.frame?.protocol === 'UDP') tags.add(h.frame?.protocol || 'TCP');
+    }
+    return [...tags];
+  }
+
   function startPlayLoop(container) {
     stopAnim();
     if (!ui.animSteps.length) return;
@@ -303,8 +333,10 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
                   <strong>${esc(curHop.deviceName)}</strong>
                   <span class="badge badge-neutral">${esc(curHop.layer)}</span>
                   <strong>${esc(curHop.action)}</strong>
+                  ${collectTraceProtocols(ui.animSteps).map(p => `<span class="badge badge-neutral" style="font-size:10px;">${esc(p)}</span>`).join('')}
                 </div>
-                <div style="font-size:12.5px; margin-top:6px; font-weight:500;">💡 判断理由：${esc(curHop.decision || curHop.detail)}</div>
+                <div style="font-size:13px; margin-top:6px; font-weight:700; color:var(--text);" data-sync-caption>${esc(summarizeHopCaption(curHop))}</div>
+                <div style="font-size:12px; margin-top:3px; color:var(--text-sub);">判断詳細：${esc(curHop.decision || curHop.detail)}</div>
                 ${renderHeaderDiffPanel(curHop)}
               </div>
             ` : ''}

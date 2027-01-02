@@ -171,3 +171,44 @@ Chromeでは KHR_parallel_shader_compile を利用できた。Firefoxでは拡�
 
 - [Three.js の compileAsync](https://threejs.org/docs/pages/WebGLRenderer.html#compileAsync)
 - [WebGLの並列シェーダーコンパイル拡張](https://developer.mozilla.org/en-US/docs/Web/API/KHR_parallel_shader_compile)
+
+## 3Dオフィス・NPC・操作体験改善（v3: `antigravity/office-npc-ux-v3`）
+
+Codex の最新 `main`（PR #37/#38 統合済み）を基準に、共通基盤（`src/core/**`, `src/virtual/**`, `src/programmer/**`, `serve.mjs`, `index.html`, `main.mjs`, `fixtures/**`, `package.json`）を一切変更せずに以下を改善した。
+
+### 主な改善内容
+1. **画面遷移の厳格化と全対象回帰テスト**:
+   - 自席PC（`player_pc`）のみ仮想デスクトップへ遷移し、PC起動時のカメラ回転演出を行わず、復帰時の視点・位置を維持。
+   - NPC・ホワイトボード・サーバーラックA/B・ネットワーク検証台・技術書棚（`player_shelf` / `mentor_shelf`）・ドアはすべて3D画面内で完結。
+2. **NPC会話分岐・Gemini外部データ対応・会話アニメーション**:
+   - `assets/ui/npc-dialogues.json`（スキーマ検証・フォールバック付き `loadNpcDialogueCatalog` / `validateNpcDialogueCatalog`）を追加し、上司・PG同僚・DB/運用同僚との短文選択肢会話を3D下部オーバーレイ（`#office-dialogue`）で実装。
+   - `src/ui/office3d/npc.mjs` の共有ジオメトリ構成を維持しつつ、襟・IDバッジ・眼鏡・後頭部ヘア形状と会話ジェスチャー（`talking` 状態・頷き・視線追従）を追加。
+3. **実状態連動の3D設備パネル**:
+   - ホワイトボード（3タブ図解）・本棚（3カテゴリ技術メモ）・サーバーラック/検証台を3D内パネルとして整備。
+   - ネットワーク業務稼働中は仮想ネットワークモデルの実機器・IF・リンク状態を反映し、未開始時は「未接続」と明示して未取得障害を捏造しない（LEDも実障害時のみ赤点滅）。
+4. **グラフィック品質・照明・仮想デスクトップ・NE 15業務・可視化**:
+   - PBRマテリアル明度/粗さ・暖色系日中ライティング・42Uラックポート/縦ダクト配線・ESD検証台配線・デスク小物を共有ジオメトリで改善。
+   - `assets/ui/career-office.css` と `src/ui/production-apps.mjs` でエディター/端末/SQL/レビューの可読性と端末コマンド履歴（↑/↓）を改善。
+   - `src/network/jobs/index.mjs` に非破壊の `applyGeminiNetworkCurriculum()` を追加し、`src/ui/network-visualizer.mjs` に全プロトコル同期1文キャプションを追加。
+
+### 改善前後ベンチマーク（同条件・NVIDIA GeForce RTX 5070 / 1280×820 / DPR 1）
+
+| 計測項目 | 改善前（`origin/main` `af8fa61`） | 改善後（`antigravity/office-npc-ux-v3`） |
+| --- | --- | --- |
+| Chrome 本番有画面 (`office-setup` / `shader-prep` / `first-render`) | 35ms / 42ms / 44ms | **24ms / 25ms / 38ms** |
+| Chrome 安定描画 (`avgFrameMs` / `drawCalls` / `triangles`) | 1.24ms / 190 / 3,160 | **1.07ms / 215 / 4,172** |
+| Chrome 本番 3D↔PC 15往復 & JSヒープ | — | **1,299ms / 16.1MB → 13.8MB（増加なし）** |
+| Firefox 本番有画面 (`office-setup` / `shader-prep` / `first-render`) | 21ms / 30ms / 68ms | **20ms / 28ms / 70ms** |
+| Firefox 安定描画 (`warmFps` / `warmAvgFrameMs`) | 50fps / 0.96ms | **50fps / 0.82ms** |
+
+### Codex 向け統合手順（任意：外部会話JSON配信）
+既存の `serve.mjs` を変更しなくても組み込みデフォルト会話で 0 エラー動作する。Gemini 編集用の外部 JSON を本番配信する場合は `serve.mjs` に以下 1 行を追加する。
+
+```diff
+--- a/serve.mjs
++++ b/serve.mjs
+@@ -16,6 +16,7 @@ const routes = new Map([
+ routes.set('/assets/ui/desktop-ui.css', ['assets/ui/desktop-ui.css', 'text/css; charset=utf-8']);
+ routes.set('/assets/ui/career-office.css', ['assets/ui/career-office.css', 'text/css; charset=utf-8']);
++routes.set('/assets/ui/npc-dialogues.json', ['assets/ui/npc-dialogues.json', 'application/json; charset=utf-8']);
+```

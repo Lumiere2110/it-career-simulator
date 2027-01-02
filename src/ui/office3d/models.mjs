@@ -7,38 +7,42 @@ const geometryByMaterial = new WeakMap();
 function createMaterialLibrary(textures) {
   const materials = {
     carpet: new THREE.MeshStandardMaterial({ map: textures.carpet, roughness: 0.9, metalness: 0.02 }),
-    techFloor: new THREE.MeshStandardMaterial({ map: textures.techFloor, roughness: 0.55, metalness: 0.12 }),
+    techFloor: new THREE.MeshStandardMaterial({ map: textures.techFloor, roughness: 0.52, metalness: 0.1 }),
     wall: new THREE.MeshStandardMaterial({ map: textures.wallTex, roughness: 0.85, metalness: 0.0 }),
-    wallAccent: new THREE.MeshStandardMaterial({ color: 0xd4dee9, roughness: 0.8, metalness: 0.0 }),
-    ceiling: new THREE.MeshStandardMaterial({ map: textures.ceilingTex, roughness: 0.9, metalness: 0.0 }),
-    woodLight: new THREE.MeshStandardMaterial({ map: textures.woodLight, roughness: 0.52, metalness: 0.04 }),
-    woodDark: new THREE.MeshStandardMaterial({ map: textures.woodDark, roughness: 0.48, metalness: 0.05 }),
-    steelDark: new THREE.MeshStandardMaterial({ color: 0x243040, roughness: 0.42, metalness: 0.72 }),
-    steelMid: new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.38, metalness: 0.65 }),
-    aluminum: new THREE.MeshStandardMaterial({ color: 0xb8c4d0, roughness: 0.28, metalness: 0.82 }),
-    plasticDark: new THREE.MeshStandardMaterial({ color: 0x1e2530, roughness: 0.55, metalness: 0.12 }),
-    plasticLight: new THREE.MeshStandardMaterial({ color: 0xdce3ec, roughness: 0.5, metalness: 0.05 }),
-    chairFabric: new THREE.MeshStandardMaterial({ color: 0x263241, roughness: 0.88, metalness: 0.02 }),
+    wallAccent: new THREE.MeshStandardMaterial({ color: 0xdbe4ef, roughness: 0.78, metalness: 0.02 }),
+    ceiling: new THREE.MeshStandardMaterial({ map: textures.ceilingTex, roughness: 0.88, metalness: 0.0 }),
+    woodLight: new THREE.MeshStandardMaterial({ map: textures.woodLight, roughness: 0.48, metalness: 0.04 }),
+    woodDark: new THREE.MeshStandardMaterial({ map: textures.woodDark, roughness: 0.46, metalness: 0.05 }),
+    steelDark: new THREE.MeshStandardMaterial({ color: 0x3b4859, roughness: 0.48, metalness: 0.32 }),
+    steelMid: new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.42, metalness: 0.36 }),
+    aluminum: new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.32, metalness: 0.52 }),
+    plasticDark: new THREE.MeshStandardMaterial({ color: 0x2d3748, roughness: 0.52, metalness: 0.1 }),
+    plasticLight: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.48, metalness: 0.05 }),
+    chairFabric: new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85, metalness: 0.02 }),
+    mousepad: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.88, metalness: 0.02 }),
+    mugCeramic: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25, metalness: 0.05 }),
+    plantPot: new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.72, metalness: 0.04 }),
+    plantLeaf: new THREE.MeshStandardMaterial({ color: 0x2f7d4b, roughness: 0.75, metalness: 0.02 }),
     glass: new THREE.MeshPhysicalMaterial({
-      color: 0xdbeafe, roughness: 0.08, metalness: 0.05, transparent: true, opacity: 0.34,
+      color: 0xdbeafe, roughness: 0.08, metalness: 0.05, transparent: true, opacity: 0.32,
     }),
     screenGlow: new THREE.MeshStandardMaterial({
-      map: textures.screenWork, emissive: 0x3b82f6, emissiveMap: textures.screenWork, emissiveIntensity: 0.62, roughness: 0.18,
+      map: textures.screenWork, emissive: 0x3b82f6, emissiveMap: textures.screenWork, emissiveIntensity: 0.68, roughness: 0.18,
     }),
-    rackFront: new THREE.MeshStandardMaterial({ map: textures.rackFront, roughness: 0.45, metalness: 0.6 }),
-    whiteboardFace: new THREE.MeshStandardMaterial({ map: textures.whiteboard, roughness: 0.25, metalness: 0.04 }),
+    rackFront: new THREE.MeshStandardMaterial({ map: textures.rackFront, roughness: 0.45, metalness: 0.3 }),
+    whiteboardFace: new THREE.MeshStandardMaterial({ map: textures.whiteboard, roughness: 0.22, metalness: 0.04 }),
     skyBackdrop: new THREE.MeshBasicMaterial({ map: textures.skyBackdrop }),
-    ledLightPanel: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xf8fafc, emissiveIntensity: 1.15, roughness: 0.2 }),
-    esdMat: new THREE.MeshStandardMaterial({ color: 0x25536b, roughness: 0.75, metalness: 0.05 }),
-    paper: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.9 }),
-    binderBlue: new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.65 }),
-    binderGreen: new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.65 }),
-    binderAmber: new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.65 }),
-    binderSlate: new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.65 }),
-    cableBlue: new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.5 }),
-    cableYellow: new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.5 }),
-    cableGreen: new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.5 }),
-    cableRed: new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 }),
+    ledLightPanel: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfffef8, emissiveIntensity: 1.25, roughness: 0.18 }),
+    esdMat: new THREE.MeshStandardMaterial({ color: 0x285c75, roughness: 0.72, metalness: 0.05 }),
+    paper: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.88 }),
+    binderBlue: new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.62 }),
+    binderGreen: new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.62 }),
+    binderAmber: new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.62 }),
+    binderSlate: new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.62 }),
+    cableBlue: new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.48 }),
+    cableYellow: new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.48 }),
+    cableGreen: new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.48 }),
+    cableRed: new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.48 }),
     ledGreen: new THREE.MeshBasicMaterial({ color: 0x22c55e }),
     ledCyan: new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
     ledAmber: new THREE.MeshBasicMaterial({ color: 0xf59e0b }),
@@ -106,11 +110,12 @@ function buildOfficeChair(mats, x, z, rotY = 0) {
   return g;
 }
 
-function buildWorkstationProps(mats, parent, { dualMonitor = true, withPhone = true, withDocs = true, zOffset = 0 } = {}) {
+function buildWorkstationProps(mats, parent, { dualMonitor = true, withPhone = true, withDocs = true, withMug = false, zOffset = 0 } = {}) {
   const topY = 0.76;
-  // PC本体（デスクトップタワー）
+  // PC本体（デスクトップタワー＋前面アルミアクセント）
   addBox(parent, 0.22, 0.44, 0.44, mats.steelDark, 0.12, topY + 0.22, zOffset - 0.72);
-  addBox(parent, 0.015, 0.04, 0.04, mats.ledCyan, 0.23, topY + 0.36, zOffset - 0.72, false, false);
+  addBox(parent, 0.012, 0.36, 0.025, mats.aluminum, 0.232, topY + 0.22, zOffset - 0.86, false, false);
+  addBox(parent, 0.015, 0.04, 0.04, mats.ledCyan, 0.232, topY + 0.36, zOffset - 0.72, false, false);
 
   // モニター（シングルまたはデュアル）
   const monitorOffsets = dualMonitor ? [-0.28, 0.28] : [0];
@@ -118,8 +123,8 @@ function buildWorkstationProps(mats, parent, { dualMonitor = true, withPhone = t
     const mon = new THREE.Group();
     mon.position.set(-0.22, topY, zOffset + mz);
     mon.rotation.y = dualMonitor ? (mz < 0 ? 0.14 : -0.14) : 0;
-    addBox(mon, 0.16, 0.018, 0.22, mats.steelDark, 0, 0.009, 0, false);
-    addBox(mon, 0.03, 0.22, 0.04, mats.steelDark, -0.03, 0.12, 0, false);
+    addBox(mon, 0.16, 0.018, 0.22, mats.aluminum, 0, 0.009, 0, false);
+    addBox(mon, 0.03, 0.22, 0.04, mats.aluminum, -0.03, 0.12, 0, false);
     addBox(mon, 0.035, 0.34, 0.54, mats.plasticDark, 0, 0.34, 0, true, false);
     const screen = new THREE.Mesh(sharedGeometry(mats.screenGlow, THREE.PlaneGeometry, 0.5, 0.3), mats.screenGlow);
     screen.rotation.y = Math.PI / 2;
@@ -128,10 +133,18 @@ function buildWorkstationProps(mats, parent, { dualMonitor = true, withPhone = t
     parent.add(mon);
   }
 
-  // キーボード＆マウス
-  addBox(parent, 0.16, 0.022, 0.42, mats.plasticDark, 0.18, topY + 0.012, zOffset - 0.04, false);
-  addBox(parent, 0.13, 0.012, 0.38, mats.steelMid, 0.18, topY + 0.024, zOffset - 0.04, false);
-  addBox(parent, 0.1, 0.026, 0.064, mats.plasticDark, 0.19, topY + 0.013, zOffset + 0.28, false);
+  // デスクマット・キーボード・マウス
+  addBox(parent, 0.32, 0.005, 0.78, mats.mousepad, 0.19, topY + 0.003, zOffset + 0.06, false, true);
+  addBox(parent, 0.16, 0.022, 0.42, mats.plasticDark, 0.18, topY + 0.014, zOffset - 0.04, false);
+  addBox(parent, 0.13, 0.012, 0.38, mats.steelMid, 0.18, topY + 0.026, zOffset - 0.04, false);
+  addBox(parent, 0.1, 0.026, 0.064, mats.plasticDark, 0.19, topY + 0.015, zOffset + 0.28, false);
+
+  // マグカップ（実務オフィスの自然な生活感）
+  if (withMug) {
+    const mug = new THREE.Mesh(sharedGeometry(mats.mugCeramic, THREE.CylinderGeometry, 0.038, 0.035, 0.09, 10), mats.mugCeramic);
+    mug.position.set(0.32, topY + 0.045, zOffset - 0.42);
+    parent.add(mug);
+  }
 
   // 社内IP電話機
   if (withPhone) {
@@ -148,6 +161,26 @@ function buildWorkstationProps(mats, parent, { dualMonitor = true, withPhone = t
     addBox(parent, 0.22, 0.025, 0.3, mats.paper, 0.24, topY + 0.013, zOffset + 0.64, false);
     addBox(parent, 0.23, 0.018, 0.31, mats.binderBlue, 0.24, topY + 0.034, zOffset + 0.62, false);
   }
+}
+
+function buildOfficePlant(mats, x, z) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  const pot = new THREE.Mesh(sharedGeometry(mats.plantPot, THREE.CylinderGeometry, 0.17, 0.14, 0.34, 10), mats.plantPot);
+  pot.position.y = 0.17;
+  pot.castShadow = true;
+  g.add(pot);
+  const stem = new THREE.Mesh(sharedGeometry(mats.woodDark, THREE.CylinderGeometry, 0.022, 0.028, 0.56, 8), mats.woodDark);
+  stem.position.y = 0.58;
+  g.add(stem);
+  for (const [lx, ly, lz, s] of [[0, 0.92, 0, 0.22], [-0.14, 0.78, 0.09, 0.16], [0.13, 0.82, -0.1, 0.17], [0.06, 0.72, 0.14, 0.15]]) {
+    const foliage = new THREE.Mesh(sharedGeometry(mats.plantLeaf, THREE.SphereGeometry, 1, 10, 8), mats.plantLeaf);
+    foliage.scale.set(s, s * 0.82, s);
+    foliage.position.set(lx, ly, lz);
+    foliage.castShadow = true;
+    g.add(foliage);
+  }
+  return g;
 }
 
 function buildDesk(mats, x, z, w, d, rotY = 0, darkWood = false) {
@@ -199,46 +232,60 @@ function buildBookshelf(mats, x, z, w = 0.52, h = 2.0, d = 1.8, rotY = 0) {
   return g;
 }
 
-function buildServerRack(mats, x, z, labelId, statusLedsOut) {
+function buildServerRack(mats, textures, x, z, labelId, headerTitle, statusLedsOut, extraTexturesOut) {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
   // 42U ラック筐体フレーム
   addBox(g, 1.05, 2.24, 1.05, mats.steelDark, 0, 1.12, 0, true, true);
+  // ラック上部識別プレート
+  const plateTex = textures.createSignTexture(headerTitle, labelId === 'server_rack_a' ? '#2563eb' : '#0f766e');
+  extraTexturesOut?.push(plateTex);
+  const plateMat = new THREE.MeshStandardMaterial({ map: plateTex, roughness: 0.38, metalness: 0.1 });
+  const plate = new THREE.Mesh(sharedGeometry(mats.wall, THREE.BoxGeometry, 0.03, 0.16, 0.92), plateMat);
+  plate.position.set(-0.535, 2.18, 0);
+  g.add(plate);
+
   // 前面（西向き -X）ラックパネルと内部機器（ルーター・スイッチ・パッチパネル・サーバー）
-  const frontPlane = new THREE.Mesh(sharedGeometry(mats.rackFront, THREE.PlaneGeometry, 0.92, 2.08), mats.rackFront);
+  const frontPlane = new THREE.Mesh(sharedGeometry(mats.rackFront, THREE.PlaneGeometry, 0.92, 1.98), mats.rackFront);
   frontPlane.rotation.y = -Math.PI / 2;
-  frontPlane.position.set(-0.528, 1.12, 0);
+  frontPlane.position.set(-0.528, 1.06, 0);
   g.add(frontPlane);
 
-  // アルミ支柱
+  // アルミ支柱＋縦型ケーブルダクト
   for (const dz of [-0.47, 0.47]) {
-    addBox(g, 0.04, 2.18, 0.04, mats.aluminum, -0.52, 1.12, dz, false);
+    addBox(g, 0.04, 2.12, 0.04, mats.aluminum, -0.52, 1.06, dz, false);
   }
+  addBox(g, 0.06, 2.02, 0.07, mats.plasticDark, -0.54, 1.06, 0.42, false);
 
   // 上段: パッチパネル・L2/L3スイッチ・ルーター・サーバー実機ベゼル
   for (let u = 0; u < 8; u++) {
-    const uy = 0.34 + u * 0.23;
+    const uy = 0.28 + u * 0.22;
     const isNetUnit = u >= 5;
-    addBox(g, 0.06, 0.15, 0.86, isNetUnit ? mats.steelMid : mats.plasticDark, -0.51, uy, 0, false);
-    // 状態LED（点滅＋障害時赤点灯同期）
-    const ledMat = u === 7 ? mats.ledRed.clone() : u % 2 === 0 ? mats.ledGreen.clone() : mats.ledCyan.clone();
+    addBox(g, 0.06, 0.14, 0.84, isNetUnit ? mats.steelMid : mats.plasticDark, -0.51, uy, -0.02, false);
+    // 状態LED（正常時は穏やかな緑/シアン、実障害時のみ赤点滅）
+    const ledMat = u === 7 ? mats.ledCyan.clone() : u % 2 === 0 ? mats.ledGreen.clone() : mats.ledCyan.clone();
     const led = new THREE.Mesh(sharedGeometry(mats.ledGreen, THREE.BoxGeometry, 0.025, 0.026, 0.026), ledMat);
-    led.position.set(-0.545, uy + 0.02, -0.34 + (u % 3) * 0.05);
+    led.position.set(-0.545, uy + 0.02, -0.35 + (u % 3) * 0.05);
     g.add(led);
     statusLedsOut.push({ mesh: led, mat: ledMat, role: u === 7 ? 'fault' : 'activity', phase: u * 0.9 + z });
   }
 
-  // ラック前面の曲面LANパッチケーブル（青・黄・緑）
+  // ラック前面パッチケーブル（縦ダクト沿いに整理された実務配線）＋頭上トレイへの幹線立ち上げ
   const cableMats = [mats.cableBlue, mats.cableYellow, mats.cableGreen, mats.cableBlue];
   for (let c = 0; c < 4; c++) {
-    const zPos = -0.24 + c * 0.15;
+    const zPos = -0.26 + c * 0.14;
     addCurvedCable(g, [
-      [-0.54, 1.94, zPos],
-      [-0.64 - c * 0.015, 1.78, zPos + 0.06],
-      [-0.63, 1.56, zPos + 0.12],
-      [-0.54, 1.48, zPos + 0.08],
-    ], cableMats[c], 0.012);
+      [-0.54, 1.84, zPos],
+      [-0.58, 1.72, 0.36 + c * 0.012],
+      [-0.58, 1.48 - c * 0.04, 0.36 + c * 0.012],
+      [-0.54, 1.42 - c * 0.04, zPos + 0.1],
+    ], cableMats[c], 0.011);
   }
+  addCurvedCable(g, [
+    [0, 2.24, 0.12],
+    [0, 2.48, 0.12],
+    [0, 2.65, 0.18],
+  ], mats.cableBlue, 0.024);
 
   g.userData.rackId = labelId;
   return g;
@@ -255,7 +302,7 @@ function buildLabWorkbench(mats, x, z, statusLedsOut) {
   }
   addBox(g, 3.0, 0.04, 0.95, mats.steelDark, 0, 0.24, 0, false);
 
-  // 検証用スイッチ・ルーター・FWスタック（左〜中央）
+  // 検証用スイッチ・ルーター・FWスタック（前面ポートバー付き）
   const units = [
     { x: -0.95, y: 0.94, w: 0.62, h: 0.1, d: 0.36, mat: mats.steelDark }, // Router
     { x: -0.95, y: 1.05, w: 0.62, h: 0.09, d: 0.36, mat: mats.steelMid }, // L2/L3 Switch
@@ -264,24 +311,26 @@ function buildLabWorkbench(mats, x, z, statusLedsOut) {
   ];
   units.forEach((u, idx) => {
     addBox(g, u.w, u.h, u.d, u.mat, u.x, u.y, 0.08);
-    const lMat = idx === 2 ? mats.ledAmber.clone() : mats.ledGreen.clone();
+    // 前面アルミポートプレート
+    addBox(g, u.w * 0.72, 0.032, 0.012, mats.aluminum, u.x + 0.04, u.y, 0.08 - u.d / 2 - 0.004, false);
+    const lMat = idx === 2 ? mats.ledCyan.clone() : mats.ledGreen.clone();
     const led = new THREE.Mesh(sharedGeometry(mats.ledGreen, THREE.BoxGeometry, 0.024, 0.024, 0.024), lMat);
-    led.position.set(u.x - u.w * 0.36, u.y + 0.01, -u.d / 2 + 0.07);
+    led.position.set(u.x - u.w * 0.38, u.y + 0.01, 0.08 - u.d / 2 - 0.008);
     g.add(led);
     statusLedsOut.push({ mesh: led, mat: lMat, role: idx === 2 ? 'fault' : 'activity', phase: idx * 1.1 });
   });
 
-  // 検証用曲面LANケーブル（スイッチ⇔パッチパネル⇔検証PC）
-  addCurvedCable(g, [[-0.78, 1.05, -0.1], [-0.55, 1.14, -0.22], [-0.25, 0.95, -0.05]], mats.cableBlue, 0.012);
-  addCurvedCable(g, [[-0.86, 0.95, -0.1], [-0.52, 1.06, -0.26], [-0.12, 0.95, -0.05]], mats.cableYellow, 0.012);
-  addCurvedCable(g, [[-0.72, 1.15, -0.1], [-0.4, 1.24, -0.18], [0.02, 0.95, -0.05]], mats.cableRed, 0.012);
-  addCurvedCable(g, [[0.08, 0.95, -0.05], [0.35, 1.02, -0.16], [0.65, 0.95, 0.05]], mats.cableGreen, 0.012);
+  // 検証用LANケーブル（ESDマット上を自然に這わせる実務配線）
+  addCurvedCable(g, [[-0.82, 1.04, -0.1], [-0.62, 0.91, -0.22], [-0.34, 0.92, -0.14], [-0.26, 0.94, -0.05]], mats.cableBlue, 0.011);
+  addCurvedCable(g, [[-0.92, 0.94, -0.1], [-0.65, 0.9, -0.28], [-0.28, 0.9, -0.2], [-0.14, 0.94, -0.05]], mats.cableYellow, 0.011);
+  addCurvedCable(g, [[-0.78, 1.14, -0.09], [-0.56, 0.92, -0.18], [-0.18, 0.91, -0.12], [-0.04, 0.94, -0.05]], mats.cableRed, 0.011);
+  addCurvedCable(g, [[0.06, 0.94, -0.05], [0.32, 0.9, -0.14], [0.64, 0.91, 0.02]], mats.cableGreen, 0.011);
 
   // 検証用PCモニター＆キーボード（右側、北向き -Z に配置）
   const mon = new THREE.Group();
   mon.position.set(0.88, 0.89, 0.14);
-  addBox(mon, 0.22, 0.02, 0.16, mats.steelDark, 0, 0.01, 0, false);
-  addBox(mon, 0.04, 0.2, 0.04, mats.steelDark, 0, 0.11, 0.02, false);
+  addBox(mon, 0.22, 0.02, 0.16, mats.aluminum, 0, 0.01, 0, false);
+  addBox(mon, 0.04, 0.2, 0.04, mats.aluminum, 0, 0.11, 0.02, false);
   addBox(mon, 0.54, 0.34, 0.035, mats.plasticDark, 0, 0.33, 0);
   const scr = new THREE.Mesh(sharedGeometry(mats.screenGlow, THREE.PlaneGeometry, 0.5, 0.3), mats.screenGlow);
   scr.rotation.y = Math.PI;
@@ -292,7 +341,7 @@ function buildLabWorkbench(mats, x, z, statusLedsOut) {
 
   // 電源タップ（右側端）
   addBox(g, 0.1, 0.04, 0.38, mats.plasticLight, 1.38, 0.91, 0.05, false);
-  addBox(g, 0.02, 0.015, 0.02, mats.ledRed, 1.38, 0.932, -0.1, false, false);
+  addBox(g, 0.02, 0.015, 0.02, mats.ledGreen, 1.38, 0.932, -0.1, false, false);
 
   return g;
 }
@@ -341,6 +390,7 @@ export function buildOfficeEnvironment(scene, textures) {
   const interactables = []; // { mesh, meta: { id, kind, roomId, label, promptAction, doorId? } }
   const occluders = [];     // 壁・閉じたドアなど視線を遮るオブジェクト
   const statusLeds = [];
+  const extraTextures = [];
   const doors = new Map();
 
   const registerInteractable = (object3d, meta) => {
@@ -482,6 +532,7 @@ export function buildOfficeEnvironment(scene, textures) {
   ];
   for (const s of signDefs) {
     const tex = textures.createSignTexture(s.title, s.accent);
+    extraTextures.push(tex);
     const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4, metalness: 0.1 });
     const mesh = new THREE.Mesh(sharedGeometry(mats.wall, THREE.BoxGeometry, 1.75, 0.34, 0.04), mat);
     mesh.position.set(s.x, s.y, s.z);
@@ -493,7 +544,7 @@ export function buildOfficeEnvironment(scene, textures) {
   // (A) プレイヤーの自席
   const pDesk = buildDesk(mats, -8.6, -3.8, 1.35, 2.2, 0, false);
   const pWork = new THREE.Group();
-  buildWorkstationProps(mats, pWork, { dualMonitor: true, withPhone: true, withDocs: true });
+  buildWorkstationProps(mats, pWork, { dualMonitor: true, withPhone: true, withDocs: true, withMug: true });
   // デュアルモニターの隙間でも快適に照準が合う透過操作ボリューム
   const hitboxMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
   const pcHitbox = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.72, 1.48), hitboxMat);
@@ -507,14 +558,28 @@ export function buildOfficeEnvironment(scene, textures) {
   });
   root.add(buildOfficeChair(mats, -7.55, -3.8, -Math.PI / 2));
   root.add(buildCabinet(mats, -8.6, -5.3, 0.52, 0.72, 0.65, 0));
-  root.add(buildBookshelf(mats, -10.35, -6.4, 0.52, 2.0, 1.8, 0));
+  const playerBookshelf = buildBookshelf(mats, -10.35, -6.4, 0.52, 2.0, 1.8, 0);
+  root.add(playerBookshelf);
+  registerInteractable(playerBookshelf, {
+    id: 'player_shelf', kind: 'bookshelf', roomId: 'player_desk',
+    label: '社内技術書棚', promptAction: '社内技術資料を見る',
+  });
 
   // (B) 上司の席
   const mDesk = buildDesk(mats, -8.4, 3.2, 1.4, 2.2, Math.PI, true);
-  buildWorkstationProps(mats, mDesk, { dualMonitor: false, withPhone: true, withDocs: true });
+  buildWorkstationProps(mats, mDesk, { dualMonitor: false, withPhone: true, withDocs: true, withMug: true });
   root.add(mDesk);
   root.add(buildOfficeChair(mats, -9.35, 3.2, Math.PI / 2));
-  root.add(buildBookshelf(mats, -10.35, 6.0, 0.52, 2.0, 2.0, 0));
+  const mentorBookshelf = buildBookshelf(mats, -10.35, 6.0, 0.52, 2.0, 2.0, 0);
+  root.add(mentorBookshelf);
+  registerInteractable(mentorBookshelf, {
+    id: 'mentor_shelf', kind: 'bookshelf', roomId: 'mentor_desk',
+    label: '運用・設計書棚', promptAction: '社内技術資料を見る',
+  });
+
+  // 観葉植物（オフィスらしい自然なアクセント・通路外）
+  root.add(buildOfficePlant(mats, -10.3, -1.0));
+  root.add(buildOfficePlant(mats, 10.3, -7.2));
 
   // (C) 他の従業員の席（4席アイランド）
   const cDeskN = buildDesk(mats, -0.95, -5.7, 1.85, 1.6, Math.PI / 2, false);
@@ -560,14 +625,14 @@ export function buildOfficeEnvironment(scene, textures) {
   });
 
   // (E) サーバールーム（42UラックA・B + UPS電源設備 + 天井ケーブルラック）
-  const rackA = buildServerRack(mats, 9.4, 2.2, 'server_rack_a', statusLeds);
+  const rackA = buildServerRack(mats, textures, 9.4, 2.2, 'server_rack_a', 'RACK-A: FW / RTR / SW', statusLeds, extraTextures);
   root.add(rackA);
   registerInteractable(rackA, {
     id: 'server_rack_a', kind: 'rack', roomId: 'server_room',
     label: 'サーバーラックA (FW / ルーター / SW)', promptAction: 'サーバーラックを確認する',
   });
 
-  const rackB = buildServerRack(mats, 9.4, 5.2, 'server_rack_b', statusLeds);
+  const rackB = buildServerRack(mats, textures, 9.4, 5.2, 'server_rack_b', 'RACK-B: WEB / APP / DB', statusLeds, extraTextures);
   root.add(rackB);
   registerInteractable(rackB, {
     id: 'server_rack_b', kind: 'rack', roomId: 'server_room',
@@ -599,11 +664,11 @@ export function buildOfficeEnvironment(scene, textures) {
   root.add(buildCabinet(mats, -2.55, 6.9, 0.7, 1.55, 0.8, Math.PI / 2));
 
   // --- 7. ライティング（自然光＋室内照明＋リアルタイムシャドウ） ---
-  const hemi = new THREE.HemisphereLight(0xf8fbff, 0x8b9cb0, 1.15);
+  const hemi = new THREE.HemisphereLight(0xfffdf8, 0x94a3b8, 1.38);
   root.add(hemi);
 
   // 西・北の窓から差し込む自然光（シャドウキャスター）
-  const sunLight = new THREE.DirectionalLight(0xfffaf0, 1.15);
+  const sunLight = new THREE.DirectionalLight(0xfff7e8, 1.24);
   sunLight.position.set(-13, 11, -7);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(1024, 1024);
@@ -613,27 +678,28 @@ export function buildOfficeEnvironment(scene, textures) {
   sunLight.shadow.camera.right = 13;
   sunLight.shadow.camera.top = 11;
   sunLight.shadow.camera.bottom = -11;
-  sunLight.shadow.bias = -0.0005;
+  sunLight.shadow.bias = -0.0003;
+  sunLight.shadow.normalBias = 0.02;
   root.add(sunLight);
 
   // 室内エリア照明（メインオフィス・自席/上司席・研修室・サーバールーム寒色）
-  const mainLamp = new THREE.PointLight(0xffffff, 0.95, 18, 1.4);
+  const mainLamp = new THREE.PointLight(0xfffcf5, 1.05, 18, 1.4);
   mainLamp.position.set(-3.0, 2.95, 0.0);
   root.add(mainLamp);
 
-  const westLamp = new THREE.PointLight(0xfffdf8, 0.72, 14, 1.5);
+  const westLamp = new THREE.PointLight(0xfffdf8, 0.85, 14, 1.5);
   westLamp.position.set(-7.6, 2.95, -0.5);
   root.add(westLamp);
 
-  const trainLamp = new THREE.PointLight(0xffffff, 0.85, 13, 1.4);
+  const trainLamp = new THREE.PointLight(0xfffef8, 0.95, 13, 1.4);
   trainLamp.position.set(7.4, 2.95, -4.0);
   root.add(trainLamp);
 
-  const srvLamp = new THREE.PointLight(0xe0f2fe, 0.92, 12, 1.4);
+  const srvLamp = new THREE.PointLight(0xe0f2fe, 1.05, 12, 1.4);
   srvLamp.position.set(7.6, 2.95, 3.8);
   root.add(srvLamp);
 
-  const labLamp = new THREE.PointLight(0xfffdf5, 0.78, 12, 1.4);
+  const labLamp = new THREE.PointLight(0xfffdf5, 0.88, 12, 1.4);
   labLamp.position.set(0.0, 2.95, 5.4);
   root.add(labLamp);
 
@@ -652,12 +718,16 @@ export function buildOfficeEnvironment(scene, textures) {
       }
     }
 
-    // 2. サーバー＆ネットワーク機器LEDの点滅と業務障害状態同期
+    // 2. サーバー＆ネットワーク機器LEDの点滅と実業務障害状態同期（未取得の障害を赤点灯しない）
     const hasFault = Boolean(status?.hasFault);
     for (const led of statusLeds) {
       if (led.role === 'fault') {
-        const blink = Math.sin(elapsed * (hasFault ? 7.5 : 1.8) + led.phase) > -0.2;
-        led.mat.color.setHex(hasFault ? (blink ? 0xef4444 : 0x551111) : 0x22c55e);
+        if (hasFault) {
+          const blink = Math.sin(elapsed * 7.5 + led.phase) > -0.2;
+          led.mat.color.setHex(blink ? 0xef4444 : 0x551111);
+        } else {
+          led.mat.color.setHex(0x38bdf8);
+        }
       } else {
         const pulse = Math.sin(elapsed * 4.5 + led.phase) > -0.35;
         led.mat.color.setHex(pulse ? 0x22c55e : 0x0f3d22);
@@ -705,6 +775,7 @@ export function buildOfficeEnvironment(scene, textures) {
     });
     for (const geometry of geometries) geometry.dispose();
     for (const material of materials) material.dispose();
+    for (const tex of extraTextures) tex.dispose();
     scene.remove(root);
   }
 

@@ -6,6 +6,12 @@ import { createSqlJsEngine } from '../virtual/db/engine-sqljs.mjs';
 import { createWasmEngine } from '../virtual/db/engine-wasm.mjs';
 import { createCoreBridge, createIndexedDbStorage } from './core-bridge.mjs';
 import { createProductionOffice3D, OFFICE_FACILITIES } from './office-3d.mjs';
+import {
+  loadNpcDialogueCatalog,
+  OFFICE_TECH_SHELF_DOCS,
+  OFFICE_WHITEBOARD_TOPICS,
+  resolveDialogueText,
+} from './office3d/config.mjs';
 import { createDesktopWindowManager } from './window-manager.mjs';
 import { createMentorDemoController } from './mentor-demo.mjs';
 import { createNetworkVisualizer } from './network-visualizer.mjs';
@@ -112,9 +118,10 @@ function parseHashDeepLink() {
 }
 
 async function bootstrap() {
-  const [pack, visualLessons] = await Promise.all([
+  const [pack, visualLessons, dialogueCatalog] = await Promise.all([
     loadCodexIntegratedPack(),
     loadExternalVisualLessons(),
+    loadNpcDialogueCatalog(),
   ]);
   const storage = typeof indexedDB !== 'undefined' ? createIndexedDbStorage() : null;
   const bridge = createCoreBridge({ pack, storageAdapter: storage });
@@ -201,6 +208,14 @@ async function bootstrap() {
     wrap.querySelectorAll('[data-go-fac]').forEach(b => b.addEventListener('click', () => office3D.teleportToFacility(b.dataset.goFac)));
   }
 
+  function closeInteractCard() {
+    const card = document.getElementById('office-interact-card');
+    if (card.classList.contains('hidden')) return;
+    card.classList.add('hidden');
+    office3D?.setInteractionPanelOpen?.(false);
+    document.getElementById('office-canvas')?.focus();
+  }
+
   function handleOfficeInteract(obj) {
     const card = document.getElementById('office-interact-card');
     const title = document.getElementById('oi-title');
@@ -209,35 +224,86 @@ async function bootstrap() {
     const job = bridge.getNetworkJob();
 
     if (obj.kind === 'pc') {
-      card.classList.add('hidden');
+      closeInteractCard();
       setViewMode('desktop');
       if (wm.getOpenApps().length === 0) { wm.openApp('tasks'); wm.openApp('network'); }
       return;
     }
     card.classList.remove('hidden');
+    office3D?.setInteractionPanelOpen?.(true, ['mentor', 'colleague'].includes(obj.kind) ? obj.id : null);
     title.textContent = obj.label;
     actions.innerHTML = '';
 
-    if (obj.kind === 'mentor') {
-      body.textContent = `佐藤（上司）：現在の担当は ${job.title} です。隔離環境での実演を見ることも、そのままPCで作業することもできます。`;
-      actions.innerHTML = '<button type="button" class="btn btn-primary btn-xs" id="oi-demo">PCで上司の実演を見る</button><button type="button" class="btn btn-secondary btn-xs" id="oi-pc">PCで作業する</button>';
-      actions.querySelector('#oi-demo').addEventListener('click', () => { card.classList.add('hidden'); setViewMode('desktop'); mentorDemo.start(job.demoSteps || []); });
-      actions.querySelector('#oi-pc').addEventListener('click', () => { card.classList.add('hidden'); setViewMode('desktop'); wm.openApp('network'); });
+    if (obj.kind === 'mentor' || obj.kind === 'colleague') {
+      const npcId = obj.kind === 'mentor' ? 'npc_mentor' : (obj.id === 'npc_colleague_db' ? 'npc_colleague_db' : 'npc_colleague');
+      const npc = dialogueCatalog.npcs[npcId];
+      const vars = { taskTitle: job?.title || '', phase: bridge.getGameState()?.phase || '研修' };
+      const renderNode = nodeId => {
+        const node = nodeId !== 'root' ? npc?.nodes?.[nodeId] : null;
+        const raw = node
+          ? (vars.taskTitle && node.textWithTask ? node.textWithTask : node.textNoTask ?? node.text ?? '')
+          : (vars.taskTitle && npc?.greetingWithTask ? npc.greetingWithTask : npc?.greetingNoTask ?? '');
+        title.textContent = npc?.roleLabel ? `${npc.name} — ${npc.roleLabel}` : (npc?.name || obj.label);
+        body.textContent = resolveDialogueText(raw, vars);
+        actions.replaceChildren();
+        const choices = node ? (node.choices ?? []) : (npc?.choices ?? []);
+        for (const c of choices) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn btn-secondary btn-xs';
+          b.textContent = c.label;
+          b.addEventListener('click', () => renderNode(c.id));
+          actions.appendChild(b);
+        }
+        if (obj.kind === 'mentor') {
+          const demoBtn = document.createElement('button');
+          demoBtn.type = 'button';
+          demoBtn.className = 'btn btn-primary btn-xs';
+          demoBtn.textContent = 'PCで上司の実演を見る';
+          demoBtn.addEventListener('click', () => { closeInteractCard(); setViewMode('desktop'); mentorDemo.start(job.demoSteps || []); });
+          actions.appendChild(demoBtn);
+        }
+      };
+      renderNode('root');
     } else if (obj.kind === 'whiteboard') {
-      body.textContent = '研修室ホワイトボード：共通研修 CT-05/CT-07 または 6分野の視覚教材ラボを開始できます。';
-      actions.innerHTML = '<button type="button" class="btn btn-primary btn-xs" id="oi-ct05">CT-05 ネットワーク基礎</button><button type="button" class="btn btn-secondary btn-xs" id="oi-ct07">CT-07 セキュリティ基礎</button><button type="button" class="btn btn-secondary btn-xs" id="oi-vl">視覚教材ラボ</button>';
-      actions.querySelector('#oi-ct05').addEventListener('click', () => { card.classList.add('hidden'); openDeepLink({ app: 'network', job: 'CT-05', tab: 'topology' }); });
-      actions.querySelector('#oi-ct07').addEventListener('click', () => { card.classList.add('hidden'); openDeepLink({ app: 'network', job: 'CT-07', tab: 'config' }); });
-      actions.querySelector('#oi-vl').addEventListener('click', () => { card.classList.add('hidden'); openDeepLink({ app: 'docs', docsTab: 'visual' }); });
+      let activeIdx = 0;
+      const drawWb = () => {
+        const t = OFFICE_WHITEBOARD_TOPICS[activeIdx];
+        title.textContent = `研修室ホワイトボード — ${t.heading}`;
+        body.textContent = `${t.nodes.join(' → ')} ／ ${t.note}`;
+        actions.replaceChildren();
+        OFFICE_WHITEBOARD_TOPICS.forEach((topic, idx) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = idx === activeIdx ? 'btn btn-primary btn-xs' : 'btn btn-secondary btn-xs';
+          b.textContent = topic.label;
+          b.addEventListener('click', () => { activeIdx = idx; drawWb(); });
+          actions.appendChild(b);
+        });
+      };
+      drawWb();
+    } else if (obj.kind === 'bookshelf') {
+      let catIdx = 0;
+      const drawShelf = () => {
+        const g = OFFICE_TECH_SHELF_DOCS[catIdx];
+        title.textContent = `${obj.label || '社内技術書棚'}（${g.category}）`;
+        body.textContent = g.items.map(i => `【${i.title}】${i.body}`).join(' ／ ');
+        actions.replaceChildren();
+        OFFICE_TECH_SHELF_DOCS.forEach((grp, idx) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = idx === catIdx ? 'btn btn-primary btn-xs' : 'btn btn-secondary btn-xs';
+          b.textContent = grp.category;
+          b.addEventListener('click', () => { catIdx = idx; drawShelf(); });
+          actions.appendChild(b);
+        });
+      };
+      drawShelf();
     } else if (obj.kind === 'rack' || obj.kind === 'netlab') {
       const linkSummary = bridge.networkSimulator.state.links.map(l => `${l.id}: ${l.a.deviceId}⇔${l.b.deviceId} (${l.up ? 'UP' : 'DOWN'})`).join(' / ');
-      body.textContent = `物理機器状態（${job.id}）: ${linkSummary}`;
-      actions.innerHTML = '<button type="button" class="btn btn-primary btn-xs" id="oi-nw">PCのネットワーク管理で構成編集</button>';
-      actions.querySelector('#oi-nw').addEventListener('click', () => { card.classList.add('hidden'); setViewMode('desktop'); wm.openApp('network', { subTab: 'config' }); });
+      body.textContent = `実状態連動中（${job.id}）: ${linkSummary}`;
     } else {
-      body.textContent = '同僚（PG/DB連携）：共通研修の仮想端末・Git・SQLite WASMおよびPJ-01連携成果物をPCの業務管理から確認できます。';
-      actions.innerHTML = '<button type="button" class="btn btn-primary btn-xs" id="oi-tasks">業務管理を開く</button>';
-      actions.querySelector('#oi-tasks').addEventListener('click', () => { card.classList.add('hidden'); setViewMode('desktop'); wm.openApp('tasks'); });
+      body.textContent = '設備を確認しました。';
     }
   }
 
@@ -330,7 +396,7 @@ async function bootstrap() {
     if (wm.getOpenApps().length === 0) { wm.openApp('tasks'); wm.openApp('network'); }
   });
   document.getElementById('desktop-to-office').addEventListener('click', () => setViewMode('office'));
-  document.getElementById('oi-close').addEventListener('click', () => document.getElementById('office-interact-card').classList.add('hidden'));
+  document.getElementById('oi-close').addEventListener('click', closeInteractCard);
   document.getElementById('btn-launcher').addEventListener('click', e => {
     e.stopPropagation();
     document.getElementById('app-launcher').classList.toggle('hidden');
@@ -369,7 +435,7 @@ async function bootstrap() {
     } else if (e.key === 'Escape') {
       glossaryPop.classList.add('hidden');
       document.getElementById('app-launcher').classList.add('hidden');
-      document.getElementById('office-interact-card').classList.add('hidden');
+      closeInteractCard();
     }
   });
 

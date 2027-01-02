@@ -14,18 +14,19 @@ function makeCanvas(w, h, draw) {
 }
 
 export function createOfficeTextures() {
-  // 1. オフィスカーペットタイル（落ち着いたモダンブルーグレー）
+  // 1. オフィスカーペットタイル（落ち着いたモダン・ブルーグレー織目）
   const carpet = makeCanvas(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#4f5d6b';
+    ctx.fillStyle = '#5e6d7e';
     ctx.fillRect(0, 0, w, h);
     for (let y = 0; y < h; y += 4) {
       for (let x = 0; x < w; x += 4) {
-        const v = ((x * 17 + y * 31) % 19) - 9;
-        ctx.fillStyle = `rgb(${78 + v}, ${91 + v}, ${105 + v})`;
+        const v = ((x * 17 + y * 31) % 15) - 7;
+        const stripe = ((x + y) % 8 === 0) ? 4 : 0;
+        ctx.fillStyle = `rgb(${93 + v + stripe}, ${107 + v + stripe}, ${123 + v + stripe})`;
         ctx.fillRect(x, y, 4, 4);
       }
     }
-    ctx.strokeStyle = 'rgba(30, 41, 59, 0.35)';
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.24)';
     ctx.lineWidth = 2;
     ctx.strokeRect(1, 1, w - 2, h - 2);
   });
@@ -34,15 +35,15 @@ export function createOfficeTextures() {
 
   // 2. サーバールーム / 検証室 OA帯電防止タイル
   const techFloor = makeCanvas(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#8b99a8';
+    ctx.fillStyle = '#9aa8b8';
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#9aa8b6';
+    ctx.fillStyle = '#aab7c6';
     ctx.fillRect(6, 6, w / 2 - 10, h / 2 - 10);
     ctx.fillRect(w / 2 + 4, h / 2 + 4, w / 2 - 10, h / 2 - 10);
-    ctx.fillStyle = '#8392a2';
+    ctx.fillStyle = '#94a3b4';
     ctx.fillRect(w / 2 + 4, 6, w / 2 - 10, h / 2 - 10);
     ctx.fillRect(6, h / 2 + 4, w / 2 - 10, h / 2 - 10);
-    ctx.strokeStyle = '#536272';
+    ctx.strokeStyle = '#64748b';
     ctx.lineWidth = 3;
     ctx.strokeRect(0, 0, w, h);
     ctx.beginPath();
@@ -55,14 +56,14 @@ export function createOfficeTextures() {
 
   // 3. 温かみのあるオーク木目（デスク・会議テーブル用）
   const woodLight = makeCanvas(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#c8a882';
+    ctx.fillStyle = '#d6b68f';
     ctx.fillRect(0, 0, w, h);
     for (let y = 0; y < h; y += 3) {
-      const shade = Math.sin(y * 0.14) * 10 + ((y * 13) % 9) - 4;
-      ctx.fillStyle = `rgb(${198 + shade}, ${165 + shade}, ${126 + shade})`;
+      const shade = Math.sin(y * 0.14) * 9 + ((y * 13) % 7) - 3;
+      ctx.fillStyle = `rgb(${212 + shade}, ${180 + shade}, ${141 + shade})`;
       ctx.fillRect(0, y, w, 3);
     }
-    ctx.strokeStyle = 'rgba(110, 74, 42, 0.16)';
+    ctx.strokeStyle = 'rgba(120, 82, 46, 0.15)';
     for (let i = 0; i < 16; i++) {
       ctx.beginPath();
       ctx.moveTo(0, i * 16);
@@ -73,42 +74,43 @@ export function createOfficeTextures() {
   woodLight.wrapS = woodLight.wrapT = THREE.RepeatWrapping;
 
   const woodDark = makeCanvas(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#7c5c40';
+    ctx.fillStyle = '#8b684a';
     ctx.fillRect(0, 0, w, h);
     for (let y = 0; y < h; y += 3) {
       const shade = Math.sin(y * 0.16) * 8 + ((y * 7) % 7) - 3;
-      ctx.fillStyle = `rgb(${120 + shade}, ${88 + shade}, ${62 + shade})`;
+      ctx.fillStyle = `rgb(${137 + shade}, ${102 + shade}, ${72 + shade})`;
       ctx.fillRect(0, y, w, 3);
     }
   });
   woodDark.wrapS = woodDark.wrapT = THREE.RepeatWrapping;
 
-  // 4. オフィス壁（マットなオフホワイト壁紙＋微細ノイズ）
+  // 4. オフィス壁（明るいオフホワイト壁紙＋巾木＋上部モールディング）
   const wallTex = makeCanvas(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#e7edf3';
+    ctx.fillStyle = '#f1f5f9';
     ctx.fillRect(0, 0, w, h);
     for (let y = 0; y < h; y += 4) {
       for (let x = 0; x < w; x += 4) {
-        const n = ((x * 23 + y * 11) % 7) - 3;
-        ctx.fillStyle = `rgb(${231 + n}, ${237 + n}, ${243 + n})`;
+        const n = ((x * 23 + y * 11) % 5) - 2;
+        ctx.fillStyle = `rgb(${241 + n}, ${245 + n}, ${249 + n})`;
         ctx.fillRect(x, y, 4, 4);
       }
     }
-    // 巾木ライン（下部）
-    ctx.fillStyle = '#9aa8b8';
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(0, 0, w, 6);
+    ctx.fillStyle = '#64748b';
     ctx.fillRect(0, h - 14, w, 14);
   });
   wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping;
   wallTex.repeat.set(6, 1);
 
-  // 5. システム天井パネル（グリッド＋吸音ドット）
+  // 5. システム天井パネル（明るいグリッド＋吸音ドット）
   const ceilingTex = makeCanvas(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#edf1f6';
+    ctx.fillStyle = '#f4f7fb';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#cbd5e1';
+    ctx.strokeStyle = '#d3dce7';
     ctx.lineWidth = 4;
     ctx.strokeRect(2, 2, w - 4, h - 4);
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
     for (let y = 16; y < h - 10; y += 18) {
       for (let x = 16; x < w - 10; x += 18) {
         ctx.fillRect(x, y, 2, 2);
@@ -118,19 +120,42 @@ export function createOfficeTextures() {
   ceilingTex.wrapS = ceilingTex.wrapT = THREE.RepeatWrapping;
   ceilingTex.repeat.set(11, 8);
 
-  // 6. サーバーラック前面メッシュ・ベゼル
+  // 6. サーバーラック前面（1U/2Uベゼル・パッチパネルポート列・吸気スリット）
   const rackFront = makeCanvas(256, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#18202c';
+    ctx.fillStyle = '#1e293b';
     ctx.fillRect(0, 0, w, h);
-    for (let y = 10; y < h - 10; y += 22) {
-      ctx.fillStyle = '#243040';
-      ctx.fillRect(10, y, w - 20, 17);
-      ctx.fillStyle = '#0f172a';
-      for (let x = 18; x < w - 64; x += 14) {
-        ctx.fillRect(x, y + 4, 9, 9);
+    // 左右ラックマウントレール
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(4, 6, 6, h - 12);
+    ctx.fillRect(w - 10, 6, 6, h - 12);
+    for (let y = 12; y < h - 14; y += 26) {
+      const isPatch = y < 140;
+      ctx.fillStyle = isPatch ? '#334155' : '#283548';
+      ctx.fillRect(14, y, w - 28, 21);
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(14.5, y + 0.5, w - 29, 20);
+      if (isPatch) {
+        // RJ45ポート列
+        for (let x = 22; x < w - 34; x += 11) {
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(x, y + 5, 7, 10);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(x + 1, y + 3, 2, 2);
+        }
+      } else {
+        // サーバー吸気ハニカム風スリット＋ドライブベイ
+        for (let x = 22; x < w - 76; x += 14) {
+          ctx.fillStyle = '#111827';
+          ctx.fillRect(x, y + 4, 10, 12);
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(x + 2, y + 12, 6, 2);
+        }
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(w - 64, y + 5, 42, 10);
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(w - 58, y + 8, 5, 4);
       }
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(w - 52, y + 4, 34, 9);
     }
   });
 
@@ -227,26 +252,32 @@ export function createOfficeTextures() {
     ctx.fillText('※ ステートレスACLでは往路だけでなく復路ルールも確認すること', 40, 330);
   });
 
-  // 9. 窓の外の青空＆都市シルエット（自然光リアリティ）
+  // 9. 窓の外の青空＆都市シルエット（明るい日中自然光リアリティ）
   const skyBackdrop = makeCanvas(512, 256, (ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, '#60a5fa');
-    grad.addColorStop(0.55, '#bae6fd');
-    grad.addColorStop(1, '#e0f2fe');
+    grad.addColorStop(0, '#7dd3fc');
+    grad.addColorStop(0.55, '#cdeeff');
+    grad.addColorStop(1, '#f0f9ff');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
+    // やわらかい雲
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+    for (const [cx, cy, rw, rh] of [[90, 48, 68, 16], [260, 38, 86, 18], [415, 58, 64, 15]]) {
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rw, rh, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     // 遠景オフィスビルシルエット
-    ctx.fillStyle = '#94a3b8';
-    const bldgs = [[20, 120, 52], [82, 95, 68], [160, 130, 48], [220, 82, 74], [308, 112, 58], [376, 98, 66], [452, 125, 50]];
+    const bldgs = [[20, 122, 52], [82, 94, 68], [160, 130, 48], [220, 82, 74], [308, 110, 58], [376, 98, 66], [452, 124, 50]];
     for (const [bx, by, bw] of bldgs) {
+      ctx.fillStyle = '#9db1c7';
       ctx.fillRect(bx, by, bw, h - by);
-      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
       for (let wy = by + 10; wy < h - 12; wy += 16) {
         for (let wx = bx + 8; wx < bx + bw - 10; wx += 14) {
           ctx.fillRect(wx, wy, 7, 8);
         }
       }
-      ctx.fillStyle = '#94a3b8';
     }
   });
 

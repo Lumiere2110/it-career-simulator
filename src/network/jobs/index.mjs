@@ -18,6 +18,42 @@ export const ALL_NETWORK_CATALOG = [
   ...PROJECT_NETWORK_SPECS,
 ];
 
+const OVERLAY_TEXT_FIELDS = ['title', 'summary', 'simplificationDisclosure'];
+const OVERLAY_ARRAY_FIELDS = ['hints', 'guidedSteps', 'demoSteps', 'techTags'];
+
+/**
+ * Geminiの正式教材データ（配列またはIDマップ）を既存の業務ID・評価器を壊さず安全に適用する。
+ * 元カタログは破壊せず新しい配列を返す。
+ */
+export function applyGeminiNetworkCurriculum(externalData, baseCatalog = ALL_NETWORK_CATALOG) {
+  const byId = new Map();
+  if (Array.isArray(externalData)) {
+    for (const item of externalData) {
+      if (item && typeof item === 'object' && typeof item.id === 'string') byId.set(item.id, item);
+    }
+  } else if (externalData && typeof externalData === 'object') {
+    for (const [id, item] of Object.entries(externalData)) {
+      if (item && typeof item === 'object') byId.set(id, item);
+    }
+  }
+  return baseCatalog.map(job => {
+    const ext = byId.get(job.id);
+    if (!ext) return job;
+    const merged = { ...job };
+    for (const key of OVERLAY_TEXT_FIELDS) {
+      if (typeof ext[key] === 'string' && ext[key].trim()) merged[key] = ext[key].trim();
+    }
+    for (const key of OVERLAY_ARRAY_FIELDS) {
+      if (Array.isArray(ext[key]) && ext[key].length) merged[key] = structuredClone(ext[key]);
+    }
+    if (ext.formalStatus === 'gemini_official' || ext.official === true) {
+      merged.provisional = false;
+      merged.formalStatus = 'gemini_official';
+    }
+    return merged;
+  });
+}
+
 export {
   PILOT_NETWORK_JOBS,
   ADVANCED_NETWORK_JOBS,

@@ -1,11 +1,47 @@
 import { loadVisualCatalog } from './visual-learning/catalog.mjs';
 import { createVisualLearningRenderer } from './visual-learning/renderer.mjs';
 import { createProductionOffice3D, OFFICE_FACILITIES } from './office-3d.mjs';
+import {
+  DEFAULT_NPC_DIALOGUES,
+  OFFICE_TECH_SHELF_DOCS,
+  OFFICE_WHITEBOARD_TOPICS,
+  resolveDialogueText,
+  validateNpcDialogueCatalog,
+} from './office3d/config.mjs';
 import { createDesktopWindowManager, PRODUCTION_APPS } from './window-manager.mjs';
 import { createMentorDemoController } from './mentor-demo.mjs';
 
 const byId = id => document.getElementById(id);
 const appIds = new Set(PRODUCTION_APPS.map(app => app.id));
+
+function parseLiveTopology(ctx, root) {
+  const direct = ctx?.topology ?? ctx?.networkState;
+  if (direct && typeof direct === 'object' && direct.devices && Array.isArray(direct.links)) {
+    return direct;
+  }
+  const textarea = root?.querySelector?.('[data-work-app="network"] textarea');
+  const raw = typeof ctx?.workspace === 'string' ? ctx.workspace : textarea?.value;
+  if (typeof raw !== 'string' || !raw.trim().startsWith('{')) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && parsed.devices && Array.isArray(parsed.links)) {
+      return parsed;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function hasTopologyLinkOrIfDown(topology) {
+  if (!topology) return false;
+  if ((topology.links || []).some(link => link.up === false)) return true;
+  for (const dev of Object.values(topology.devices || {})) {
+    if (dev?.up === false) return true;
+    if ((dev?.interfaces || []).some(iface => iface.up === false)) return true;
+  }
+  return false;
+}
 
 export function validDesktopLayout(raw) {
   if (!raw || !Array.isArray(raw.openApps) || !raw.geometry) return null;
@@ -19,10 +55,11 @@ export function validDesktopLayout(raw) {
   return { openApps, focusedId: openApps.includes(raw.focusedId) ? raw.focusedId : 'tasks', geometry };
 }
 
-export function createOfficeShell({ root, getContext, createOffice = createProductionOffice3D }) {
+export function createOfficeShell({ root, getContext, createOffice = createProductionOffice3D, dialogueCatalog = null }) {
   const titleHost = byId('title-game');
   const panels = new Map();
   let mode = 'title';
+  let activeDialogues = validateNpcDialogueCatalog(dialogueCatalog) ? dialogueCatalog : DEFAULT_NPC_DIALOGUES;
   const visualHost = document.createElement('section');
   visualHost.className = 'career-panel';
   visualHost.textContent = '視覚教材を読み込んでいます。';
@@ -49,6 +86,28 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
   const interactionText = byId('office-dialogue-text');
   const interactionAction = byId('office-dialogue-action');
   const interactionClose = byId('office-dialogue-close');
+  const interactionBody = document.createElement('div');
+  interactionBody.id = 'office-dialogue-body';
+  interactionBody.className = 'office-dialogue-body hidden';
+  if (interactionPanel) {
+    const actionsRow = interactionAction?.parentElement;
+    if (actionsRow && actionsRow.parentElement === interactionPanel) {
+      interactionPanel.insertBefore(interactionBody, actionsRow);
+    } else {
+      interactionPanel.append(interactionBody);
+    }
+  }
+  function resolveDialogueCatalog() {
+    const ext = getContext()?.dialogues;
+    if (validateNpcDialogueCatalog(ext)) return ext;
+    return activeDialogues;
+  }
+  function makeEl(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
   function syncOfficeActivity() {
     const active = mode === 'office' && !document.hidden && document.hasFocus();
     if (active === officeActive) return;
@@ -123,48 +182,187 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
   function closeInteraction(restoreFocus = true) {
     if (!interactionPanel || interactionPanel.classList.contains('hidden')) return;
     interactionPanel.classList.add('hidden');
+    interactionBody.classList.add('hidden');
+    interactionBody.replaceChildren();
     interactionAction.onclick = null;
     office?.setInteractionPanelOpen?.(false);
     if (restoreFocus && mode === 'office') (office ? canvas : byId('office-mentor')).focus();
   }
+  function renderNpcConversation(npcId, ctx) {
+    const catalog = resolveDialogueCatalog();
+    const npc = catalog.npcs[npcId] || DEFAULT_NPC_DIALOGUES.npcs[npcId] || DEFAULT_NPC_DIALOGUES.npcs.npc_mentor;
+    const vars = { taskTitle: ctx?.task?.title || '', phase: ctx?.phase || '研修' };
+    const showNode = nodeId => {
+      const node = nodeId && nodeId !== 'root' ? npc.nodes?.[nodeId] : null;
+      const rawText = node
+        ? (vars.taskTitle && node.textWithTask ? node.textWithTask : node.textNoTask ?? node.text ?? '')
+        : (vars.taskTitle && npc.greetingWithTask ? npc.greetingWithTask : npc.greetingNoTask ?? npc.greeting ?? '');
+      interactionTitle.textContent = npc.roleLabel ? `${npc.name} — ${npc.roleLabel}` : npc.name;
+      interactionText.textContent = resolveDialogueText(rawText, vars);
+      const choices = node ? (node.choices ?? []) : (npc.choices ?? []);
+      interactionBody.replaceChildren();
+      if (choices.length) {
+        const list = makeEl('div', 'dialogue-choices');
+        for (const choice of choices) {
+          const btn = makeEl('button', 'dialogue-choice-btn', choice.label);
+          btn.type = 'button';
+          btn.dataset.dialogueChoice = choice.id;
+          btn.onclick = () => showNode(choice.id);
+          list.append(btn);
+        }
+        interactionBody.append(list);
+        interactionBody.classList.remove('hidden');
+      } else {
+        interactionBody.classList.add('hidden');
+      }
+    };
+    showNode('root');
+  }
+  function renderWhiteboardPanel(ctx) {
+    const taskTitle = ctx?.task?.title;
+    interactionTitle.textContent = '研修室のホワイトボード';
+    interactionText.textContent = taskTitle
+      ? `現在の業務：${taskTitle}（3D画面内で図解を確認できます）`
+      : '研修用の図解ボードです。下のタブで業務の流れや切り分け手順を確認できます。';
+    let activeId = OFFICE_WHITEBOARD_TOPICS[0].id;
+    const draw = () => {
+      const topic = OFFICE_WHITEBOARD_TOPICS.find(t => t.id === activeId) || OFFICE_WHITEBOARD_TOPICS[0];
+      interactionBody.replaceChildren();
+      const tabs = makeEl('div', 'office-subtabs');
+      for (const t of OFFICE_WHITEBOARD_TOPICS) {
+        const btn = makeEl('button', t.id === activeId ? 'office-subtab active' : 'office-subtab', t.label);
+        btn.type = 'button';
+        btn.dataset.wbTopic = t.id;
+        btn.onclick = () => { activeId = t.id; draw(); };
+        tabs.append(btn);
+      }
+      const board = makeEl('div', 'wb-board');
+      board.append(makeEl('div', 'wb-board-title', topic.heading));
+      const flow = makeEl('div', 'wb-flow');
+      topic.nodes.forEach((label, idx) => {
+        if (idx > 0) flow.append(makeEl('span', 'wb-arrow', '→'));
+        flow.append(makeEl('span', 'wb-node', label));
+      });
+      board.append(flow, makeEl('p', 'wb-note', topic.note));
+      interactionBody.append(tabs, board);
+      interactionBody.classList.remove('hidden');
+    };
+    draw();
+  }
+  function renderHardwarePanel(obj, ctx) {
+    const topology = parseLiveTopology(ctx, root);
+    const isLab = obj.kind === 'netlab';
+    const isRackA = obj.id === 'server_rack_a';
+    interactionTitle.textContent = obj.label || (isLab ? 'ネットワーク検証台' : 'サーバーラック');
+    interactionBody.replaceChildren();
+    if (!topology) {
+      interactionText.textContent = isLab
+        ? 'ルーターやスイッチの検証用作業台です。現在ネットワーク業務が未開始のため、実機状態は未接続です。'
+        : isRackA
+          ? 'ファイアウォール・ルーター・スイッチ収容区画です。現在ネットワーク業務が未開始のため、機器の稼働状態は未接続です。'
+          : 'Web・App・DBサーバー収容区画です。現在ネットワーク業務が未開始のため、機器の稼働状態は未接続です。';
+      const notice = makeEl('div', 'hw-empty-notice', '実状態未接続：自席PCでネットワーク業務を開始すると、構成モデル上の機器・表示灯・リンク状態がここに反映されます。');
+      interactionBody.append(notice);
+      interactionBody.classList.remove('hidden');
+      return;
+    }
+    const allDevs = Object.values(topology.devices || {});
+    const filteredDevs = isLab
+      ? allDevs
+      : isRackA
+        ? allDevs.filter(d => ['firewall', 'router', 'l2-switch', 'l3-switch'].includes(d.type))
+        : allDevs.filter(d => ['server', 'pc'].includes(d.type));
+    const shownDevs = filteredDevs.length ? filteredDevs : allDevs;
+    const shownIds = new Set(shownDevs.map(d => d.id));
+    const links = (topology.links || []).filter(l => isLab || shownIds.has(l.a?.deviceId) || shownIds.has(l.b?.deviceId));
+    interactionText.textContent = `実状態連動中（${topology.name || topology.id || '仮想ネットワーク'}）：機器 ${shownDevs.length}台 / 接続リンク ${links.length}本`;
+
+    const grid = makeEl('div', 'hw-list');
+    for (const dev of shownDevs) {
+      const card = makeEl('div', 'hw-card');
+      const devUp = dev.up !== false;
+      const head = makeEl('div', 'hw-card-head');
+      head.append(
+        makeEl('span', devUp ? 'hw-led hw-led-up' : 'hw-led hw-led-down'),
+        makeEl('strong', '', `${dev.name || dev.id} (${dev.type})`),
+      );
+      card.append(head);
+      const ifSummary = (dev.interfaces || [])
+        .map(i => `${i.name}:${i.ip ? `${i.ip}/${i.cidr}` : `V${i.accessVlan || 1}`}[${i.up === false ? 'DOWN' : 'UP'}]`)
+        .join(' / ');
+      card.append(makeEl('div', 'hw-card-meta', ifSummary || 'インターフェース情報なし'));
+      grid.append(card);
+    }
+    interactionBody.append(grid);
+    if (links.length) {
+      const linkBox = makeEl('div', 'hw-links');
+      linkBox.append(makeEl('strong', 'hw-links-title', 'ケーブル・リンク状態'));
+      for (const l of links) {
+        const up = l.up !== false;
+        const row = makeEl('div', 'hw-link-row');
+        row.append(
+          makeEl('span', up ? 'hw-led hw-led-up' : 'hw-led hw-led-down'),
+          makeEl('span', '', `${l.a?.deviceId}:${l.a?.ifName} ⇔ ${l.b?.deviceId}:${l.b?.ifName}（${up ? (l.stpState === 'blocking' ? 'STP遮断' : 'UP') : 'DOWN'}）`),
+        );
+        linkBox.append(row);
+      }
+      interactionBody.append(linkBox);
+    }
+    interactionBody.classList.remove('hidden');
+  }
+  function renderBookshelfPanel(obj) {
+    interactionTitle.textContent = obj.label || '社内技術書棚';
+    interactionText.textContent = '業務中に確認できる社内技術メモです。分野を選んで要点を確認できます。';
+    let activeCat = OFFICE_TECH_SHELF_DOCS[0].id;
+    const draw = () => {
+      const group = OFFICE_TECH_SHELF_DOCS.find(c => c.id === activeCat) || OFFICE_TECH_SHELF_DOCS[0];
+      interactionBody.replaceChildren();
+      const tabs = makeEl('div', 'office-subtabs');
+      for (const c of OFFICE_TECH_SHELF_DOCS) {
+        const btn = makeEl('button', c.id === activeCat ? 'office-subtab active' : 'office-subtab', c.category);
+        btn.type = 'button';
+        btn.dataset.shelfCat = c.id;
+        btn.onclick = () => { activeCat = c.id; draw(); };
+        tabs.append(btn);
+      }
+      const list = makeEl('div', 'shelf-list');
+      for (const item of group.items) {
+        const card = makeEl('div', 'shelf-item');
+        card.append(makeEl('strong', '', item.title), makeEl('div', 'shelf-item-body', item.body));
+        list.append(card);
+      }
+      interactionBody.append(tabs, list);
+      interactionBody.classList.remove('hidden');
+    };
+    draw();
+  }
   function showInteraction(obj) {
-    const task = getContext()?.task;
-    const title = task?.title;
-    let heading, message, action;
+    const ctx = getContext() || {};
+    let action = null;
+    interactionBody.replaceChildren();
+    interactionBody.classList.add('hidden');
     switch (obj.kind) {
       case 'mentor':
-        heading = '佐藤（上司）';
-        message = title ? '「' + title + '」は仕様と完了条件を確認してから取りかかろう。困ったらいつでも相談してね。'
-          : 'お疲れさま。自席のPCで業務管理を確認して、今日の仕事を始めよう。';
+        renderNpcConversation('npc_mentor', ctx);
         action = openMentorDemo;
         break;
       case 'colleague':
-        heading = obj.id === 'npc_colleague_db' ? '同僚（DB・運用担当）' : '同僚（PG担当）';
-        message = obj.id === 'npc_colleague_db'
-          ? 'データを変更する前は、対象行とバックアップを確認しておこう。困ったときは声をかけてね。'
-          : 'お疲れさま！ 作業を始める前に仕様書を確認して、変更したらテストしておこう。';
+        renderNpcConversation(obj.id === 'npc_colleague_db' ? 'npc_colleague_db' : 'npc_colleague', ctx);
         break;
       case 'whiteboard':
-        heading = '研修室のホワイトボード';
-        message = title ? '現在の業務：' + title + '。仕様確認 → 作業 → 動作確認 → 提出・レビュー。'
-          : '業務の流れ：仕様確認 → 作業 → 動作確認 → 提出・レビュー。';
+        renderWhiteboardPanel(ctx);
         break;
       case 'rack':
-        heading = obj.label || 'サーバーラック';
-        message = obj.id === 'server_rack_a'
-          ? 'ファイアウォールやルーターを収容するラック。機器の表示灯やケーブル接続を目視で確認する設備です。'
-          : 'Web・データベースサーバーを収容するラック。機器の表示灯やケーブル接続を目視で確認する設備です。';
-        break;
       case 'netlab':
-        heading = 'ネットワーク検証台';
-        message = 'ルーターやスイッチの設定・接続を本番環境に反映する前に検証する場所です。詳細な設定作業は自席のネットワーク管理から行えます。';
+        renderHardwarePanel(obj, ctx);
+        break;
+      case 'bookshelf':
+        renderBookshelfPanel(obj);
         break;
       default:
-        heading = obj.label || '設備';
-        message = '設備を確認しました。';
+        interactionTitle.textContent = obj.label || '設備';
+        interactionText.textContent = '設備を確認しました。';
     }
-    interactionTitle.textContent = heading;
-    interactionText.textContent = message;
     interactionAction.classList.toggle('hidden', !action);
     interactionAction.onclick = action || null;
     interactionPanel.classList.remove('hidden');
@@ -189,9 +387,14 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
       },
       onSettingsChange: next => { byId('office-low-motion').checked = next.reducedMotion; },
       getStatus: () => {
-        const task = getContext()?.task;
-        return { objectiveRoomId: task?.phase === 'common' ? 'training_room' : 'player_desk',
-          hasFault: false, summary: task?.id ?? '' };
+        const ctx = getContext() || {};
+        const task = ctx.task;
+        const topology = parseLiveTopology(ctx, root);
+        return {
+          objectiveRoomId: task?.phase === 'common' ? 'training_room' : 'player_desk',
+          hasFault: hasTopologyLinkOrIfDown(topology),
+          summary: task?.id ?? '',
+        };
       },
     });
   } catch {
@@ -266,6 +469,9 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
       navigate('desktop');
       wm.restoreLayout(validDesktopLayout(layout) ?? { openApps: ['tasks'] });
       if (!wm.getOpenApps().includes('tasks')) wm.openApp('tasks');
+    },
+    setDialogueCatalog(catalog) {
+      if (validateNpcDialogueCatalog(catalog)) activeDialogues = catalog;
     },
     reveal(id) { navigate('desktop'); wm.openApp(id); },
     layout: () => wm.exportLayout(),

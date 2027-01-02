@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Scene } from '../../src/ui/vendor/three.module.min.mjs';
 import { createOfficeNpcs } from '../../src/ui/office3d/npc.mjs';
+import { ALL_NE_JOBS, applyGeminiNetworkCurriculum } from '../../src/network/jobs/index.mjs';
 
 import {
   DEFAULT_KEY_BINDINGS,
@@ -106,4 +107,34 @@ test('NPCは形状を共有し、関節・材質・照準対象は個別に維�
   controller.dispose();
   assert.equal(disposals, 1);
   assert.equal(scene.children.length, 0);
+});
+
+test('Task 3 & 4: NPC会話アニメーション・本棚インタラクション登録・Gemini NE教材オーバーレイが動作する', () => {
+  const scene = new Scene();
+  const targets = [];
+  const controller = createOfficeNpcs(scene, targets);
+  // 会話対象指定時は talking 状態へ遷移してプレイヤー方向へ回転・ジェスチャーする
+  controller.update(0.1, 1.2, { x: -6.0, z: 3.2 }, { hasFault: false }, 'npc_mentor');
+  const states = controller.getNpcStates();
+  assert.equal(states.find(s => s.id === 'npc_mentor').state, 'talking');
+  controller.update(0.1, 1.5, { x: -1.1, z: -2.2 }, { hasFault: false }, 'npc_colleague');
+  assert.equal(controller.getNpcStates().find(s => s.id === 'npc_colleague').state, 'talking');
+  controller.dispose();
+
+  // 本棚がインタラクション可能として登録されている
+  const shelves = OFFICE_FURNITURE_AND_ACTORS.filter(o => o.kind === 'bookshelf');
+  assert.equal(shelves.length, 2);
+
+  // Task 7: 全15 NE業務に実機差異説明があり、Gemini正式教材の非破壊オーバーレイが可能
+  assert.equal(ALL_NE_JOBS.length, 15);
+  for (const job of ALL_NE_JOBS) {
+    assert.ok(job.simplificationDisclosure, `${job.id} must declare simplificationDisclosure`);
+  }
+  const overlaid = applyGeminiNetworkCurriculum([
+    { id: 'NE-03', title: 'NE-03：DHCP設計と運用（Gemini正式版）', official: true },
+  ], ALL_NE_JOBS);
+  assert.equal(overlaid.find(j => j.id === 'NE-03').formalStatus, 'gemini_official');
+  assert.equal(overlaid.find(j => j.id === 'NE-03').provisional, false);
+  // 元カタログは非破壊
+  assert.equal(ALL_NE_JOBS.find(j => j.id === 'NE-03').provisional, true);
 });

@@ -61,7 +61,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.14;
     renderer.shadowMap.enabled = settings.shadowQuality !== 'off';
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     const gl = renderer.getContext();
