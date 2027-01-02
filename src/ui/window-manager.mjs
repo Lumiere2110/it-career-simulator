@@ -311,6 +311,22 @@ export function createDesktopWindowManager({ areaEl, iconsEl, taskbarEl, launche
     for (const win of windows.values()) clampToViewport(win);
   });
 
+  window.addEventListener('keydown', e => {
+    if (!focusedId || !e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+    const focused = windows.get(focusedId);
+    if (!focused || focused.minimized || areaEl.closest?.('.hidden')) return;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      snapSplit(focusedId, 'left');
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      snapSplit(focusedId, 'right');
+    } else if (e.key.toLowerCase() === 'm') {
+      e.preventDefault();
+      toggleMaximize(focusedId);
+    }
+  });
+
   renderIconsAndLauncher();
 
   return {

@@ -30,7 +30,18 @@
 | **NE-14** | **DMZ公開・内部保護** | **不整合を修正** | `EXT-PC` の `gateway` が存在しない `203.0.113.1` だったため、外部→内部DB(`172.16.30.10:5432`)がDMZ-FW到達前にARP失敗していた。`203.0.113.10`（`DMZ-FW eth0`）へ修正し、DMZ-FWのACLが確実に評価されるよう是正（回帰テスト追加）。 |
 | **NE-15** | **複合障害対応** | **不整合を修正** | `EXT-CLIENT` / `EXT-DNS` の `gateway` を同じく `203.0.113.10` へ修正し、内部DB遮断ACLが実質的に機能するよう是正（回帰テスト追加）。 |
 
-## 3. Claude Code 向け `serve.mjs` 統合差分案（任意・非破壊）
+## 3. 継続ネットワーク業務15分野（Task 9）と Claude Code 共通生成契約
+
+`src/network/generator.mjs` を 15 分野へ拡張し、Claude Code の `src/virtual/jobs/continuous.mjs`（`createContinuousWork` / `verifyJob`）と同等のインターフェースを追加しました。
+
+- **エクスポート**:
+  - `NETWORK_WORK_CATEGORIES`（全15分野：`new_endpoint`, `subnet_redesign`, `vlan_add`, `inter_vlan`, `dhcp`, `dns`, `static_route`, `nat_napt`, `acl_change`, `vpn`, `ospf`, `stp`, `vrrp`, `latency_monitor`, `compound`）
+  - `verifyNetworkJob(job)` → `{ solvable, problems }`（初期失敗・正規解合格・別解合格・不正誤答拒否を検証）
+  - `createContinuousNetworkWork({ seed, categories, difficulty })` → `{ at(number), categories }`（ラウンドロビン重複なし・決定的シード再現・解決可能性保証）
+- **PJ-01〜PJ-03 ネットワーク担当データと評価器**:
+  - `src/network/jobs/project-network.mjs`（`PROJECT_NETWORK_SPECS`）にて `PJ-01-NET` / `PJ-02-NET` / `PJ-03-NET` の構成データ・評価器・`codexDeliverable` 成果物契約を提供済み（`src/core/network-career.mjs` 経由で統合済み）。
+
+## 4. Claude Code 向け `serve.mjs` 統合差分案（任意・非破壊）
 
 既存の `serve.mjs` を変更しなくても本番起動・405件のユニットテスト・E2E すべて 0 エラーで動作します。
 新規追加した 3 件のネットワーク視覚教材と外部 NPC 会話 JSON を本番 `serve.mjs` からも配信する場合は、以下の差分を `serve.mjs` へ適用してください。

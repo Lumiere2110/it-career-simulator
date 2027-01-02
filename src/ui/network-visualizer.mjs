@@ -23,6 +23,7 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
     animSteps: [],
     animIndex: -1,
     animPlaying: false,
+    autoAdvance: true,
     animSpeedMs: 850,
     animTimer: null,
     matrixProbe: { protocol: 'ICMP', dstPort: null },
@@ -92,6 +93,28 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
     if (hop.vlan) return `【VLAN】${hop.deviceName} が VLAN ${hop.vlan.vlanId}（${hop.vlan.tagged ? '802.1Qタグ付き' : 'アクセス'}）として処理しました。`;
     if (hop.routing) return `【ルーティング】${hop.deviceName} が経路 ${hop.routing.matchedCidr} に一致させ、${hop.routing.outIf} から次ホップへ転送しました。`;
     return `【${hop.layer || 'L3'}】${hop.deviceName}：${hop.decision || hop.detail || hop.action}`;
+  }
+
+  function summarizeHopChanges(hop) {
+    if (!hop) return '変化なし';
+    const parts = [];
+    const f = hop.frame || hop.headerAfter || {};
+    const hb = hop.headerBefore || {};
+    if (hop.nat) parts.push(`NAT変換: ${hop.nat.before} ⇒ ${hop.nat.after}`);
+    if ((hb.srcIp && hb.srcIp !== f.srcIp) || (hb.dstIp && hb.dstIp !== f.dstIp)) {
+      parts.push(`IP変化: ${hb.srcIp}→${hb.dstIp} ⇒ ${f.srcIp}→${f.dstIp}`);
+    }
+    if (hop.ttlBefore != null && hop.ttlAfter != null && hop.ttlBefore !== hop.ttlAfter) {
+      parts.push(`TTL: ${hop.ttlBefore} → ${hop.ttlAfter}`);
+    }
+    if (hop.vlan) parts.push(`VLAN: ${hop.vlan.tagAction || `VID ${hop.vlan.vlanId}`}`);
+    if (hop.macLearning) parts.push(`MAC学習: ${hop.macLearning.srcMac} (${hop.macLearning.inPort})`);
+    if (hop.arp) parts.push(`ARP解決: ${hop.arp.reply || hop.arp.request}`);
+    if (hop.acl) parts.push(`ACL(${hop.acl.mode}): ${hop.acl.ruleId || 'default'} → ${hop.acl.action}`);
+    if (hop.dns) parts.push(`DNS応答: ${hop.dns.query} → ${hop.dns.answer || hop.dns.status}`);
+    if (hop.dhcp) parts.push(`DHCP: ${hop.dhcp.phase}${hop.dhcp.assignedIp ? ` (${hop.dhcp.assignedIp})` : ''}`);
+    if (!parts.length && f.dstMac) parts.push(`L2宛先MAC: ${f.dstMac}`);
+    return parts.join(' ／ ') || 'ヘッダー変化なし（転送継続）';
   }
 
   function collectTraceProtocols(steps) {
@@ -186,9 +209,21 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
         })()
       : '';
 
+    const transitMarker = prevHop && activeHop && prevHop.deviceId !== activeHop.deviceId
+      ? (() => {
+          const fromDev = sim.getDevice(prevHop.deviceId);
+          const toDev = sim.getDevice(activeHop.deviceId);
+          if (!fromDev || !toDev) return '';
+          const px = (fromDev.x + toDev.x * 2) / 3;
+          const py = (fromDev.y + toDev.y * 2) / 3;
+          const col = activeHop.status === 'dropped' ? '#c9372c' : activeHop.dir === '復路' ? '#0f766e' : '#2563eb';
+          return `<g><circle cx="${px}" cy="${py}" r="8" fill="${col}" stroke="#fff" stroke-width="2" /><text x="${px}" y="${py + 3}" text-anchor="middle" font-size="8" font-weight="700" fill="#fff">✉</text></g>`;
+        })()
+      : '';
+
     const vbW = Math.round(760 / ui.zoom);
     const vbH = Math.round(325 / ui.zoom);
-    return `<svg class="topo-svg" viewBox="0 0 ${vbW} ${vbH}" role="img" aria-label="ネットワーク構成図">${linksSvg}${nodesSvg}${packetBadge}</svg>`;
+    return `<svg class="topo-svg" viewBox="0 0 ${vbW} ${vbH}" role="img" aria-label="ネットワーク構成図">${linksSvg}${nodesSvg}${transitMarker}${packetBadge}</svg>`;
   }
 
   function renderHeaderDiffPanel(hop) {
@@ -313,6 +348,7 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
                 <span class="badge ${ui.lastTrace?.delivered ? 'badge-ok' : 'badge-err'}" style="margin-left:6px;">${ui.lastTrace?.delivered ? '通信成立' : '通信失敗'}</span>
               </div>
               <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+                <label style="font-size:11.5px; display:inline-flex; align-items:center; gap:4px;"><input type="checkbox" data-anim-auto ${ui.autoAdvance ? 'checked' : ''} /> 自動進行</label>
                 <button type="button" class="btn btn-secondary btn-xs" data-anim-first ${ui.animIndex <= 0 ? 'disabled' : ''}>⏮ 最初</button>
                 <button type="button" class="btn btn-secondary btn-xs" data-anim-prev ${ui.animIndex <= 0 ? 'disabled' : ''}>◀ 戻る</button>
                 <button type="button" class="btn btn-primary btn-xs" data-anim-play>${ui.animPlaying ? '⏸ 一時停止' : '▶ 再生'}</button>
@@ -336,8 +372,11 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
                   <strong>${esc(curHop.action)}</strong>
                   ${collectTraceProtocols(ui.animSteps).map(p => `<span class="badge badge-neutral" style="font-size:10px;">${esc(p)}</span>`).join('')}
                 </div>
-                <div style="font-size:13px; margin-top:6px; font-weight:700; color:var(--text);" data-sync-caption>${esc(summarizeHopCaption(curHop))}</div>
-                <div style="font-size:12px; margin-top:3px; color:var(--text-sub);">判断詳細：${esc(curHop.decision || curHop.detail)}</div>
+                <div style="display:grid; gap:4px; margin-top:7px; font-size:12.5px;">
+                  <div data-sync-caption><strong>何が起きたか：</strong>${esc(summarizeHopCaption(curHop))}</div>
+                  <div><strong>なぜ起きたか：</strong>${esc(curHop.decision || curHop.detail)}</div>
+                  <div><strong>どこが変化したか：</strong>${esc(summarizeHopChanges(curHop))}</div>
+                </div>
                 ${renderHeaderDiffPanel(curHop)}
               </div>
             ` : ''}
@@ -635,6 +674,16 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
       }
       ui.animSteps = buildCombinedSteps(ui.lastTrace);
       ui.animIndex = ui.animSteps.length ? 0 : -1;
+      if (ui.autoAdvance && ui.animSteps.length > 1) {
+        startPlayLoop(container);
+      } else {
+        render(container);
+      }
+    });
+
+    container.querySelector('[data-anim-auto]')?.addEventListener('change', e => {
+      ui.autoAdvance = e.target.checked;
+      if (!ui.autoAdvance) stopAnim();
       render(container);
     });
 

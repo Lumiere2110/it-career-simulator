@@ -251,10 +251,11 @@ export function createOfficeNpcs(scene, interactablesOut) {
     shirtHex: 0x3e5470, pantsHex: 0x2a3444, hairHex: 0x292524, tieHex: 0x2563eb, badgeHex: 0x0284c7,
   });
   const waypoints = [
-    { x: 1.6, z: -2.6, pause: 3.6, action: 'reading_doc', lookYaw: Math.PI },
-    { x: 2.3, z: 1.8, pause: 3.4, action: 'reading_doc', lookYaw: Math.PI / 2 },
-    { x: 0.4, z: 4.1, pause: 3.8, action: 'reading_doc', lookYaw: 0 },
-    { x: -3.8, z: 2.6, pause: 2.8, action: 'idle', lookYaw: -Math.PI / 2 },
+    { x: 1.6, z: -2.6, pause: 3.4, action: 'reading_doc', lookYaw: Math.PI },
+    { x: 2.5, z: -1.6, pause: 3.2, action: 'reading_doc', lookYaw: Math.PI / 2 }, // 会議室前確認
+    { x: 2.3, z: 1.8, pause: 3.4, action: 'reading_doc', lookYaw: Math.PI / 2 },  // サーバールーム前確認
+    { x: 0.4, z: 4.1, pause: 3.6, action: 'reading_doc', lookYaw: 0 },            // 検証ラボ設備確認
+    { x: -3.6, z: 2.4, pause: 2.8, action: 'idle', lookYaw: -Math.PI / 2 },       // 上司席付近立ち寄り
     { x: -1.6, z: -2.4, pause: 2.8, action: 'reading_doc', lookYaw: Math.PI },
   ];
   dbRig.root.position.set(waypoints[0].x, 0, waypoints[0].z);
@@ -270,6 +271,7 @@ export function createOfficeNpcs(scene, interactablesOut) {
     waypoints,
     wpIndex: 0,
     pauseTimer: 2.0,
+    walkDist: 0,
     state: 'walking',
   });
 
@@ -280,10 +282,13 @@ export function createOfficeNpcs(scene, interactablesOut) {
     rig.leftLeg.knee.rotation.x = 1.45;
     rig.rightLeg.hip.rotation.x = -1.45;
     rig.rightLeg.knee.rotation.x = 1.45;
-    rig.leftArm.shoulder.rotation.x = -0.85 + Math.sin(elapsed * 9 + phase) * 0.06;
-    rig.leftArm.elbow.rotation.x = -0.75 + Math.sin(elapsed * 11 + phase) * 0.08;
-    rig.rightArm.shoulder.rotation.x = -0.85 + Math.cos(elapsed * 9.5 + phase) * 0.06;
-    rig.rightArm.elbow.rotation.x = -0.75 + Math.cos(elapsed * 10.5 + phase) * 0.08;
+    // 左手タイピング＋右手はキーボード操作とマウス操作を自然に切り替え
+    const mouseMode = ((elapsed + phase) % 7.5) > 4.8;
+    rig.leftArm.shoulder.rotation.x = -0.85 + Math.sin(elapsed * 9 + phase) * 0.055;
+    rig.leftArm.elbow.rotation.x = -0.75 + Math.sin(elapsed * 11 + phase) * 0.075;
+    rig.rightArm.shoulder.rotation.x = mouseMode ? -0.78 + Math.sin(elapsed * 2.4 + phase) * 0.04 : -0.85 + Math.cos(elapsed * 9.5 + phase) * 0.055;
+    rig.rightArm.elbow.rotation.x = mouseMode ? -0.62 : -0.75 + Math.cos(elapsed * 10.5 + phase) * 0.075;
+    rig.rightArm.shoulder.rotation.z = mouseMode ? -0.14 + Math.sin(elapsed * 2.1 + phase) * 0.05 : 0;
     rig.headPivot.rotation.x = 0.08 + Math.sin(elapsed * 1.4 + phase) * 0.03;
   }
 
@@ -346,17 +351,19 @@ export function createOfficeNpcs(scene, interactablesOut) {
     rig.headPivot.rotation.x = Math.sin(elapsed * 3.1 + phase) * 0.08;
   }
 
-  function applyWalkCycle(rig, elapsed) {
+  function applyWalkCycle(rig, walkPhase) {
     rig.clipboard.visible = false;
-    const stride = Math.sin(elapsed * 6.2);
-    rig.body.position.y = Math.abs(Math.cos(elapsed * 6.2)) * 0.025;
-    rig.leftLeg.hip.rotation.x = stride * 0.48;
-    rig.leftLeg.knee.rotation.x = Math.max(0, -stride * 0.45);
-    rig.rightLeg.hip.rotation.x = -stride * 0.48;
-    rig.rightLeg.knee.rotation.x = Math.max(0, stride * 0.45);
-    rig.leftArm.shoulder.rotation.x = -stride * 0.35;
+    rig.rightArm.shoulder.rotation.z = 0;
+    // 実移動距離に連動させた歩行周期で足の滑りを防止
+    const stride = Math.sin(walkPhase);
+    rig.body.position.y = Math.abs(Math.cos(walkPhase)) * 0.024;
+    rig.leftLeg.hip.rotation.x = stride * 0.46;
+    rig.leftLeg.knee.rotation.x = Math.max(0, -stride * 0.44);
+    rig.rightLeg.hip.rotation.x = -stride * 0.46;
+    rig.rightLeg.knee.rotation.x = Math.max(0, stride * 0.44);
+    rig.leftArm.shoulder.rotation.x = -stride * 0.34;
     rig.leftArm.elbow.rotation.x = -0.18;
-    rig.rightArm.shoulder.rotation.x = stride * 0.35;
+    rig.rightArm.shoulder.rotation.x = stride * 0.34;
     rig.rightArm.elbow.rotation.x = -0.18;
     rig.headPivot.rotation.x = 0;
   }
@@ -442,12 +449,25 @@ export function createOfficeNpcs(scene, interactablesOut) {
             npc.wpIndex = (npc.wpIndex + 1) % npc.waypoints.length;
           } else {
             const speed = 1.25;
-            rig.root.position.x += (dx / d) * speed * dt;
-            rig.root.position.z += (dz / d) * speed * dt;
-            const walkYaw = Math.atan2(dx, dz);
-            rig.root.rotation.y = lerpAngle(rig.root.rotation.y, walkYaw, Math.min(1, dt * 7));
-            rig.headPivot.rotation.y = 0;
-            applyWalkCycle(rig, elapsed);
+            const step = Math.min(d, speed * dt);
+            const nextX = rig.root.position.x + (dx / d) * step;
+            const nextZ = rig.root.position.z + (dz / d) * step;
+            // 他NPCおよびプレイヤーとの衝突回避（めり込み防止）
+            const blockedByPeer = npcs.some(other =>
+              other !== npc && Math.hypot(nextX - other.rig.root.position.x, nextZ - other.rig.root.position.z) < 0.85,
+            ) || Math.hypot(nextX - playerPos.x, nextZ - playerPos.z) < 0.9;
+            if (blockedByPeer) {
+              npc.state = 'idle';
+              applyStandingIdle(rig, elapsed, 2.3, false);
+            } else {
+              rig.root.position.x = nextX;
+              rig.root.position.z = nextZ;
+              npc.walkDist = (npc.walkDist || 0) + step;
+              const walkYaw = Math.atan2(dx, dz);
+              rig.root.rotation.y = lerpAngle(rig.root.rotation.y, walkYaw, Math.min(1, dt * 7));
+              rig.headPivot.rotation.y = 0;
+              applyWalkCycle(rig, npc.walkDist * 4.6);
+            }
           }
         }
       }

@@ -264,15 +264,18 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
   function renderHardwarePanel(obj, ctx) {
     const topology = parseLiveTopology(ctx, root);
     const isLab = obj.kind === 'netlab';
+    const isNetDev = obj.kind === 'netdevice';
     const isRackA = obj.id === 'server_rack_a';
-    interactionTitle.textContent = obj.label || (isLab ? 'ネットワーク検証台' : 'サーバーラック');
+    interactionTitle.textContent = obj.label || (isNetDev ? '検証用ルーター・スイッチ' : isLab ? 'ネットワーク検証台' : 'サーバーラック');
     interactionBody.replaceChildren();
     if (!topology) {
-      interactionText.textContent = isLab
-        ? 'ルーターやスイッチの検証用作業台です。現在ネットワーク業務が未開始のため、実機状態は未接続です。'
-        : isRackA
-          ? 'ファイアウォール・ルーター・スイッチ収容区画です。現在ネットワーク業務が未開始のため、機器の稼働状態は未接続です。'
-          : 'Web・App・DBサーバー収容区画です。現在ネットワーク業務が未開始のため、機器の稼働状態は未接続です。';
+      interactionText.textContent = isNetDev
+        ? '検証用のルーター・L2/L3スイッチ・FWスタックです。現在ネットワーク業務が未開始のため、機器設定は未接続です。'
+        : isLab
+          ? 'ルーターやスイッチの検証用作業台です。現在ネットワーク業務が未開始のため、実機状態は未接続です。'
+          : isRackA
+            ? 'ファイアウォール・ルーター・スイッチ収容区画です。現在ネットワーク業務が未開始のため、機器の稼働状態は未接続です。'
+            : 'Web・App・DBサーバー収容区画です。現在ネットワーク業務が未開始のため、機器の稼働状態は未接続です。';
       const notice = makeEl('div', 'hw-empty-notice', '実状態未接続：自席PCでネットワーク業務を開始すると、構成モデル上の機器・表示灯・リンク状態がここに反映されます。');
       interactionBody.append(notice);
       interactionBody.classList.remove('hidden');
@@ -281,7 +284,7 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
     const allDevs = Object.values(topology.devices || {});
     const filteredDevs = isLab
       ? allDevs
-      : isRackA
+      : (isRackA || isNetDev)
         ? allDevs.filter(d => ['firewall', 'router', 'l2-switch', 'l3-switch'].includes(d.type))
         : allDevs.filter(d => ['server', 'pc'].includes(d.type));
     const shownDevs = filteredDevs.length ? filteredDevs : allDevs;
@@ -348,6 +351,43 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
     };
     draw();
   }
+  function renderMeetingEquipmentPanel(obj, ctx) {
+    interactionTitle.textContent = obj.label || '会議設備';
+    interactionText.textContent = ctx?.task?.title
+      ? `現在の議題候補：「${ctx.task.title}」の仕様確認・レビュー準備に利用できる会議設備です。`
+      : '大型モニターとスピーカーフォンを備えた研修・レビュー用会議設備です。';
+    interactionBody.replaceChildren();
+    const list = makeEl('div', 'shelf-list');
+    for (const [t, b] of [
+      ['プレゼンモニター', '画面共有で仕様書・構成図・レビュー観点をチーム全体で確認します。'],
+      ['会議スピーカーフォン', '他職種メンバー（PG・DB・NW）との要件確認・障害連絡に使用します。'],
+      ['研修・レビューの進め方', '必須要件 → 動作確認 → 推奨改善の順で確認すると手戻りが減ります。'],
+    ]) {
+      const card = makeEl('div', 'shelf-item');
+      card.append(makeEl('strong', '', t), makeEl('div', 'shelf-item-body', b));
+      list.append(card);
+    }
+    interactionBody.append(list);
+    interactionBody.classList.remove('hidden');
+  }
+  function renderDirectoryPanel(obj) {
+    interactionTitle.textContent = obj.label || 'オフィスフロア案内板';
+    interactionText.textContent = '各施設へ移動したい場合は下のボタンから直接向かえます（3D空間内の移動のみ）。';
+    interactionBody.replaceChildren();
+    const list = makeEl('div', 'dialogue-choices');
+    for (const fac of OFFICE_FACILITIES) {
+      const btn = makeEl('button', 'dialogue-choice-btn', `${fac.name}（${fac.signText}）`);
+      btn.type = 'button';
+      btn.dataset.dirFacility = fac.id;
+      btn.onclick = () => {
+        closeInteraction(true);
+        office?.teleportToFacility(fac.id);
+      };
+      list.append(btn);
+    }
+    interactionBody.append(list);
+    interactionBody.classList.remove('hidden');
+  }
   function showInteraction(obj) {
     const ctx = getContext() || {};
     let action = null;
@@ -364,8 +404,15 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
       case 'whiteboard':
         renderWhiteboardPanel(ctx);
         break;
+      case 'meeting':
+        renderMeetingEquipmentPanel(obj, ctx);
+        break;
+      case 'directory':
+        renderDirectoryPanel(obj);
+        break;
       case 'rack':
       case 'netlab':
+      case 'netdevice':
         renderHardwarePanel(obj, ctx);
         break;
       case 'bookshelf':
