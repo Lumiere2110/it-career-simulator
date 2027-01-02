@@ -1,7 +1,7 @@
 import { generateNetworkJob } from '../network/generator.mjs';
 import { createNetworkCliProvider } from '../network/cli-adapter.mjs';
 import { NetworkSimulator } from '../network/simulator.mjs';
-import { validateNetworkState } from '../network/model.mjs';
+import { diffNetworkConfig, validateNetworkState } from '../network/model.mjs';
 import { ALL_NETWORK_CATALOG, ALL_NE_JOBS, PROJECT_NETWORK_SPECS } from '../network/jobs/index.mjs';
 
 const provider = createNetworkCliProvider();
@@ -84,6 +84,24 @@ export function addNetworkCareer(pack) {
     evaluate: text => evaluate(job, text),
     command: (text, line) => command(job, text, line),
     probe: job.defaultProbe,
+    diff(text) {
+      const sim = simulation(job, text);
+      return sim ? diffNetworkConfig(new NetworkSimulator(job.initialTopology).state, sim.state) : [];
+    },
+    diagnostic(text, type, hostname) {
+      const sim = simulation(job, text);
+      if (!sim) return { code: 'INVALID_TOPOLOGY' };
+      const devices = Object.values(sim.state.devices);
+      try {
+        if (type === 'dhcp') {
+          const client = devices.find(device => device.interfaces.some(iface => iface.dhcpClient));
+          return client ? { code: 'OK', data: sim.traceDhcpFlow(client.id) } : { code: 'NO_DHCP_CLIENT' };
+        }
+        const source = job.defaultProbe?.srcDeviceId ?? devices.find(device => device.type === 'pc')?.id;
+        if (!source || typeof hostname !== 'string' || !/^[a-z0-9.-]{1,253}$/i.test(hostname)) return { code: 'INVALID_ARGUMENT' };
+        return { code: 'OK', data: sim.traceDnsQuery(source, hostname.toLowerCase()) };
+      } catch { return { code: 'INVALID_TOPOLOGY' }; }
+    },
     trace(text) {
       const sim = simulation(job, text);
       if (!sim || !job.defaultProbe) return { code: 'INVALID_TOPOLOGY' };

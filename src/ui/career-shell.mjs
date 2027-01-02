@@ -1,3 +1,5 @@
+import { loadVisualCatalog } from './visual-learning/catalog.mjs';
+import { createVisualLearningRenderer } from './visual-learning/renderer.mjs';
 import { createProductionOffice3D, OFFICE_FACILITIES } from './office-3d.mjs';
 import { createDesktopWindowManager, PRODUCTION_APPS } from './window-manager.mjs';
 import { createMentorDemoController } from './mentor-demo.mjs';
@@ -21,12 +23,33 @@ export function createOfficeShell({ root, getContext }) {
   const titleHost = byId('title-game');
   const panels = new Map();
   let mode = 'title';
+  const visualHost = document.createElement('section');
+  visualHost.className = 'career-panel';
+  visualHost.textContent = '視覚教材を読み込んでいます。';
+  let visual;
+  let visualLoading;
+  function mountVisual(host) {
+    host.append(visualHost);
+    if (visualLoading) return;
+    visualLoading = loadVisualCatalog().then(lessons => {
+      if (!lessons.length) {
+        visualHost.textContent = '現在表示できる視覚教材はありません。';
+        return;
+      }
+      visual = createVisualLearningRenderer({ lessons });
+      try { visual.render(visualHost); }
+      catch { visualHost.textContent = '視覚教材を表示できませんでした。'; }
+    });
+  }
   let wm;
   function navigate(view) {
     mode = view;
     for (const name of ['title', 'office', 'desktop']) byId(name + '-view').classList.toggle('hidden', name !== view);
     office?.setActive(view === 'office');
-    if (view !== 'desktop') byId('app-launcher').classList.add('hidden');
+    if (view !== 'desktop') {
+      byId('app-launcher').classList.add('hidden');
+      visual?.stopPlay();
+    }
     if (view === 'desktop' && !wm.getOpenApps().includes('tasks')) wm.openApp('tasks');
   }
   function renderApp(id, host) {
@@ -35,6 +58,11 @@ export function createOfficeShell({ root, getContext }) {
       return;
     }
     const panel = panels.get(id)?.element;
+    if (id === 'docs') {
+      if (panel && panel.parentElement !== host) host.prepend(panel);
+      if (visualHost.parentElement !== host) mountVisual(host);
+      return;
+    }
     if (panel) {
       if (panel.parentElement !== host) host.replaceChildren(panel);
       return;
@@ -49,6 +77,7 @@ export function createOfficeShell({ root, getContext }) {
     host.replaceChildren(message, link);
   }
   const restoreClosedPanels = ({ openApps }) => {
+    if (!openApps.includes('docs')) visual?.stopPlay();
     for (const [id, { anchor, element }] of panels) {
       if (!openApps.includes(id) && anchor.parentNode && anchor.nextSibling !== element) anchor.after(element);
     }
@@ -87,6 +116,7 @@ export function createOfficeShell({ root, getContext }) {
         if (obj.kind === 'mentor') return talkToMentor();
         openPc();
         if (obj.kind === 'rack' || obj.kind === 'netlab') wm.openApp('network');
+        if (obj.kind === 'whiteboard') wm.openApp('docs');
       },
       getStatus: () => {
         const task = getContext()?.task;
@@ -104,6 +134,9 @@ export function createOfficeShell({ root, getContext }) {
     button.onclick = () => office?.teleportToFacility(facility.id);
     byId('office-room-pills').append(button);
   }
+  const settings = byId('office-low-motion');
+  settings.checked = office?.getSettings().reducedMotion ?? false;
+  settings.onchange = () => office?.updateSettings({ reducedMotion: settings.checked });
   byId('office-open-pc').onclick = openPc;
   byId('office-mentor').onclick = talkToMentor;
   byId('desktop-to-office').onclick = () => { mentor.stop(); navigate('office'); };

@@ -1,6 +1,7 @@
-// Task 3: Codex共通基盤 (src/core/game.mjs) および保存契約への本番接続ブリッジ
+// Task 3 & Task 5: Codex共通基盤 (src/core/game.mjs) および保存契約への本番接続ブリッジ
 // 独自の共通進行・保存システムを新設せず、Codexの createGame / dispatch / serialize / restore / checkWorkspace を直接呼び出す。
 import { available, checkWorkspace, createGame, dispatch, restore, scopedTasks, serialize } from '../core/game.mjs';
+import { diffNetworkConfig } from '../network/model.mjs';
 import { NetworkSimulator } from '../network/simulator.mjs';
 import { ALL_NETWORK_CATALOG } from '../network/jobs/index.mjs';
 import { createNetworkCliProvider } from '../network/cli-adapter.mjs';
@@ -11,16 +12,18 @@ export function createCoreBridge({ pack, storageAdapter = null }) {
   let gameState = null;
   let activeCodexTaskId = null;
   let activeNetworkJobId = 'NE-01';
+  let activeCustomJob = null;
   const networkSimulator = new NetworkSimulator(ALL_NETWORK_CATALOG.find(j => j.id === 'NE-01').initialTopology);
   const networkCli = createNetworkCliProvider();
 
   // ネットワーク業務固有の状態のみ担当モジュール内で管理（Codex保存スロットと同一スロット番号で連動保存）
   const networkProgress = {
     completedIds: [],
-    reviewHistory: {}, // { [jobId]: [{ submissionNumber, passed, timestamp, comments }] }
+    reviewHistory: {}, // { [jobId]: [{ submissionNumber, passed, timestamp, checks, comments, changedSinceLast }] }
     reportText: {},
     hintsRevealed: {},
     initialSnapshotByJob: {},
+    lastSubmittedSnapshotByJob: {},
   };
 
   let windowLayoutState = { openApps: [], geometry: {} };
@@ -66,12 +69,14 @@ export function createCoreBridge({ pack, storageAdapter = null }) {
 
   // --- ネットワーク担当モジュール領域 ---
   function getNetworkJob(jobId = activeNetworkJobId) {
+    if (activeCustomJob && (!jobId || jobId === activeCustomJob.id)) return activeCustomJob;
     return ALL_NETWORK_CATALOG.find(j => j.id === jobId) || ALL_NETWORK_CATALOG[0];
   }
 
   function selectNetworkJob(jobId, customJob = null) {
-    const job = customJob || getNetworkJob(jobId);
+    const job = customJob || ALL_NETWORK_CATALOG.find(j => j.id === jobId) || ALL_NETWORK_CATALOG[0];
     if (!job) return null;
+    activeCustomJob = customJob || null;
     activeNetworkJobId = job.id;
     networkSimulator.loadState(job.initialTopology);
     networkProgress.initialSnapshotByJob[job.id] = networkSimulator.exportConfig();
@@ -85,18 +90,27 @@ export function createCoreBridge({ pack, storageAdapter = null }) {
     if (!tokens.length) return { code: 'INVALID_INPUT', stdout: '' };
     const [name, ...args] = tokens;
     const job = getNetworkJob();
-    const res = networkCli.execute({
+    return networkCli.execute({
       name,
       args,
       state: { topology: networkSimulator.exportConfig() },
       definition: { sourceDeviceId: job?.defaultProbe?.srcDeviceId, topology: networkSimulator.exportConfig() },
     });
-    return res;
+  }
+
+  function getResubmissionDiff(jobId = activeNetworkJobId) {
+    const prev = networkProgress.lastSubmittedSnapshotByJob[jobId];
+    if (!prev) return null;
+    return diffNetworkConfig(prev, networkSimulator.exportConfig());
   }
 
   function submitNetworkJob(reportText = '') {
     const job = getNetworkJob();
     networkProgress.reportText[job.id] = reportText;
+    const currentSnap = networkSimulator.exportConfig();
+    const prevSubSnap = networkProgress.lastSubmittedSnapshotByJob[job.id] || null;
+    const changedSinceLast = prevSubSnap ? diffNetworkConfig(prevSubSnap, currentSnap) : null;
+
     const evalRes = job.evaluate(networkSimulator, reportText);
     const history = networkProgress.reviewHistory[job.id] || [];
     const entry = {
@@ -105,9 +119,11 @@ export function createCoreBridge({ pack, storageAdapter = null }) {
       timestamp: '09:48',
       checks: evalRes.checks,
       comments: evalRes.reviewComments || [],
+      changedSinceLast,
     };
     history.unshift(entry);
     networkProgress.reviewHistory[job.id] = history;
+    networkProgress.lastSubmittedSnapshotByJob[job.id] = currentSnap;
 
     if (evalRes.passed && !networkProgress.completedIds.includes(job.id)) {
       networkProgress.completedIds.push(job.id);
@@ -145,6 +161,7 @@ export function createCoreBridge({ pack, storageAdapter = null }) {
     if (ext) {
       activeCodexTaskId = ext.activeCodexTaskId ?? null;
       activeNetworkJobId = ext.activeNetworkJobId || 'NE-01';
+      activeCustomJob = null;
       if (ext.networkStateJson) networkSimulator.restore(ext.networkStateJson);
       if (ext.networkProgress) Object.assign(networkProgress, structuredClone(ext.networkProgress));
       if (ext.windowLayoutState) windowLayoutState = structuredClone(ext.windowLayoutState);
@@ -188,6 +205,7 @@ export function createCoreBridge({ pack, storageAdapter = null }) {
     getActiveNetworkJobId: () => activeNetworkJobId,
     selectNetworkJob,
     runNetworkCliCommand,
+    getResubmissionDiff,
     submitNetworkJob,
     resetNetworkJob,
     getNetworkProgress: () => networkProgress,

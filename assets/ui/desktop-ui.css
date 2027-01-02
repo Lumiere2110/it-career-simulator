@@ -221,3 +221,27 @@ code { font-family: var(--font-mono); background: var(--bg-tertiary); padding: 1
 .toast { background: #1e293b; color: #f8fafc; padding: 8px 13px; border-radius: 6px; border-left: 4px solid var(--brand); font-size: 12.5px; box-shadow: 0 6px 18px rgba(0,0,0,0.2); }
 .toast.ok { border-left-color: #22c55e; }
 .toast.warn { border-left-color: #f59e0b; }
+
+/* Header Diff Inspector, Inline Errors & Text Wrapping (Tasks 2 & 4) */
+.hdr-grid { display: flex; flex-direction: column; gap: 4px; margin-top: 7px; font-size: 12px; }
+.hdr-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; padding: 3px 6px; background: #fff; border: 1px solid var(--border); border-radius: 4px; }
+.hdr-tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: var(--bg-tertiary); color: var(--text); white-space: nowrap; }
+.inline-error { background: var(--err-bg); color: var(--err); border: 1px solid #f5b9b4; border-radius: 6px; padding: 7px 10px; font-size: 12.5px; font-weight: 600; margin-bottom: 8px; }
+.wrap-anywhere { overflow-wrap: anywhere; word-break: break-word; }
+
+/* Focus Visible & Keyboard Accessibility */
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, .os-window:focus-visible {
+  outline: 2px solid var(--brand); outline-offset: 1px;
+}
+
+/* Small-Screen Responsiveness (800x600 / 960x640) */
+@media (max-width: 900px) {
+  .title-body { grid-template-columns: 1fr; }
+  .app-split { grid-template-columns: 1fr; height: auto; }
+  .app-side { border-right: none; border-bottom: 1px solid var(--border); max-height: 170px; }
+  .office-topbar { height: auto; min-height: 44px; padding: 5px 10px; flex-wrap: wrap; }
+  .desktop-icons { grid-template-rows: repeat(auto-fill, 72px); }
+  .desktop-icon { width: 78px; height: 68px; font-size: 10.5px; }
+  .launcher-grid { grid-template-columns: repeat(2, 1fr); }
+  .topo-svg { height: 235px; }
+}

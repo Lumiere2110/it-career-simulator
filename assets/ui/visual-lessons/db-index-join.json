@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "id": "vl-db-index",
+  "domain": "database",
+  "title": "データベース：B-Treeインデックス検索とフルスキャン比較",
+  "summary": "WHERE条件の列にインデックスがあるかないかで、DBエンジンが読み込む行数（スキャンコスト）がどう変わるかを確認します。",
+  "initialState": {
+    "nodes": [
+      { "id": "query", "label": "SQL Query", "value": "WHERE customer_id = 4820", "x": 110, "y": 100, "active": true },
+      { "id": "index", "label": "B-Tree Index", "value": "高さ 3 (対数探索)", "x": 325, "y": 55 },
+      { "id": "table", "label": "orders テーブル", "value": "100,000 行", "x": 540, "y": 135 }
+    ],
+    "edges": [
+      { "from": "query", "to": "index", "label": "Index Seek" },
+      { "from": "index", "to": "table", "label": "該当行取得" },
+      { "from": "query", "to": "table", "label": "Full Scan", "dashed": true }
+    ],
+    "rows": [
+      { "実行計画": "未選択", "走査行数": "-", "特徴": "インデックス有無を切り替えて比較" }
+    ],
+    "variables": { "useIndex": true }
+  },
+  "interactiveTargets": [
+    { "id": "index", "label": "B-Tree インデックス", "description": "キー順に整列された木構造をたどり、数回のページ参照で対象行を特定します。" },
+    { "id": "table", "label": "orders テーブル本体", "description": "インデックスがない場合は先頭から末尾まで全行を読み込む必要があります。" }
+  ],
+  "parameters": [
+    { "key": "useIndex", "label": "customer_id にインデックスを作成", "type": "boolean", "default": true }
+  ],
+  "experimentRules": [
+    {
+      "paramKey": "useIndex",
+      "equals": "true",
+      "statePatch": {
+        "nodes": [
+          { "id": "query", "label": "SQL Query", "value": "WHERE customer_id=4820", "x": 110, "y": 100 },
+          { "id": "index", "label": "B-Tree Index", "value": "3階層で特定", "x": 325, "y": 55, "tone": "ok" },
+          { "id": "table", "label": "orders テーブル", "value": "対象1行のみ読込", "x": 540, "y": 135, "tone": "ok" }
+        ],
+        "rows": [
+          { "実行計画": "SEARCH orders USING INDEX idx_customer", "走査行数": "約 3 ノード + 1 行", "特徴": "高速（データ量増加に強い）" }
+        ]
+      },
+      "outcomeNote": "インデックスを利用すると 100,000 行を全走査せず、数回の参照で目的の行に到達できます。"
+    },
+    {
+      "paramKey": "useIndex",
+      "equals": "false",
+      "statePatch": {
+        "nodes": [
+          { "id": "query", "label": "SQL Query", "value": "WHERE customer_id=4820", "x": 110, "y": 100 },
+          { "id": "index", "label": "Index なし", "value": "未使用", "x": 325, "y": 55 },
+          { "id": "table", "label": "orders 全件走査", "value": "100,000 行読込", "x": 540, "y": 135, "tone": "err" }
+        ],
+        "rows": [
+          { "実行計画": "SCAN orders (Full Table Scan)", "走査行数": "100,000 行すべて", "特徴": "行数に比例して遅延" }
+        ]
+      },
+      "outcomeNote": "インデックスがないためテーブル全件を読み込むフルスキャンが発生します。"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "title": "フルスキャン（インデックスなし）",
+      "caption": "インデックスがない場合、DBは orders テーブルの10万行を1行ずつ照合して該当行を探します。",
+      "focusTargetId": "table",
+      "statePatch": {
+        "rows": [{ "実行計画": "SCAN orders", "走査行数": "100,000 行", "特徴": "O(N)" }]
+      }
+    },
+    {
+      "id": "s2",
+      "title": "B-Tree インデックス探索（インデックスあり）",
+      "caption": "インデックスを作成すると、木のルートから3ステップで customer_id=4820 の位置を特定し最小I/Oで取得します。",
+      "focusTargetId": "index",
+      "statePatch": {
+        "nodes": [
+          { "id": "query", "label": "SQL Query", "value": "WHERE customer_id = 4820", "x": 110, "y": 100 },
+          { "id": "index", "label": "B-Tree Index", "value": "SEARCH 命中", "x": 325, "y": 55, "tone": "ok" },
+          { "id": "table", "label": "orders テーブル", "value": "1行のみ取得", "x": 540, "y": 135, "tone": "ok" }
+        ],
+        "rows": [{ "実行計画": "SEARCH orders USING INDEX idx_customer", "走査行数": "1 行", "特徴": "O(log N)" }]
+      }
+    }
+  ],
+  "prediction": {
+    "prompt": "10万行のテーブルで1件の顧客IDを検索するとき、適切なインデックスを追加すると読み込む行数はどう変わりますか？",
+    "options": [
+      { "id": "drastic-drop", "label": "全10万行から数ノード＋該当行のみへ大幅に減少する" },
+      { "id": "same", "label": "必ず10万行すべて読み込むため変わらない" }
+    ],
+    "correctOptionId": "drastic-drop",
+    "explanation": "B-Treeインデックスは二分探索と同様に検索範囲を絞るため、読み込みI/Oが劇的に削減されます。"
+  },
+  "checkQuestions": [
+    {
+      "id": "q1",
+      "prompt": "インデックスを無制限にすべての列へ張りすぎると起こりやすい副作用はどれですか？",
+      "options": [
+        { "id": "write-cost", "label": "INSERT/UPDATE/DELETE時のインデックス更新コストと記憶容量が増える" },
+        { "id": "select-fail", "label": "SELECT文が構文エラーで使えなくなる" }
+      ],
+      "correctOptionId": "write-cost",
+      "explanation": "インデックスは検索を高速化する反面、書き込み時の更新負荷と容量消費が増えるため検索要件に応じて設計します。"
+    }
+  ]
+}

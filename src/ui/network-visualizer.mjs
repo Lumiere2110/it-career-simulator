@@ -1,28 +1,46 @@
-// Task 12（ネットワーク構成エディター）& Task 15（パケット通信のステップ可視化）
+// Task 12（ネットワーク構成エディター）& Task 15 / Task 2（初心者向けパケット通信・プロトコル可視化）
+// Ethernet / ARP / MAC学習 / IP / ルーティング / TTL / VLANタグ / NAT変換 / ACL判定 / TCP接続 / DNS / DHCP を同期表示。
 import * as IPv4 from '../network/ipv4.mjs';
 import { diffNetworkConfig, EDUCATIONAL_MODEL_LIMITATIONS } from '../network/model.mjs';
 
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const SPEED_OPTIONS = [
+  { label: '0.5x', ms: 1600 },
+  { label: '1x', ms: 850 },
+  { label: '2x', ms: 420 },
+];
 
 export function createNetworkVisualizer({ bridge, onToast, onChange }) {
   const ui = {
     subTab: 'topology',
     selectedDeviceId: null,
     zoom: 1.0,
-    probe: { srcDeviceId: '', dstIp: '', protocol: 'ICMP', dstPort: 80 },
+    simMode: 'packet', // 'packet' | 'dns' | 'dhcp'
+    probe: { srcDeviceId: '', dstIp: '', protocol: 'ICMP', dstPort: 80, hostname: '' },
     lastTrace: null,
     animSteps: [],
     animIndex: -1,
     animPlaying: false,
+    animSpeedMs: 850,
     animTimer: null,
     matrixProbe: { protocol: 'ICMP', dstPort: null },
     cliHistory: [],
     lastVlsm: null,
+    validationError: '',
   };
 
   function stopAnim() {
     if (ui.animTimer) { clearInterval(ui.animTimer); ui.animTimer = null; }
     ui.animPlaying = false;
+  }
+
+  function detectDefaultHostname(sim) {
+    for (const dev of Object.values(sim.state.devices)) {
+      const keys = Object.keys(dev.dnsRecords || {});
+      if (keys.length) return keys[0];
+    }
+    return 'portal.corp.local';
   }
 
   function syncDefaults() {
@@ -32,18 +50,26 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
     if (!ui.selectedDeviceId || !sim.state.devices[ui.selectedDeviceId]) ui.selectedDeviceId = ids[0] || null;
     if (!ui.probe.srcDeviceId || !sim.state.devices[ui.probe.srcDeviceId]) {
       const dp = job?.defaultProbe || {};
-      ui.probe = { srcDeviceId: dp.srcDeviceId || ids[0] || '', dstIp: dp.dstIp || '', protocol: dp.protocol || 'ICMP', dstPort: dp.dstPort ?? 80 };
+      ui.probe = {
+        srcDeviceId: dp.srcDeviceId || ids[0] || '',
+        dstIp: dp.dstIp || '',
+        protocol: dp.protocol || 'ICMP',
+        dstPort: dp.dstPort ?? 80,
+        hostname: detectDefaultHostname(sim),
+      };
     }
   }
 
   function resetForJob() {
     stopAnim();
     ui.selectedDeviceId = null;
-    ui.probe = { srcDeviceId: '', dstIp: '', protocol: 'ICMP', dstPort: 80 };
+    ui.simMode = 'packet';
+    ui.probe = { srcDeviceId: '', dstIp: '', protocol: 'ICMP', dstPort: 80, hostname: '' };
     ui.lastTrace = null;
     ui.animSteps = [];
     ui.animIndex = -1;
     ui.lastVlsm = null;
+    ui.validationError = '';
     syncDefaults();
   }
 
@@ -54,9 +80,27 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
     return [...fwd, ...ret];
   }
 
+  function startPlayLoop(container) {
+    stopAnim();
+    if (!ui.animSteps.length) return;
+    if (ui.animIndex >= ui.animSteps.length - 1) ui.animIndex = 0;
+    ui.animPlaying = true;
+    render(container);
+    ui.animTimer = setInterval(() => {
+      if (ui.animIndex >= ui.animSteps.length - 1) {
+        stopAnim();
+        render(container);
+        return;
+      }
+      ui.animIndex += 1;
+      render(container);
+    }, ui.animSpeedMs);
+  }
+
   function renderSvg(sim) {
     const devs = Object.values(sim.state.devices);
     const activeHop = ui.animSteps[ui.animIndex] || null;
+    const prevHop = ui.animIndex > 0 ? ui.animSteps[ui.animIndex - 1] : null;
     const visitedIds = new Set(ui.animSteps.slice(0, ui.animIndex + 1).map(h => h.deviceId));
     const stopId = ui.lastTrace?.stoppedAtDevice || null;
 
@@ -65,31 +109,35 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
       const b = sim.getDevice(l.b.deviceId);
       if (!a || !b) return '';
       const activeEdge = visitedIds.has(a.id) && visitedIds.has(b.id);
-      const stroke = l.up === false ? '#c9372c' : l.stpState === 'blocking' ? '#d97706' : activeEdge ? '#1f5fd6' : '#1b7f4b';
+      const isCurrentSegment = prevHop && activeHop && (
+        (prevHop.deviceId === a.id && activeHop.deviceId === b.id) ||
+        (prevHop.deviceId === b.id && activeHop.deviceId === a.id)
+      );
+      const stroke = l.up === false ? '#c9372c' : l.stpState === 'blocking' ? '#d97706' : isCurrentSegment ? '#2563eb' : activeEdge ? '#1f5fd6' : '#1b7f4b';
       const dash = l.up === false ? '6 4' : l.stpState === 'blocking' ? '4 4' : '';
       const mx = (a.x + b.x) / 2;
       const my = (a.y + b.y) / 2;
       return `
-        <line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${stroke}" stroke-width="${activeEdge ? 3.8 : 2.3}" stroke-dasharray="${dash}" />
-        <rect x="${mx - 42}" y="${my - 9}" width="84" height="16" rx="4" fill="#fff" stroke="#d0dce8" />
+        <line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${stroke}" stroke-width="${isCurrentSegment ? 4.8 : activeEdge ? 3.4 : 2.2}" stroke-dasharray="${dash}" />
+        <rect x="${mx - 44}" y="${my - 9}" width="88" height="16" rx="4" fill="#fff" stroke="#d0dce8" />
         <text x="${mx}" y="${my + 2}" text-anchor="middle" font-size="9" fill="${l.up === false ? '#c9372c' : '#475569'}" font-family="Consolas,monospace">${esc(l.up === false ? '✕ DOWN' : l.stpState === 'blocking' ? 'STP BLK' : `${l.a.ifName}-${l.b.ifName}`)}</text>
       `;
     }).join('');
 
     const icons = { pc: '💻', server: '🖥', 'l2-switch': '🔀', 'l3-switch': '⚡', router: '📡', firewall: '🛡' };
     const nodesSvg = devs.map(d => {
-      const isStop = stopId === d.id && ui.animIndex >= ui.animSteps.length - 1;
+      const isStop = stopId === d.id && ui.animIndex >= ui.animSteps.length - 1 && ui.lastTrace && !ui.lastTrace.delivered;
       const isCurrent = activeHop?.deviceId === d.id;
       const isSel = ui.selectedDeviceId === d.id;
       const ip = sim.getAllInterfaces(d).find(i => i.ip)?.ip || d.type;
       const stroke = isStop ? '#c9372c' : isCurrent ? '#2563eb' : isSel ? '#1f5fd6' : '#94a3b8';
       const fill = isStop ? '#fdeceb' : isCurrent ? '#dbeafe' : isSel ? '#e8f1fe' : '#fff';
       return `
-        <g data-svg-dev="${esc(d.id)}" style="cursor:pointer;">
+        <g data-svg-dev="${esc(d.id)}" style="cursor:pointer;" tabindex="0" role="button" aria-label="${esc(d.name)}">
           <rect x="${d.x - 58}" y="${d.y - 28}" width="116" height="56" rx="8" fill="${fill}" stroke="${stroke}" stroke-width="${isCurrent || isStop || isSel ? 3 : 1.6}" />
           <text x="${d.x}" y="${d.y - 8}" text-anchor="middle" font-size="11" font-weight="700" fill="#17212e">${icons[d.type] || '⚙'} ${esc(d.id)}</text>
           <text x="${d.x}" y="${d.y + 7}" text-anchor="middle" font-size="9.5" fill="#475569" font-family="Consolas,monospace">${esc(ip)}</text>
-          <text x="${d.x}" y="${d.y + 20}" text-anchor="middle" font-size="8.8" fill="${isStop ? '#c9372c' : '#64748b'}">${isStop ? '✕ パケット破棄' : isCurrent ? '● パケット通過中' : esc(d.acl ? `ACL:${d.acl.mode}` : d.type)}</text>
+          <text x="${d.x}" y="${d.y + 20}" text-anchor="middle" font-size="8.8" fill="${isStop ? '#c9372c' : '#64748b'}">${isStop ? '✕ 破棄' : isCurrent ? '● 処理中' : esc(d.acl ? `ACL:${d.acl.mode}` : d.type)}</text>
         </g>
       `;
     }).join('');
@@ -97,13 +145,87 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
     const packetBadge = activeHop && sim.getDevice(activeHop.deviceId)
       ? (() => {
           const d = sim.getDevice(activeHop.deviceId);
-          return `<circle cx="${d.x + 48}" cy="${d.y - 22}" r="9" fill="${activeHop.status === 'dropped' ? '#c9372c' : '#1f5fd6'}" stroke="#fff" stroke-width="2" />`;
+          const color = activeHop.status === 'dropped' ? '#c9372c' : activeHop.status === 'delivered' ? '#1b7f4b' : activeHop.dir === '復路' ? '#0f766e' : '#1f5fd6';
+          return `
+            <g>
+              <circle cx="${d.x + 50}" cy="${d.y - 24}" r="11" fill="${color}" stroke="#fff" stroke-width="2" />
+              <text x="${d.x + 50}" y="${d.y - 20.5}" text-anchor="middle" font-size="9" font-weight="700" fill="#fff">${activeHop.status === 'dropped' ? '!' : activeHop.dir === '復路' ? '◀' : '▶'}</text>
+            </g>
+          `;
         })()
       : '';
 
     const vbW = Math.round(760 / ui.zoom);
     const vbH = Math.round(325 / ui.zoom);
-    return `<svg class="topo-svg" viewBox="0 0 ${vbW} ${vbH}">${linksSvg}${nodesSvg}${packetBadge}</svg>`;
+    return `<svg class="topo-svg" viewBox="0 0 ${vbW} ${vbH}" role="img" aria-label="ネットワーク構成図">${linksSvg}${nodesSvg}${packetBadge}</svg>`;
+  }
+
+  function renderHeaderDiffPanel(hop) {
+    if (!hop) return '';
+    const f = hop.frame || hop.headerAfter || {};
+    const hb = hop.headerBefore || {};
+    const rows = [];
+
+    // 1. Ethernet / MAC
+    if (f.srcMac || f.dstMac) {
+      rows.push(`<div class="hdr-row"><span class="hdr-tag">Ethernet</span> <code>${esc(f.srcMac || '-')} → ${esc(f.dstMac || '-')}</code> <span style="color:var(--text-sub);">(${esc(f.ethertype || '0x0800')})</span></div>`);
+    }
+    // 2. VLANタグ
+    if (hop.vlan) {
+      const tagLabel = hop.vlan.tagAction || (hop.vlan.tagged ? `802.1Qタグあり (VLAN ${hop.vlan.vlanId})` : `VLAN ${hop.vlan.vlanId} (アクセス)`);
+      rows.push(`<div class="hdr-row"><span class="hdr-tag">VLAN</span> <strong>${esc(tagLabel)}</strong></div>`);
+    }
+    // 3. ARP要求と応答
+    if (hop.arp) {
+      rows.push(`<div class="hdr-row"><span class="hdr-tag">ARP</span> <div><code>${esc(hop.arp.request)}</code><br /><code>${esc(hop.arp.reply)}</code></div></div>`);
+    }
+    // 4. MACアドレス学習
+    if (hop.macLearning) {
+      const m = hop.macLearning;
+      rows.push(`<div class="hdr-row"><span class="hdr-tag">MAC学習</span> <code>${esc(m.inPort)}</code>で送信元 <code>${esc(m.srcMac)}</code> を学習 → 宛先 <code>${esc(m.dstMac)}</code> を <code>${esc(m.outPort)}</code> へ転送</div>`);
+    }
+    // 5. IPパケット & TTL変化
+    if (f.srcIp || f.dstIp) {
+      const ttlChanged = hop.ttlBefore != null && hop.ttlAfter != null && hop.ttlBefore !== hop.ttlAfter;
+      const ipChanged = (hb.srcIp && hb.srcIp !== f.srcIp) || (hb.dstIp && hb.dstIp !== f.dstIp);
+      rows.push(`
+        <div class="hdr-row">
+          <span class="hdr-tag">IPv4 / TTL</span>
+          <span>
+            ${ipChanged ? `<code style="text-decoration:line-through; color:var(--text-sub);">${esc(hb.srcIp)}→${esc(hb.dstIp)}</code> ⇒ ` : ''}
+            <code style="${ipChanged ? 'color:var(--brand); font-weight:700;' : ''}">${esc(f.srcIp || '-')} → ${esc(f.dstIp || '-')}</code>
+            ${hop.ttlAfter != null ? ` | TTL: ${ttlChanged ? `<strong style="color:${hop.ttlAfter === 0 ? 'var(--err)' : 'var(--warn)'};">${hop.ttlBefore} → ${hop.ttlAfter}</strong>` : `<code>${hop.ttlAfter}</code>`}` : ''}
+          </span>
+        </div>
+      `);
+    }
+    // 6. ルーティング判断
+    if (hop.routing) {
+      rows.push(`<div class="hdr-row"><span class="hdr-tag">ルーティング</span> 経路 <code>${esc(hop.routing.matchedCidr)}</code> (${esc(hop.routing.protocol)}) → 次ホップ <code>${esc(hop.routing.nextHop)}</code> (${esc(hop.routing.outIf)})</div>`);
+    }
+    // 7. NAT変換
+    if (hop.nat) {
+      rows.push(`<div class="hdr-row"><span class="hdr-tag" style="background:#fef3c7; color:#92400e;">NAT (${esc(hop.nat.type)})</span> <code>${esc(hop.nat.before)}</code> <strong>⇒</strong> <code style="color:var(--brand); font-weight:700;">${esc(hop.nat.after)}</code></div>`);
+    }
+    // 8. ACL判定
+    if (hop.acl) {
+      const a = hop.acl;
+      rows.push(`<div class="hdr-row"><span class="hdr-tag" style="background:${a.action === 'permit' ? 'var(--ok-bg)' : 'var(--err-bg)'}; color:${a.action === 'permit' ? 'var(--ok)' : 'var(--err)'};">ACL (${esc(a.mode)})</span> <code>${esc(a.ruleId || 'default')}</code> ${a.ruleOrder ? `(#${a.ruleOrder})` : ''} → <strong>${a.action === 'permit' ? '許可' : '破棄'}</strong></div>`);
+    }
+    // 9. TCP / L4ポート
+    if (hop.tcp || f.dstPort) {
+      rows.push(`<div class="hdr-row"><span class="hdr-tag">L4 (${esc(f.protocol || 'TCP')})</span> <code>${f.srcPort ?? '-'} → ${f.dstPort ?? '-'}</code>${hop.tcp ? ` <span class="badge badge-info">${esc(hop.tcp.flags)}</span>` : ''}</div>`);
+    }
+    // 10. DNS
+    if (hop.dns) {
+      rows.push(`<div class="hdr-row"><span class="hdr-tag">DNS</span> 問い合わせ <code>${esc(hop.dns.query)}</code> (${esc(hop.dns.recordType)}) → <strong>${esc(hop.dns.answer || hop.dns.status)}</strong></div>`);
+    }
+    // 11. DHCP
+    if (hop.dhcp) {
+      rows.push(`<div class="hdr-row"><span class="hdr-tag">DHCP</span> フェーズ <strong>${esc(hop.dhcp.phase)}</strong>${hop.dhcp.offeredIp ? ` / 提案IP: <code>${esc(hop.dhcp.offeredIp)}/${hop.dhcp.cidr}</code>` : ''}${hop.dhcp.assignedIp ? ` / 確定IP: <code>${esc(hop.dhcp.assignedIp)}/${hop.dhcp.cidr}</code>` : ''}</div>`);
+    }
+
+    return rows.length ? `<div class="hdr-grid">${rows.join('')}</div>` : '';
   }
 
   function render(container, opts = {}) {
@@ -119,7 +241,7 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
       { id: 'cli', label: 'ネットワークCLI' },
       { id: 'matrix', label: '到達性マトリクス' },
       { id: 'ipam', label: 'IP管理台帳 (VLSM)' },
-      { id: 'diff', label: '変更前後比較・仕様' },
+      { id: 'diff', label: '変更前後比較・実機との差異' },
     ];
 
     let body = '';
@@ -127,41 +249,71 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
       const endpoints = Object.values(sim.state.devices).filter(d => d.type === 'pc' || d.type === 'server');
       const curHop = ui.animSteps[ui.animIndex] || null;
       body = `
-        <div class="card" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
-          <select class="select" data-probe-src>${endpoints.map(e => `<option value="${esc(e.id)}" ${e.id === ui.probe.srcDeviceId ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select>
-          <input class="input" style="width:130px;" data-probe-dst value="${esc(ui.probe.dstIp)}" placeholder="宛先IP" />
-          <select class="select" data-probe-proto>${['ICMP', 'TCP', 'UDP'].map(p => `<option value="${p}" ${ui.probe.protocol === p ? 'selected' : ''}>${p}</option>`).join('')}</select>
-          ${ui.probe.protocol !== 'ICMP' ? `<input class="input" type="number" style="width:76px;" data-probe-port value="${esc(ui.probe.dstPort)}" />` : ''}
+        <div class="card" style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+          <select class="select" data-sim-mode aria-label="可視化モード">
+            <option value="packet" ${ui.simMode === 'packet' ? 'selected' : ''}>ICMP / TCP / UDP</option>
+            <option value="dns" ${ui.simMode === 'dns' ? 'selected' : ''}>DNS問い合わせ</option>
+            <option value="dhcp" ${ui.simMode === 'dhcp' ? 'selected' : ''}>DHCP (DORA)</option>
+          </select>
+          <select class="select" data-probe-src aria-label="送信元機器">${endpoints.map(e => `<option value="${esc(e.id)}" ${e.id === ui.probe.srcDeviceId ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select>
+          ${ui.simMode === 'packet' ? `
+            <input class="input" style="width:128px;" data-probe-dst value="${esc(ui.probe.dstIp)}" placeholder="宛先IP" aria-label="宛先IP" />
+            <select class="select" data-probe-proto aria-label="プロトコル">${['ICMP', 'TCP', 'UDP'].map(p => `<option value="${p}" ${ui.probe.protocol === p ? 'selected' : ''}>${p}</option>`).join('')}</select>
+            ${ui.probe.protocol !== 'ICMP' ? `<input class="input" type="number" style="width:72px;" data-probe-port value="${esc(ui.probe.dstPort)}" aria-label="宛先ポート" />` : ''}
+          ` : ui.simMode === 'dns' ? `
+            <input class="input" style="width:185px;" data-probe-host value="${esc(ui.probe.hostname)}" placeholder="ホスト名 (例: portal.corp.local)" aria-label="問い合わせホスト名" />
+          ` : '<span style="font-size:12px; color:var(--text-sub);">DISCOVER → OFFER → REQUEST → ACK</span>'}
           <button type="button" class="btn btn-primary btn-xs" data-net-trace-btn>▶ 通信シミュレーション</button>
           <div style="margin-left:auto; display:flex; gap:4px;">
-            <button type="button" class="btn btn-secondary btn-xs" data-zoom-out>縮小 -</button>
-            <button type="button" class="btn btn-secondary btn-xs" data-zoom-reset>${Math.round(ui.zoom * 100)}%</button>
-            <button type="button" class="btn btn-secondary btn-xs" data-zoom-in>拡大 +</button>
+            <button type="button" class="btn btn-secondary btn-xs" data-zoom-out title="縮小">-</button>
+            <button type="button" class="btn btn-secondary btn-xs" data-zoom-reset title="等倍">${Math.round(ui.zoom * 100)}%</button>
+            <button type="button" class="btn btn-secondary btn-xs" data-zoom-in title="拡大">+</button>
           </div>
         </div>
+        ${ui.validationError ? `<div class="inline-error" role="alert">${esc(ui.validationError)}</div>` : ''}
 
         <div class="topo-viewport">${renderSvg(sim)}</div>
 
         ${ui.animSteps.length ? `
           <div class="card">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
-              <strong>パケット可視化アニメーション (${ui.animIndex + 1} / ${ui.animSteps.length})</strong>
-              <div style="display:flex; gap:5px;">
+              <div>
+                <strong>パケット処理ステップ (${ui.animIndex + 1} / ${ui.animSteps.length})</strong>
+                <span class="badge ${ui.lastTrace?.delivered ? 'badge-ok' : 'badge-err'}" style="margin-left:6px;">${ui.lastTrace?.delivered ? '通信成立' : '通信失敗'}</span>
+              </div>
+              <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+                <button type="button" class="btn btn-secondary btn-xs" data-anim-first ${ui.animIndex <= 0 ? 'disabled' : ''}>⏮ 最初</button>
                 <button type="button" class="btn btn-secondary btn-xs" data-anim-prev ${ui.animIndex <= 0 ? 'disabled' : ''}>◀ 戻る</button>
-                <button type="button" class="btn btn-primary btn-xs" data-anim-play>${ui.animPlaying ? '停止' : '再生'}</button>
-                <button type="button" class="btn btn-secondary btn-xs" data-anim-next ${ui.animIndex >= ui.animSteps.length - 1 ? 'disabled' : ''}>ステップ送り ▶</button>
+                <button type="button" class="btn btn-primary btn-xs" data-anim-play>${ui.animPlaying ? '⏸ 一時停止' : '▶ 再生'}</button>
+                <button type="button" class="btn btn-secondary btn-xs" data-anim-next ${ui.animIndex >= ui.animSteps.length - 1 ? 'disabled' : ''}>次へ ▶</button>
+                <select class="select" data-anim-speed aria-label="再生速度" style="padding:3px 6px; font-size:11.5px;">
+                  ${SPEED_OPTIONS.map(s => `<option value="${s.ms}" ${ui.animSpeedMs === s.ms ? 'selected' : ''}>速度 ${s.label}</option>`).join('')}
+                </select>
               </div>
             </div>
+
+            <div style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:8px;">
+              ${ui.animSteps.map((st, idx) => `<button type="button" class="btn btn-xs ${idx === ui.animIndex ? 'btn-primary' : 'btn-secondary'}" data-anim-jump="${idx}" style="font-size:11px; padding:2px 7px; ${st.status === 'dropped' ? 'border-color:var(--err); color:var(--err);' : ''}">${idx + 1}. ${esc(st.deviceId)}</button>`).join('')}
+            </div>
+
             ${curHop ? `
               <div class="card-muted" style="border-left:4px solid ${curHop.status === 'dropped' ? 'var(--err)' : curHop.status === 'delivered' ? 'var(--ok)' : 'var(--brand)'};">
-                <div><span class="badge badge-info">${esc(curHop.stepLabel)}</span> <strong>${esc(curHop.deviceName)}</strong> — <span class="badge badge-neutral">${esc(curHop.layer)}</span> <strong>${esc(curHop.action)}</strong></div>
-                <div style="font-size:12.5px; margin-top:4px;">${esc(curHop.detail)}</div>
-                ${curHop.frame ? `<div style="font-family:var(--font-mono); font-size:11px; color:var(--text-sub); margin-top:4px;">IP: ${esc(curHop.frame.srcIp)} → ${esc(curHop.frame.dstIp)} | Proto: ${esc(curHop.frame.protocol)}${curHop.frame.dstPort ? '/' + curHop.frame.dstPort : ''}${curHop.frame.srcMac ? ` | MAC: ${esc(curHop.frame.srcMac)} → ${esc(curHop.frame.dstMac)}` : ''}${curHop.frame.vlanId ? ` | VLAN ${curHop.frame.vlanId}` : ''}</div>` : ''}
+                <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+                  <span class="badge badge-info">${esc(curHop.stepLabel)}</span>
+                  <strong>${esc(curHop.deviceName)}</strong>
+                  <span class="badge badge-neutral">${esc(curHop.layer)}</span>
+                  <strong>${esc(curHop.action)}</strong>
+                </div>
+                <div style="font-size:12.5px; margin-top:6px; font-weight:500;">💡 判断理由：${esc(curHop.decision || curHop.detail)}</div>
+                ${renderHeaderDiffPanel(curHop)}
               </div>
             ` : ''}
-            ${ui.lastTrace && !ui.lastTrace.delivered ? `<div style="color:var(--err); font-size:12.5px; font-weight:700;">停止理由: ${esc(ui.lastTrace.stoppedReason)}</div>` : ''}
+
+            ${ui.lastTrace && !ui.lastTrace.delivered
+              ? `<div class="inline-error" role="alert" style="margin-top:8px;">通信失敗の原因 [${esc(ui.lastTrace.stoppedAtDevice || '-')} / ${esc(ui.lastTrace.layer || '-')}]: ${esc(ui.lastTrace.stoppedReason)}</div>`
+              : `<div style="font-size:12px; color:var(--ok); font-weight:600; margin-top:6px;">✓ 往復通信が正常完了しました（往路 ${ui.lastTrace.forwardHops?.length || 0} / 復路 ${ui.lastTrace.returnHops?.length || 0} ステップ）</div>`}
           </div>
-        ` : '<div class="card-muted">「通信シミュレーション」を押すと、送信元/宛先・MAC・IP・ポート・ARP・ルーティング・VLAN・NAT・ACL・破棄理由・戻り通信をステップ再生できます。</div>'}
+        ` : '<div class="card-muted">「通信シミュレーション」を押すと、Ethernet・ARP・MAC学習・IP・ルーティング・TTL・VLANタグ・NAT変換・ACL判定・TCP・DNS・DHCPの処理とヘッダー変化をステップ再生できます。</div>'}
       `;
     } else if (ui.subTab === 'config') {
       const devs = Object.values(sim.state.devices);
@@ -217,10 +369,11 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
                 <div class="card">
                   <h4>ACL設定（モード: ${esc(dev.acl.mode)} / 暗黙: ${esc(dev.acl.defaultAction || 'deny')}）</h4>
                   <table class="data-table">
-                    <thead><tr><th>ID</th><th>動作</th><th>Proto</th><th>送信元→宛先</th><th>Port</th><th>状態</th><th>操作</th></tr></thead>
+                    <thead><tr><th>順</th><th>ID</th><th>動作</th><th>Proto</th><th>送信元→宛先</th><th>Port</th><th>状態</th><th>操作</th></tr></thead>
                     <tbody>
                       ${dev.acl.rules.map((r, ri) => `
                         <tr>
+                          <td>#${ri + 1}</td>
                           <td><code>${esc(r.id)}</code></td>
                           <td><span class="badge ${r.action === 'permit' ? 'badge-ok' : 'badge-err'}">${esc(r.action)}</span></td>
                           <td>${esc(r.protocol || 'any')}</td>
@@ -237,11 +390,21 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
               ${dev.dnsRecords ? `
                 <div class="card">
                   <h4>DNS Aレコード</h4>
-                  <div style="display:flex; gap:6px; margin-bottom:6px;">
+                  <div style="display:flex; gap:6px; margin-bottom:6px; flex-wrap:wrap;">
                     <input class="input" data-dns-h placeholder="ホスト名" /><input class="input" data-dns-ip placeholder="IPv4" />
                     <button type="button" class="btn btn-primary btn-xs" data-dns-add>登録</button>
                   </div>
                   <div style="font-family:var(--font-mono); font-size:12px;">${Object.entries(dev.dnsRecords).map(([h, ip]) => `${esc(h)} → ${esc(ip)}`).join('<br />') || '(なし)'}</div>
+                </div>
+              ` : ''}
+              ${dev.dhcpServer ? `
+                <div class="card">
+                  <h4>DHCPサーバー設定</h4>
+                  <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                    <label><input type="checkbox" data-dhcp-en ${dev.dhcpServer.enabled ? 'checked' : ''} /> DHCP有効</label>
+                    <label style="font-size:12px;">配布GW <input class="input" style="width:120px;" data-dhcp-gw value="${esc(dev.dhcpServer.gateway || '')}" /></label>
+                    <button type="button" class="btn btn-primary btn-xs" data-dhcp-save>適用</button>
+                  </div>
                 </div>
               ` : ''}
               ${dev.nat ? `
@@ -276,34 +439,38 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
           <button type="button" class="btn ${ui.matrixProbe.dstPort === 53 ? 'btn-primary' : 'btn-secondary'} btn-xs" data-mx="UDP:53">UDP/53 (DNS)</button>
           <button type="button" class="btn ${ui.matrixProbe.dstPort === 5432 ? 'btn-primary' : 'btn-secondary'} btn-xs" data-mx="TCP:5432">TCP/5432 (DB)</button>
         </div>
-        <table class="data-table">
-          <thead><tr><th>送信元＼宛先</th>${endpoints.map(e => `<th>${esc(e.id)}</th>`).join('')}</tr></thead>
-          <tbody>
-            ${matrix.map(row => `<tr><th>${esc(row.srcId)}</th>${row.targets.map(t => t.status === 'self' ? '<td style="text-align:center;">—</td>' : `<td title="${esc(t.reason)}" style="text-align:center; background:${t.status === 'ok' ? 'var(--ok-bg)' : 'var(--err-bg)'}; color:${t.status === 'ok' ? 'var(--ok)' : 'var(--err)'}; font-weight:700;">${t.status === 'ok' ? 'OK' : t.directionFailed === 'return' ? '復路NG' : 'NG'}</td>`).join('')}</tr>`).join('')}
-          </tbody>
-        </table>
+        <div style="overflow-x:auto;">
+          <table class="data-table">
+            <thead><tr><th>送信元＼宛先</th>${endpoints.map(e => `<th>${esc(e.id)}</th>`).join('')}</tr></thead>
+            <tbody>
+              ${matrix.map(row => `<tr><th>${esc(row.srcId)}</th>${row.targets.map(t => t.status === 'self' ? '<td style="text-align:center;">—</td>' : `<td title="${esc(t.reason)}" style="text-align:center; background:${t.status === 'ok' ? 'var(--ok-bg)' : 'var(--err-bg)'}; color:${t.status === 'ok' ? 'var(--ok)' : 'var(--err)'}; font-weight:700;">${t.status === 'ok' ? 'OK' : t.directionFailed === 'return' ? '復路NG' : 'NG'}</td>`).join('')}</tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
       `;
     } else if (ui.subTab === 'ipam') {
       const ledger = sim.state.ipLedger || [];
       body = `
         <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
             <strong>IP管理台帳（親: <code>${esc(job?.vlsmBaseCidr || '192.168.10.0/24')}</code>）</strong>
             <div style="display:flex; gap:6px;">
               <button type="button" class="btn btn-primary btn-xs" data-ipam-validate-btn>VLSM設計を検証</button>
               ${job?.id === 'NE-01' ? '<button type="button" class="btn btn-secondary btn-xs" data-ipam-apply-btn>機器へ反映</button>' : ''}
             </div>
           </div>
-          <table class="data-table">
-            <thead><tr><th>部門</th><th>必要台数</th><th>割当CIDR</th><th>GW</th><th>利用可能範囲</th></tr></thead>
-            <tbody>
-              ${ledger.map((r, i) => {
-                let info = null;
-                try { if (r.cidr) info = IPv4.parseCidr(r.cidr); } catch { info = null; }
-                return `<tr><td>${esc(r.name)}</td><td>${r.requiredHosts || '-'}</td><td><input class="input" style="width:145px;" data-ipam-cidr="${i}" value="${esc(r.cidr || '')}" /></td><td><input class="input" style="width:125px;" data-ipam-gw="${i}" value="${esc(r.gateway || (info ? info.firstHost : ''))}" /></td><td><code>${info ? `${info.firstHost}〜${info.lastHost} (${info.usableHosts}台)` : '—'}</code></td></tr>`;
-              }).join('')}
-            </tbody>
-          </table>
+          <div style="overflow-x:auto;">
+            <table class="data-table">
+              <thead><tr><th>部門</th><th>必要台数</th><th>割当CIDR</th><th>GW</th><th>利用可能範囲</th></tr></thead>
+              <tbody>
+                ${ledger.map((r, i) => {
+                  let info = null;
+                  try { if (r.cidr) info = IPv4.parseCidr(r.cidr); } catch { info = null; }
+                  return `<tr><td>${esc(r.name)}</td><td>${r.requiredHosts || '-'}</td><td><input class="input" style="width:145px;" data-ipam-cidr="${i}" value="${esc(r.cidr || '')}" /></td><td><input class="input" style="width:125px;" data-ipam-gw="${i}" value="${esc(r.gateway || (info ? info.firstHost : ''))}" /></td><td><code>${info ? `${info.firstHost}〜${info.lastHost} (${info.usableHosts}台)` : '—'}</code></td></tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
           ${ui.lastVlsm ? `<div class="card-muted" style="margin-top:8px; border-left:4px solid ${ui.lastVlsm.valid ? 'var(--ok)' : 'var(--err)'};">${ui.lastVlsm.valid ? '✓ VLSM検証合格（重複なし・容量充足）' : esc(ui.lastVlsm.errors.join(' / '))}</div>` : ''}
         </div>
       `;
@@ -316,53 +483,82 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
           ${diffs.length ? `<ul>${diffs.map(d => `<li><code>[${esc(d.kind)}]</code> ${esc(d.summary)}</li>`).join('')}</ul>` : '<p style="font-size:12.5px; color:var(--text-sub);">初期状態から変更はありません。</p>'}
         </div>
         <div class="card">
-          <h4>仮想機器モデルと実機との差異（教育用簡略化の明示）</h4>
-          ${EDUCATIONAL_MODEL_LIMITATIONS.map(n => `<div class="card-muted"><strong>${esc(n.topic)}</strong><div style="font-size:12px;">${esc(n.detail)}</div></div>`).join('')}
+          <h4>教育用論理モデルと実機との差異（簡略化範囲の明示）</h4>
+          <table class="data-table">
+            <thead><tr><th>技術分野</th><th>本シミュレーターで再現する範囲</th><th>実機との差異・簡略化</th></tr></thead>
+            <tbody>
+              ${EDUCATIONAL_MODEL_LIMITATIONS.map(n => `<tr><td><strong>${esc(n.topic)}</strong></td><td>${esc(n.modelScope || n.detail)}</td><td>${esc(n.realDifference || '実プロトコルタイマー・実暗号処理なし')}</td></tr>`).join('')}
+            </tbody>
+          </table>
         </div>
       `;
     }
 
     container.innerHTML = `
       <div style="display:flex; flex-direction:column; height:100%;">
-        <div class="net-tabs">${tabs.map(t => `<button type="button" class="net-tab ${ui.subTab === t.id ? 'active' : ''}" data-net-tab="${t.id}">${t.label}</button>`).join('')}</div>
+        <div class="net-tabs" role="tablist">${tabs.map(t => `<button type="button" role="tab" aria-selected="${ui.subTab === t.id}" class="net-tab ${ui.subTab === t.id ? 'active' : ''}" data-net-tab="${t.id}">${t.label}</button>`).join('')}</div>
         <div class="app-main" style="flex:1;">${body}</div>
       </div>
     `;
 
-    container.querySelectorAll('[data-net-tab]').forEach(b => b.addEventListener('click', () => { ui.subTab = b.dataset.netTab; render(container); }));
-    container.querySelectorAll('[data-svg-dev]').forEach(g => g.addEventListener('click', () => { ui.selectedDeviceId = g.dataset.svgDev; ui.subTab = 'config'; render(container); }));
+    container.querySelectorAll('[data-net-tab]').forEach(b => b.addEventListener('click', () => { stopAnim(); ui.subTab = b.dataset.netTab; render(container); }));
+    container.querySelectorAll('[data-svg-dev]').forEach(g => {
+      const openCfg = () => { ui.selectedDeviceId = g.dataset.svgDev; ui.subTab = 'config'; render(container); };
+      g.addEventListener('click', openCfg);
+      g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openCfg(); } });
+    });
 
     container.querySelector('[data-zoom-in]')?.addEventListener('click', () => { ui.zoom = Math.min(1.6, +(ui.zoom + 0.15).toFixed(2)); render(container); });
     container.querySelector('[data-zoom-out]')?.addEventListener('click', () => { ui.zoom = Math.max(0.65, +(ui.zoom - 0.15).toFixed(2)); render(container); });
     container.querySelector('[data-zoom-reset]')?.addEventListener('click', () => { ui.zoom = 1.0; render(container); });
 
+    container.querySelector('[data-sim-mode]')?.addEventListener('change', e => { stopAnim(); ui.simMode = e.target.value; ui.validationError = ''; render(container); });
     container.querySelector('[data-probe-proto]')?.addEventListener('change', e => { ui.probe.protocol = e.target.value; render(container); });
+
     container.querySelector('[data-net-trace-btn]')?.addEventListener('click', () => {
       stopAnim();
+      ui.validationError = '';
       ui.probe.srcDeviceId = container.querySelector('[data-probe-src]').value;
-      ui.probe.dstIp = container.querySelector('[data-probe-dst]').value.trim();
-      ui.probe.protocol = container.querySelector('[data-probe-proto]').value;
-      const pEl = container.querySelector('[data-probe-port]');
-      ui.probe.dstPort = pEl ? Number(pEl.value) : null;
-      ui.lastTrace = sim.tracePacket(ui.probe);
+      if (ui.simMode === 'dns') {
+        ui.probe.hostname = container.querySelector('[data-probe-host]')?.value.trim() || '';
+        if (!ui.probe.hostname) { ui.validationError = '問い合わせるホスト名を入力してください。'; render(container); return; }
+        ui.lastTrace = sim.traceDnsQuery(ui.probe.srcDeviceId, ui.probe.hostname);
+      } else if (ui.simMode === 'dhcp') {
+        ui.lastTrace = sim.traceDhcpFlow(ui.probe.srcDeviceId);
+      } else {
+        ui.probe.dstIp = container.querySelector('[data-probe-dst]').value.trim();
+        ui.probe.protocol = container.querySelector('[data-probe-proto]').value;
+        const pEl = container.querySelector('[data-probe-port]');
+        ui.probe.dstPort = pEl ? Number(pEl.value) : null;
+        if (!IPv4.isValidIPv4(ui.probe.dstIp)) {
+          ui.validationError = `宛先IPアドレス "${ui.probe.dstIp}" の形式が不正です（例: 10.20.2.10）。`;
+          render(container);
+          return;
+        }
+        ui.lastTrace = sim.tracePacket(ui.probe);
+      }
       ui.animSteps = buildCombinedSteps(ui.lastTrace);
       ui.animIndex = ui.animSteps.length ? 0 : -1;
       render(container);
     });
 
+    container.querySelector('[data-anim-first]')?.addEventListener('click', () => { stopAnim(); ui.animIndex = 0; render(container); });
     container.querySelector('[data-anim-prev]')?.addEventListener('click', () => { stopAnim(); ui.animIndex = Math.max(0, ui.animIndex - 1); render(container); });
     container.querySelector('[data-anim-next]')?.addEventListener('click', () => { stopAnim(); ui.animIndex = Math.min(ui.animSteps.length - 1, ui.animIndex + 1); render(container); });
     container.querySelector('[data-anim-play]')?.addEventListener('click', () => {
       if (ui.animPlaying) { stopAnim(); render(container); return; }
-      if (ui.animIndex >= ui.animSteps.length - 1) ui.animIndex = 0;
-      ui.animPlaying = true;
-      render(container);
-      ui.animTimer = setInterval(() => {
-        if (ui.animIndex >= ui.animSteps.length - 1) { stopAnim(); render(container); return; }
-        ui.animIndex += 1;
-        render(container);
-      }, 900);
+      startPlayLoop(container);
     });
+    container.querySelector('[data-anim-speed]')?.addEventListener('change', e => {
+      ui.animSpeedMs = Number(e.target.value) || 850;
+      if (ui.animPlaying) startPlayLoop(container);
+      else render(container);
+    });
+    container.querySelectorAll('[data-anim-jump]').forEach(b => b.addEventListener('click', () => {
+      stopAnim();
+      ui.animIndex = Number(b.dataset.animJump);
+      render(container);
+    }));
 
     container.querySelectorAll('[data-pick-dev]').forEach(b => b.addEventListener('click', () => { ui.selectedDeviceId = b.dataset.pickDev; render(container); }));
     container.querySelector('[data-add-device]')?.addEventListener('click', () => {
@@ -416,6 +612,16 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
       const ip = container.querySelector('[data-dns-ip]').value.trim();
       if (h && ip) { sim.getDevice(ui.selectedDeviceId).dnsRecords[h] = ip; onChange?.(); }
     });
+    container.querySelector('[data-dhcp-save]')?.addEventListener('click', () => {
+      const dev = sim.getDevice(ui.selectedDeviceId);
+      if (dev?.dhcpServer) {
+        dev.dhcpServer.enabled = container.querySelector('[data-dhcp-en]').checked;
+        dev.dhcpServer.gateway = container.querySelector('[data-dhcp-gw]').value.trim();
+        sim.recomputeControlPlane();
+        onToast?.('DHCP設定を反映しました。', 'ok');
+        onChange?.();
+      }
+    });
     container.querySelector('[data-nat-save]')?.addEventListener('click', () => {
       sim.getDevice(ui.selectedDeviceId).nat.snatEnabled = container.querySelector('[data-nat-snat]').checked;
       onChange?.();
@@ -465,5 +671,5 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
     });
   }
 
-  return { render, resetForJob };
+  return { render, resetForJob, getState: () => ({ ...ui }) };
 }
