@@ -80,9 +80,10 @@ test('3Dの設備・会話（本棚含む全対象）はPCを開かず、明示�
   for (const obj of [
     { kind: 'mentor', id: 'npc_mentor' }, { kind: 'colleague', id: 'npc_colleague' },
     { kind: 'colleague', id: 'npc_colleague_db' }, { kind: 'whiteboard', id: 'training_whiteboard' },
+    { kind: 'meeting', id: 'meeting_equipment' }, { kind: 'directory', id: 'office_directory' },
     { kind: 'rack', id: 'server_rack_a' }, { kind: 'rack', id: 'server_rack_b' },
-    { kind: 'netlab', id: 'network_lab_bench' }, { kind: 'bookshelf', id: 'player_shelf' },
-    { kind: 'bookshelf', id: 'mentor_shelf' },
+    { kind: 'netlab', id: 'network_lab_bench' }, { kind: 'netdevice', id: 'lab_router_switch' },
+    { kind: 'bookshelf', id: 'player_shelf' }, { kind: 'bookshelf', id: 'mentor_shelf' },
   ]) {
     callbacks.onInteract(obj);
     assert.equal(hidden('desktop-view'), true, obj.id);
@@ -91,7 +92,7 @@ test('3Dの設備・会話（本棚含む全対象）はPCを開かず、明示�
     assert.ok(byId('office-dialogue-text').textContent, obj.id);
     assert.equal(panelEvents.at(-1)[0], true);
     assert.equal(hidden('office-dialogue-action'), obj.kind !== 'mentor');
-    win.events.keydown[0]({ key: 'Escape', preventDefault() {} });
+    for (const fn of win.events.keydown) fn({ key: 'Escape', preventDefault() {} });
     assert.equal(hidden('office-dialogue'), true);
     assert.equal(panelEvents.at(-1)[0], false);
     assert.equal(doc.activeElement.id, 'office-canvas');

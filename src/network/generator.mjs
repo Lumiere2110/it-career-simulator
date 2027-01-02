@@ -7,14 +7,40 @@ import { NetworkSimulator } from './simulator.mjs';
 export const GENERATOR_FAULT_TYPES = Object.freeze([
   'ip_mismatch',
   'gateway_wrong',
+  'new_endpoint_connect',
   'subnet_overlap',
   'vlan_mismatch',
+  'inter_vlan_fault',
   'dhcp_fault',
   'dns_fault',
   'routing_missing',
-  'acl_block',
   'nat_disabled',
+  'acl_block',
+  'vpn_fault',
+  'ospf_fault',
+  'stp_fault',
+  'vrrp_failover',
+  'latency_monitor_fault',
   'compound_fault',
+]);
+
+// Task 9: ネットワークエンジニア継続業務15分野（Claude Codeの createContinuousWork 契約準拠）
+export const NETWORK_WORK_CATEGORIES = Object.freeze([
+  { id: 'new_endpoint', title: '新規端末接続', faultType: 'new_endpoint_connect' },
+  { id: 'subnet_redesign', title: 'サブネット再設計', faultType: 'subnet_overlap' },
+  { id: 'vlan_add', title: 'VLAN追加', faultType: 'vlan_mismatch' },
+  { id: 'inter_vlan', title: 'VLAN間通信障害', faultType: 'inter_vlan_fault' },
+  { id: 'dhcp', title: 'DHCP障害', faultType: 'dhcp_fault' },
+  { id: 'dns', title: 'DNS障害', faultType: 'dns_fault' },
+  { id: 'static_route', title: '静的ルート修正', faultType: 'routing_missing' },
+  { id: 'nat_napt', title: 'NAT/NAPT設定', faultType: 'nat_disabled' },
+  { id: 'acl_change', title: 'ACL変更', faultType: 'acl_block' },
+  { id: 'vpn', title: 'VPN障害', faultType: 'vpn_fault' },
+  { id: 'ospf', title: 'OSPF経路障害', faultType: 'ospf_fault' },
+  { id: 'stp', title: 'STP関連障害', faultType: 'stp_fault' },
+  { id: 'vrrp', title: '冗長切替確認', faultType: 'vrrp_failover' },
+  { id: 'latency_monitor', title: '遅延・監視調査', faultType: 'latency_monitor_fault' },
+  { id: 'compound', title: '複合通信障害', faultType: 'compound_fault' },
 ]);
 
 export const GENERATOR_DIFFICULTIES = Object.freeze(['beginner', 'standard', 'advanced']);
@@ -567,6 +593,317 @@ export function generateNetworkJob({ seed = 1001, faultType = null, difficulty =
         ],
       };
     };
+  } else if (chosenType === 'new_endpoint_connect') {
+    faultCount = diff === 'advanced' ? 2 : 1;
+    title = `生成業務(${seed}/${difficultyLabel})：新規端末接続（L1リンク・IP/GW設定）`;
+    faultDescription = `新設PC (PC-NEW) を業務LAN (${lanA}.0/24, GW:${lanA}.1) へ接続し、サーバー (${lanB}.${srvSuffix}, TCP/${targetPort}) へ疎通させてください。`;
+    initialTopology = {
+      id: baseId, name: title,
+      devices: {
+        'PC-NEW': { id: 'PC-NEW', name: '新設PC', type: 'pc', x: 95, y: 170, gateway: '', interfaces: [{ name: 'eth0', ip: '', cidr: 24, up: true }] },
+        SW1: { id: 'SW1', name: 'SW1', type: 'l2-switch', x: 255, y: 170, interfaces: [{ name: 'fa0/1', accessVlan: 1 }, { name: 'fa0/2', accessVlan: 1 }] },
+        R1: { id: 'R1', name: 'R1', type: 'router', x: 435, y: 170, interfaces: [{ name: 'gi0/0', ip: `${lanA}.1`, cidr: 24 }, { name: 'gi0/1', ip: `${lanB}.1`, cidr: 24 }] },
+        SRV1: { id: 'SRV1', name: 'SRV1', type: 'server', x: 650, y: 170, gateway: `${lanB}.1`, listeningPorts: [{ protocol: 'TCP', port: targetPort }], interfaces: [{ name: 'eth0', ip: `${lanB}.${srvSuffix}`, cidr: 24 }] },
+      },
+      links: [
+        { id: 'l1', a: { deviceId: 'PC-NEW', ifName: 'eth0' }, b: { deviceId: 'SW1', ifName: 'fa0/1' }, up: diff !== 'advanced' },
+        { id: 'l2', a: { deviceId: 'SW1', ifName: 'fa0/2' }, b: { deviceId: 'R1', ifName: 'gi0/0' } },
+        { id: 'l3', a: { deviceId: 'R1', ifName: 'gi0/1' }, b: { deviceId: 'SRV1', ifName: 'eth0' } },
+      ],
+    };
+    applySolution = sim => {
+      sim.setLinkState('l1', true);
+      sim.updateInterface('PC-NEW', 'eth0', { ip: `${lanA}.${hostSuffix}`, cidr: 24, up: true });
+      sim.updateDevice('PC-NEW', { gateway: `${lanA}.1` });
+    };
+    applyAlternativeSolution = sim => {
+      sim.setLinkState('l1', true);
+      sim.updateInterface('PC-NEW', 'eth0', { ip: `${lanA}.${hostSuffix + 5}`, cidr: 24, up: true });
+      sim.updateDevice('PC-NEW', { gateway: `${lanA}.1` });
+    };
+    applyInvalidAttempt = sim => {
+      sim.setLinkState('l1', true);
+      sim.updateInterface('PC-NEW', 'eth0', { ip: `${lanA}.1`, cidr: 24 });
+      sim.updateDevice('PC-NEW', { gateway: `${lanA}.1` });
+    };
+    evaluate = sim => {
+      const pcIf = sim.getInterface('PC-NEW', 'eth0');
+      const validIp = Boolean(pcIf?.ip && IPv4.isValidUsableHostInCidr(pcIf.ip, `${lanA}.0/24`) && pcIf.ip !== `${lanA}.1` && pcIf.cidr === 24);
+      const r = validIp ? sim.tracePacket({ srcDeviceId: 'PC-NEW', dstIp: `${lanB}.${srvSuffix}`, protocol: 'TCP', dstPort: targetPort }) : { delivered: false, stoppedReason: 'IP未設定またはGWと衝突' };
+      return {
+        passed: validIp && r.delivered,
+        checks: [
+          { id: 'ip', required: true, label: `PC-NEW が ${lanA}.0/24 の空きホストIPを使用`, ok: validIp, detail: validIp ? pcIf.ip : '空きIP/24を設定してください' },
+          { id: 'tcp', required: true, label: `PC-NEW → SRV1 TCP/${targetPort} 疎通`, ok: r.delivered, detail: r.delivered ? 'OK' : r.stoppedReason },
+        ],
+      };
+    };
+  } else if (chosenType === 'inter_vlan_fault') {
+    faultCount = diff === 'advanced' ? 2 : 1;
+    title = `生成業務(${seed}/${difficultyLabel})：VLAN間通信障害（Router-on-a-Stick）`;
+    faultDescription = `VLAN ${vlanMain} と VLAN ${vlanOther} の間で通信できません。ルーターのサブインターフェースおよびトランク許可VLANを確認・復旧してください。`;
+    initialTopology = {
+      id: baseId, name: title,
+      devices: {
+        PC1: { id: 'PC1', name: `PC1(V${vlanMain})`, type: 'pc', x: 100, y: 105, gateway: `${lanA}.1`, interfaces: [{ name: 'eth0', ip: `${lanA}.${hostSuffix}`, cidr: 24, accessVlan: vlanMain }] },
+        PC2: { id: 'PC2', name: `PC2(V${vlanOther})`, type: 'pc', x: 100, y: 245, gateway: `${lanB}.1`, interfaces: [{ name: 'eth0', ip: `${lanB}.${srvSuffix}`, cidr: 24, accessVlan: vlanOther }] },
+        SW1: { id: 'SW1', name: 'SW1', type: 'l2-switch', x: 340, y: 175, interfaces: [{ name: 'fa0/1', vlanMode: 'access', accessVlan: vlanMain }, { name: 'fa0/2', vlanMode: 'access', accessVlan: vlanOther }, { name: 'gi0/1', vlanMode: 'trunk', allowedVlans: diff === 'advanced' ? [vlanMain] : [vlanMain, vlanOther] }] },
+        R1: {
+          id: 'R1', name: 'R1(ROAS)', type: 'router', x: 580, y: 175,
+          interfaces: [{
+            name: 'gi0/0', vlanMode: 'trunk', allowedVlans: [vlanMain, vlanOther],
+            subInterfaces: [
+              { name: `gi0/0.${vlanMain}`, vlanId: vlanMain, ip: `${lanA}.1`, cidr: 24, up: true },
+              { name: `gi0/0.${vlanOther}`, vlanId: vlanOther, ip: `${lanB}.1`, cidr: 24, up: false },
+            ],
+          }],
+        },
+      },
+      links: [
+        { id: 'l1', a: { deviceId: 'PC1', ifName: 'eth0' }, b: { deviceId: 'SW1', ifName: 'fa0/1' } },
+        { id: 'l2', a: { deviceId: 'PC2', ifName: 'eth0' }, b: { deviceId: 'SW1', ifName: 'fa0/2' } },
+        { id: 'l3', a: { deviceId: 'SW1', ifName: 'gi0/1' }, b: { deviceId: 'R1', ifName: 'gi0/0' } },
+      ],
+    };
+    applySolution = sim => {
+      sim.getInterface('SW1', 'gi0/1').allowedVlans = [vlanMain, vlanOther];
+      sim.getInterface('R1', 'gi0/0').subInterfaces[1].up = true;
+    };
+    applyInvalidAttempt = sim => {
+      sim.getInterface('SW1', 'fa0/2').accessVlan = vlanMain;
+      sim.updateInterface('PC2', 'eth0', { ip: `${lanA}.80`, cidr: 24 });
+    };
+    evaluate = sim => {
+      const sepOk = sim.getInterface('SW1', 'fa0/1')?.accessVlan === vlanMain && sim.getInterface('SW1', 'fa0/2')?.accessVlan === vlanOther;
+      const r = sim.tracePacket({ srcDeviceId: 'PC1', dstIp: `${lanB}.${srvSuffix}`, protocol: 'ICMP' });
+      const viaR = (r.forwardHops || []).some(h => h.deviceId === 'R1');
+      return {
+        passed: sepOk && viaR && r.delivered,
+        checks: [
+          { id: 'sep', required: true, label: 'VLAN分離とR1経由ルーティング', ok: sepOk && viaR, detail: sepOk && viaR ? 'OK' : 'VLAN分離を維持しR1経由で疎通させてください' },
+          { id: 'icmp', required: true, label: 'VLAN間ICMP疎通', ok: r.delivered, detail: r.delivered ? 'OK' : r.stoppedReason },
+        ],
+      };
+    };
+  } else if (chosenType === 'vpn_fault') {
+    const psk = `VpnKey${oct2}!`;
+    faultCount = diff === 'advanced' ? 2 : 1;
+    title = `生成業務(${seed}/${difficultyLabel})：IPsec VPN拠点間トンネル障害の復旧`;
+    faultDescription = `本社FWと支社FWのIPsec VPN設定（事前共有鍵${diff === 'advanced' ? '・トラフィックセレクタ' : ''}）が不一致で拠点間通信できません。`;
+    initialTopology = {
+      id: baseId, name: title,
+      devices: {
+        PC1: { id: 'PC1', name: '本社PC', type: 'pc', x: 90, y: 175, gateway: `${lanA}.1`, interfaces: [{ name: 'eth0', ip: `${lanA}.${hostSuffix}`, cidr: 24 }] },
+        'FW-HQ': { id: 'FW-HQ', name: '本社FW', type: 'firewall', x: 280, y: 175, ipsec: { tunnels: [{ id: 't1', enabled: true, peerIp: '198.51.100.2', psk, localCidr: `${lanA}.0/24`, remoteCidr: `${lanB}.0/24` }] }, interfaces: [{ name: 'eth0', ip: `${lanA}.1`, cidr: 24 }, { name: 'eth1', ip: '198.51.100.1', cidr: 30 }] },
+        'FW-BR': { id: 'FW-BR', name: '支社FW', type: 'firewall', x: 490, y: 175, ipsec: { tunnels: [{ id: 't1', enabled: true, peerIp: '198.51.100.1', psk: 'WrongKey', localCidr: `${lanB}.0/24`, remoteCidr: diff === 'advanced' ? `${lanC}.0/24` : `${lanA}.0/24` }] }, interfaces: [{ name: 'eth0', ip: '198.51.100.2', cidr: 30 }, { name: 'eth1', ip: `${lanB}.1`, cidr: 24 }] },
+        SRV1: { id: 'SRV1', name: '支社SRV', type: 'server', x: 675, y: 175, gateway: `${lanB}.1`, interfaces: [{ name: 'eth0', ip: `${lanB}.${srvSuffix}`, cidr: 24 }] },
+      },
+      links: [
+        { id: 'l1', a: { deviceId: 'PC1', ifName: 'eth0' }, b: { deviceId: 'FW-HQ', ifName: 'eth0' } },
+        { id: 'l2', a: { deviceId: 'FW-HQ', ifName: 'eth1' }, b: { deviceId: 'FW-BR', ifName: 'eth0' } },
+        { id: 'l3', a: { deviceId: 'FW-BR', ifName: 'eth1' }, b: { deviceId: 'SRV1', ifName: 'eth0' } },
+      ],
+    };
+    applySolution = sim => {
+      const t = sim.getDevice('FW-BR').ipsec.tunnels[0];
+      t.psk = psk;
+      t.remoteCidr = `${lanA}.0/24`;
+    };
+    applyInvalidAttempt = sim => {
+      sim.getDevice('FW-HQ').ipsec.tunnels[0].psk = '123';
+      sim.getDevice('FW-BR').ipsec.tunnels[0].psk = '123';
+      sim.getDevice('FW-BR').ipsec.tunnels[0].remoteCidr = `${lanA}.0/24`;
+    };
+    evaluate = sim => {
+      const hqPsk = sim.getDevice('FW-HQ')?.ipsec?.tunnels?.[0]?.psk || '';
+      const r = sim.tracePacket({ srcDeviceId: 'PC1', dstIp: `${lanB}.${srvSuffix}`, protocol: 'ICMP' });
+      const ok = Boolean(hqPsk.length >= 6 && r.vpnUsed && r.delivered);
+      return {
+        passed: ok,
+        checks: [{ id: 'vpn', required: true, label: 'IPsec VPNトンネル確立＆疎通（PSK強度維持）', ok, detail: ok ? 'OK' : r.stoppedReason || 'PSK不一致/強度不足' }],
+      };
+    };
+  } else if (chosenType === 'ospf_fault') {
+    faultCount = diff === 'advanced' ? 2 : 1;
+    title = `生成業務(${seed}/${difficultyLabel})：OSPF経路障害の復旧`;
+    faultDescription = `OSPFエリア不一致${diff === 'advanced' ? 'および中継ルーターのOSPF無効' : ''}により拠点間の動的経路学習が止まっています。`;
+    initialTopology = {
+      id: baseId, name: title,
+      devices: {
+        PC1: { id: 'PC1', name: 'PC1', type: 'pc', x: 75, y: 175, gateway: `${lanA}.1`, interfaces: [{ name: 'eth0', ip: `${lanA}.${hostSuffix}`, cidr: 24 }] },
+        R1: { id: 'R1', name: 'R1', type: 'router', x: 220, y: 175, ospf: { enabled: true, area: 0 }, interfaces: [{ name: 'gi0/0', ip: `${lanA}.1`, cidr: 24 }, { name: 'gi0/1', ip: `${transit}.1`, cidr: 30 }] },
+        R2: { id: 'R2', name: 'R2', type: 'router', x: 380, y: 175, ospf: { enabled: diff !== 'advanced', area: 0 }, interfaces: [{ name: 'gi0/0', ip: `${transit}.2`, cidr: 30 }, { name: 'gi0/1', ip: `${transit2}.1`, cidr: 30 }] },
+        R3: { id: 'R3', name: 'R3', type: 'router', x: 540, y: 175, ospf: { enabled: true, area: 1 }, interfaces: [{ name: 'gi0/0', ip: `${transit2}.2`, cidr: 30 }, { name: 'gi0/1', ip: `${lanB}.1`, cidr: 24 }] },
+        SRV1: { id: 'SRV1', name: 'SRV1', type: 'server', x: 690, y: 175, gateway: `${lanB}.1`, interfaces: [{ name: 'eth0', ip: `${lanB}.${srvSuffix}`, cidr: 24 }] },
+      },
+      links: [
+        { id: 'l1', a: { deviceId: 'PC1', ifName: 'eth0' }, b: { deviceId: 'R1', ifName: 'gi0/0' } },
+        { id: 'l2', a: { deviceId: 'R1', ifName: 'gi0/1' }, b: { deviceId: 'R2', ifName: 'gi0/0' } },
+        { id: 'l3', a: { deviceId: 'R2', ifName: 'gi0/1' }, b: { deviceId: 'R3', ifName: 'gi0/0' } },
+        { id: 'l4', a: { deviceId: 'R3', ifName: 'gi0/1' }, b: { deviceId: 'SRV1', ifName: 'eth0' } },
+      ],
+    };
+    applySolution = sim => {
+      sim.getDevice('R2').ospf.enabled = true;
+      sim.getDevice('R3').ospf.area = 0;
+      sim.recomputeControlPlane();
+    };
+    applyInvalidAttempt = sim => {
+      sim.getDevice('R1').staticRoutes = [{ destCidr: `${lanB}.0/24`, nextHop: `${transit}.2` }];
+      sim.getDevice('R2').staticRoutes = [{ destCidr: `${lanB}.0/24`, nextHop: `${transit2}.2` }, { destCidr: `${lanA}.0/24`, nextHop: `${transit}.1` }];
+      sim.getDevice('R3').staticRoutes = [{ destCidr: `${lanA}.0/24`, nextHop: `${transit2}.1` }];
+    };
+    evaluate = sim => {
+      sim.recomputeControlPlane();
+      const adj = Boolean(sim.getDevice('R3')?.ospf?.neighbors?.includes('R2') && sim.getDevice('R1')?.ospf?.neighbors?.includes('R2'));
+      const r = sim.tracePacket({ srcDeviceId: 'PC1', dstIp: `${lanB}.${srvSuffix}`, protocol: 'ICMP' });
+      const usedOspf = (r.forwardHops || []).some(h => h.routing?.protocol === 'OSPF');
+      return {
+        passed: adj && usedOspf && r.delivered,
+        checks: [
+          { id: 'ospf', required: true, label: 'OSPF隣接確立とOSPF経路利用', ok: adj && usedOspf, detail: adj && usedOspf ? 'OK' : 'OSPF隣接未確立または静的迂回' },
+          { id: 'icmp', required: true, label: '拠点間ICMP疎通', ok: r.delivered, detail: r.delivered ? 'OK' : r.stoppedReason },
+        ],
+      };
+    };
+  } else if (chosenType === 'stp_fault') {
+    title = `生成業務(${seed}/${difficultyLabel})：STPルートブリッジ優先度設計`;
+    faultDescription = `冗長スイッチ構成でエッジ側 SW-B がルートブリッジになっています。SW-CORE をルートブリッジに設計し物理冗長を維持してください。`;
+    initialTopology = {
+      id: baseId, name: title,
+      devices: {
+        PC1: { id: 'PC1', name: 'PC1', type: 'pc', x: 95, y: 255, interfaces: [{ name: 'eth0', ip: `${lanA}.${hostSuffix}`, cidr: 24 }] },
+        'SW-CORE': { id: 'SW-CORE', name: 'SW-CORE', type: 'l2-switch', x: 380, y: 80, stp: { enabled: true, bridgePriority: 32768 }, interfaces: [{ name: 'gi0/1', accessVlan: 1 }, { name: 'gi0/2', accessVlan: 1 }] },
+        'SW-A': { id: 'SW-A', name: 'SW-A', type: 'l2-switch', x: 240, y: 240, stp: { enabled: true, bridgePriority: 32768 }, interfaces: [{ name: 'fa0/1', accessVlan: 1 }, { name: 'gi0/1', accessVlan: 1 }, { name: 'gi0/2', accessVlan: 1 }] },
+        'SW-B': { id: 'SW-B', name: 'SW-B', type: 'l2-switch', x: 520, y: 240, stp: { enabled: true, bridgePriority: 8192 }, interfaces: [{ name: 'fa0/1', accessVlan: 1 }, { name: 'gi0/1', accessVlan: 1 }, { name: 'gi0/2', accessVlan: 1 }] },
+        PC2: { id: 'PC2', name: 'PC2', type: 'pc', x: 665, y: 255, interfaces: [{ name: 'eth0', ip: `${lanA}.${srvSuffix}`, cidr: 24 }] },
+      },
+      links: [
+        { id: 'l1', a: { deviceId: 'PC1', ifName: 'eth0' }, b: { deviceId: 'SW-A', ifName: 'fa0/1' } },
+        { id: 'l2', a: { deviceId: 'SW-CORE', ifName: 'gi0/1' }, b: { deviceId: 'SW-A', ifName: 'gi0/1' } },
+        { id: 'l3', a: { deviceId: 'SW-CORE', ifName: 'gi0/2' }, b: { deviceId: 'SW-B', ifName: 'gi0/1' } },
+        { id: 'l4', a: { deviceId: 'SW-A', ifName: 'gi0/2' }, b: { deviceId: 'SW-B', ifName: 'gi0/2' } },
+        { id: 'l5', a: { deviceId: 'SW-B', ifName: 'fa0/1' }, b: { deviceId: 'PC2', ifName: 'eth0' } },
+      ],
+    };
+    applySolution = sim => { sim.getDevice('SW-CORE').stp.bridgePriority = 4096; sim.recomputeControlPlane(); };
+    applyAlternativeSolution = sim => { sim.getDevice('SW-CORE').stp.bridgePriority = 0; sim.recomputeControlPlane(); };
+    applyInvalidAttempt = sim => { sim.setLinkState('l4', false); };
+    evaluate = sim => {
+      sim.recomputeControlPlane();
+      const rootOk = sim.getDevice('SW-CORE')?.stp?.isRoot === true;
+      const l4 = sim.state.links.find(l => l.id === 'l4');
+      const blkOk = l4?.up !== false && l4?.stpState === 'blocking';
+      const r = sim.tracePacket({ srcDeviceId: 'PC1', dstIp: `${lanA}.${srvSuffix}`, protocol: 'ICMP' });
+      return {
+        passed: rootOk && blkOk && r.delivered,
+        checks: [
+          { id: 'root', required: true, label: 'SW-CORE ルートブリッジ選出', ok: rootOk, detail: rootOk ? 'OK' : 'SW-COREの優先度を下げてください' },
+          { id: 'blk', required: true, label: '物理接続維持＋STPループ遮断', ok: blkOk, detail: blkOk ? 'blocking (UP)' : 'ケーブル切断不可' },
+          { id: 'icmp', required: true, label: 'L2疎通', ok: r.delivered, detail: r.delivered ? 'OK' : r.stoppedReason },
+        ],
+      };
+    };
+  } else if (chosenType === 'vrrp_failover') {
+    const vip = `${lanA}.254`;
+    title = `生成業務(${seed}/${difficultyLabel})：VRRP冗長切替の確認と整合`;
+    faultDescription = `GW-A(主系)とGW-B(待機系)のVRRP仮想IP (${vip})・優先度を整え、主系障害時も待機系へ自動切替できるよう構成してください。`;
+    initialTopology = {
+      id: baseId, name: title,
+      devices: {
+        PC1: { id: 'PC1', name: '業務PC', type: 'pc', x: 90, y: 175, gateway: vip, interfaces: [{ name: 'eth0', ip: `${lanA}.${hostSuffix}`, cidr: 24 }] },
+        SW1: { id: 'SW1', name: 'LAN SW', type: 'l2-switch', x: 240, y: 175, interfaces: [{ name: 'fa0/1', accessVlan: 1 }, { name: 'fa0/2', accessVlan: 1 }, { name: 'fa0/3', accessVlan: 1 }] },
+        'GW-A': { id: 'GW-A', name: 'GW-A(主系)', type: 'router', x: 420, y: 95, interfaces: [{ name: 'gi0/0', ip: `${lanA}.2`, cidr: 24, vrrp: { groupId: 10, virtualIp: vip, priority: 90 } }, { name: 'gi0/1', ip: `${lanB}.2`, cidr: 24 }] },
+        'GW-B': { id: 'GW-B', name: 'GW-B(待機)', type: 'router', x: 420, y: 255, interfaces: [{ name: 'gi0/0', ip: `${lanA}.3`, cidr: 24, vrrp: { groupId: 10, virtualIp: `${lanA}.250`, priority: 100 } }, { name: 'gi0/1', ip: `${lanB}.3`, cidr: 24 }] },
+        SW2: { id: 'SW2', name: 'SRV SW', type: 'l2-switch', x: 560, y: 175, interfaces: [{ name: 'fa0/1', accessVlan: 1 }, { name: 'fa0/2', accessVlan: 1 }, { name: 'fa0/3', accessVlan: 1 }] },
+        SRV1: { id: 'SRV1', name: '基幹SRV', type: 'server', x: 700, y: 175, gateway: `${lanB}.2`, staticRoutes: [{ destCidr: `${lanA}.0/24`, nextHop: `${lanB}.3`, metric: 20 }], interfaces: [{ name: 'eth0', ip: `${lanB}.${srvSuffix}`, cidr: 24 }] },
+      },
+      links: [
+        { id: 'l1', a: { deviceId: 'PC1', ifName: 'eth0' }, b: { deviceId: 'SW1', ifName: 'fa0/1' } },
+        { id: 'l2', a: { deviceId: 'SW1', ifName: 'fa0/2' }, b: { deviceId: 'GW-A', ifName: 'gi0/0' } },
+        { id: 'l3', a: { deviceId: 'SW1', ifName: 'fa0/3' }, b: { deviceId: 'GW-B', ifName: 'gi0/0' } },
+        { id: 'l4', a: { deviceId: 'GW-A', ifName: 'gi0/1' }, b: { deviceId: 'SW2', ifName: 'fa0/1' } },
+        { id: 'l5', a: { deviceId: 'GW-B', ifName: 'gi0/1' }, b: { deviceId: 'SW2', ifName: 'fa0/2' } },
+        { id: 'l6', a: { deviceId: 'SW2', ifName: 'fa0/3' }, b: { deviceId: 'SRV1', ifName: 'eth0' } },
+      ],
+    };
+    applySolution = sim => {
+      sim.getInterface('GW-A', 'gi0/0').vrrp.priority = 150;
+      sim.getInterface('GW-B', 'gi0/0').vrrp.virtualIp = vip;
+      sim.recomputeControlPlane();
+    };
+    applyInvalidAttempt = sim => {
+      sim.getInterface('GW-A', 'gi0/0').vrrp.priority = 150;
+      sim.recomputeControlPlane();
+    };
+    evaluate = sim => {
+      sim.recomputeControlPlane();
+      const a = sim.getInterface('GW-A', 'gi0/0')?.vrrp;
+      const b = sim.getInterface('GW-B', 'gi0/0')?.vrrp;
+      const ping = sim.tracePacket({ srcDeviceId: 'PC1', dstIp: `${lanB}.${srvSuffix}`, protocol: 'ICMP' });
+      let failoverOk = false;
+      try {
+        const clone = new NetworkSimulator(sim.exportConfig());
+        clone.updateInterface('GW-A', 'gi0/0', { up: false });
+        failoverOk = clone.getInterface('GW-B', 'gi0/0')?.vrrp?.state === 'MASTER' &&
+          clone.tracePacket({ srcDeviceId: 'PC1', dstIp: `${lanB}.${srvSuffix}`, protocol: 'ICMP' }).delivered;
+      } catch {
+        failoverOk = false;
+      }
+      return {
+        passed: a?.state === 'MASTER' && b?.virtualIp === vip && failoverOk && ping.delivered,
+        checks: [
+          { id: 'master', required: true, label: `GW-A が VIP ${vip} の MASTER`, ok: a?.state === 'MASTER' && a?.virtualIp === vip, detail: `${a?.state}` },
+          { id: 'failover', required: true, label: '主系障害時のGW-Bフェイルオーバー成立', ok: failoverOk, detail: failoverOk ? '切替OK' : 'GW-B切替不可' },
+          { id: 'icmp', required: true, label: 'VIP経由疎通', ok: ping.delivered, detail: ping.delivered ? 'OK' : ping.stoppedReason },
+        ],
+      };
+    };
+  } else if (chosenType === 'latency_monitor_fault') {
+    faultCount = diff === 'advanced' ? 2 : 1;
+    title = `生成業務(${seed}/${difficultyLabel})：通信遅延・迂回経路の監視調査と最適化`;
+    faultDescription = `OSPFコスト設定誤り${diff === 'advanced' ? 'と直結リンク断' : ''}により通信が迂回ルート（高ホップ・遅延増加）を通っています。最短経路（R1→R3直結）へ復旧してください。`;
+    initialTopology = {
+      id: baseId, name: title,
+      devices: {
+        PC1: { id: 'PC1', name: 'PC1', type: 'pc', x: 75, y: 175, gateway: `${lanA}.1`, interfaces: [{ name: 'eth0', ip: `${lanA}.${hostSuffix}`, cidr: 24 }] },
+        R1: { id: 'R1', name: 'R1', type: 'router', x: 225, y: 175, ospf: { enabled: true, area: 0 }, interfaces: [{ name: 'gi0/0', ip: `${lanA}.1`, cidr: 24 }, { name: 'gi0/1', ip: `${transit}.1`, cidr: 30, ospfCost: 500 }, { name: 'gi0/2', ip: `${transit2}.1`, cidr: 30, ospfCost: 20 }] },
+        R2: { id: 'R2', name: 'R2(迂回)', type: 'router', x: 380, y: 270, ospf: { enabled: true, area: 0 }, interfaces: [{ name: 'gi0/0', ip: `${transit2}.2`, cidr: 30, ospfCost: 20 }, { name: 'gi0/1', ip: `${lanC}.1`, cidr: 30, ospfCost: 20 }] },
+        R3: { id: 'R3', name: 'R3', type: 'router', x: 535, y: 175, ospf: { enabled: true, area: 0 }, interfaces: [{ name: 'gi0/0', ip: `${transit}.2`, cidr: 30, ospfCost: 10 }, { name: 'gi0/1', ip: `${lanC}.2`, cidr: 30, ospfCost: 20 }, { name: 'gi0/2', ip: `${lanB}.1`, cidr: 24 }] },
+        SRV1: { id: 'SRV1', name: '監視対象SRV', type: 'server', x: 690, y: 175, gateway: `${lanB}.1`, interfaces: [{ name: 'eth0', ip: `${lanB}.${srvSuffix}`, cidr: 24 }] },
+      },
+      links: [
+        { id: 'l1', a: { deviceId: 'PC1', ifName: 'eth0' }, b: { deviceId: 'R1', ifName: 'gi0/0' } },
+        { id: 'l2', a: { deviceId: 'R1', ifName: 'gi0/1' }, b: { deviceId: 'R3', ifName: 'gi0/0' }, up: diff !== 'advanced' },
+        { id: 'l3', a: { deviceId: 'R1', ifName: 'gi0/2' }, b: { deviceId: 'R2', ifName: 'gi0/0' } },
+        { id: 'l4', a: { deviceId: 'R2', ifName: 'gi0/1' }, b: { deviceId: 'R3', ifName: 'gi0/1' } },
+        { id: 'l5', a: { deviceId: 'R3', ifName: 'gi0/2' }, b: { deviceId: 'SRV1', ifName: 'eth0' } },
+      ],
+    };
+    applySolution = sim => {
+      sim.setLinkState('l2', true);
+      sim.updateInterface('R1', 'gi0/1', { ospfCost: 10 });
+      sim.recomputeControlPlane();
+    };
+    applyInvalidAttempt = sim => {
+      sim.setLinkState('l2', true);
+      sim.setLinkState('l3', false);
+      sim.recomputeControlPlane();
+    };
+    evaluate = sim => {
+      sim.recomputeControlPlane();
+      const r = sim.tracePacket({ srcDeviceId: 'PC1', dstIp: `${lanB}.${srvSuffix}`, protocol: 'ICMP' });
+      const hops = (r.forwardHops || []).map(h => h.deviceId);
+      const directOptimal = r.delivered && !hops.includes('R2') && hops.includes('R1') && hops.includes('R3');
+      const backupUp = sim.state.links.find(l => l.id === 'l3')?.up !== false && sim.state.links.find(l => l.id === 'l4')?.up !== false;
+      return {
+        passed: directOptimal && backupUp,
+        checks: [
+          { id: 'optimal', required: true, label: 'R1→R3最短経路（迂回R2回避・低遅延）で疎通', ok: directOptimal, detail: directOptimal ? '最短経路OK' : '迂回経路経由または疎通不可' },
+          { id: 'redundancy', required: true, label: '迂回バックアップリンクの物理接続を維持', ok: backupUp, detail: backupUp ? '冗長維持OK' : 'バックアップリンクを切断せずOSPFコストで最適化してください' },
+        ],
+      };
+    };
   } else {
     // compound_fault: 難易度に応じて 2重(GW+ACL) or 3重(GW+リンク断+ACL+DNS)
     const triple = diff === 'advanced';
@@ -715,6 +1052,94 @@ export function generateNetworkJob({ seed = 1001, faultType = null, difficulty =
         alternativePassed: altPassed,
         invalidRejected,
       };
+    },
+  };
+}
+
+// Task 9: Claude Code 共通業務生成契約（src/virtual/jobs/continuous.mjs の verifyJob / createContinuousWork 互換）
+export function verifyNetworkJob(job) {
+  const problems = [];
+  if (!job || typeof job.verifySolvable !== 'function') {
+    return { solvable: false, problems: ['無効なネットワーク業務オブジェクト'] };
+  }
+  const v = job.verifySolvable();
+  if (!v.initialFailed) problems.push('初期状態で合格する');
+  if (!v.solvable) problems.push('模範解答で解けない');
+  if (v.alternativePassed === false) problems.push('別解が合格しない');
+  if (v.invalidRejected === false) problems.push('不正な誤答が合格する');
+  return { solvable: problems.length === 0, problems };
+}
+
+function hashSeed(text) {
+  let h = 2166136261 >>> 0;
+  const s = String(text ?? '');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h || 1;
+}
+
+function shuffleWithSeed(items, seedText) {
+  const arr = [...items];
+  const rng = mulberry32(hashSeed(seedText));
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+/**
+ * プロ到達後の継続ネットワーク業務キュー（15分野ラウンドロビン・決定的シード再現・解決可能性検証済み）。
+ * Claude Code の createContinuousWork({ seed, categories }) と同等の queue.at(number) 契約を提供する。
+ */
+export function createContinuousNetworkWork({
+  seed = 'ne-run-1',
+  categories = NETWORK_WORK_CATEGORIES.map(c => c.id),
+  difficulty = 'standard',
+} = {}) {
+  const chosen = NETWORK_WORK_CATEGORIES.filter(c => categories.includes(c.id));
+  if (!/^[\w-]{1,32}$/.test(String(seed)) || !chosen.length || chosen.length !== categories.length) {
+    throw new Error('INVALID_CONTINUOUS_NETWORK_WORK');
+  }
+  const round = turn => {
+    const order = shuffleWithSeed(chosen, `ne-work:${seed}:${turn}`);
+    if (turn > 0 && order.length > 1 && order[0].id === round(turn - 1).at(-1).id) {
+      order.push(order.shift());
+    }
+    return order;
+  };
+  return {
+    categories: chosen,
+    at(number) {
+      if (!Number.isSafeInteger(number) || number < 0 || number > 9999) return null;
+      const turn = Math.floor(number / chosen.length);
+      const cat = round(turn)[number % chosen.length];
+      for (let branch = 0; branch < 5; branch++) {
+        const jobSeedText = `${seed}-${number}${branch ? `-${branch}` : ''}`;
+        const numericSeed = (hashSeed(jobSeedText) % 900000) + 1000;
+        const job = generateNetworkJob({ seed: numericSeed, faultType: cat.faultType, difficulty });
+        if (verifyNetworkJob(job).solvable) {
+          return {
+            number,
+            category: cat.id,
+            title: cat.title,
+            key: cat.faultType,
+            seed: jobSeedText,
+            job,
+            task: {
+              id: `NE-CONT-${String(number + 1).padStart(3, '0')}`,
+              role: 'network-engineer',
+              phase: 'work',
+              title: `${cat.title}（${jobSeedText}）`,
+              instructions: [job.summary, job.simplificationDisclosure].join('\n'),
+              starter: JSON.stringify(job.initialTopology, null, 2),
+            },
+          };
+        }
+      }
+      throw new Error(`NO_SOLVABLE_NETWORK_JOB:${cat.id}`);
     },
   };
 }

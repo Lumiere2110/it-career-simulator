@@ -57,7 +57,7 @@ export const DEFAULT_OFFICE_SETTINGS = Object.freeze({
 
 export const PLAYER_CONFIG = Object.freeze({
   eyeHeight: 1.62,
-  radius: 0.36,
+  radius: 0.34,
   walkSpeed: 3.6,
   sprintSpeed: 5.8,
   accel: 18.0,
@@ -187,8 +187,10 @@ export const OFFICE_FURNITURE_AND_ACTORS = [
 
   // 研修・会議スペース
   { id: 'meeting_table', roomId: 'training_room', kind: 'prop', solid: true, label: '会議テーブル', x: 7.4, y: 0.38, z: -4.0, w: 3.0, h: 0.76, d: 1.55, color: '#bfa17f' },
+  { id: 'meeting_equipment', roomId: 'training_room', kind: 'meeting', solid: false, label: '会議設備（モニター・スピーカーフォン）', promptAction: '会議設備を確認する', x: 7.4, y: 0.85, z: -4.0, w: 0.45, h: 0.25, d: 0.45, color: '#334155' },
   { id: 'training_cabinet', roomId: 'training_room', kind: 'prop', solid: true, label: '研修備品棚', x: 7.4, y: 0.5, z: -7.45, w: 2.2, h: 1.0, d: 0.52, color: '#475569' },
   { id: 'training_whiteboard', roomId: 'training_room', kind: 'whiteboard', solid: true, label: 'ホワイトボードを見る', promptAction: 'ホワイトボードを見る', x: 10.65, y: 1.55, z: -4.0, w: 0.16, h: 1.55, d: 3.2, color: '#f8fafc' },
+  { id: 'office_directory', roomId: 'colleague_desks', kind: 'directory', solid: false, label: 'オフィス案内板', promptAction: 'オフィス案内を見る', x: -3.4, y: 1.65, z: -0.2, w: 0.12, h: 0.9, d: 1.1, color: '#1e293b' },
 
   // サーバールーム
   { id: 'server_rack_a', roomId: 'server_room', kind: 'rack', solid: true, label: 'サーバーラックA (FW/ルーター)', promptAction: 'サーバーラックを確認する', x: 9.4, y: 1.15, z: 2.2, w: 1.15, h: 2.3, d: 1.15, color: '#1f2937' },
@@ -197,6 +199,7 @@ export const OFFICE_FURNITURE_AND_ACTORS = [
 
   // ネットワーク機器検証スペース
   { id: 'network_lab_bench', roomId: 'lab_room', kind: 'netlab', solid: true, label: 'ネットワーク機器を操作する', promptAction: 'ネットワーク機器を操作する', x: 0.0, y: 0.44, z: 6.5, w: 3.3, h: 0.88, d: 1.15, color: '#334155' },
+  { id: 'lab_router_switch', roomId: 'lab_room', kind: 'netdevice', solid: false, label: '検証用ルーター・L2/L3スイッチ', promptAction: 'ルーター・スイッチを確認する', x: -0.95, y: 1.05, z: 6.58, w: 0.68, h: 0.36, d: 0.4, color: '#334155' },
   { id: 'lab_cabinet', roomId: 'lab_room', kind: 'prop', solid: true, label: '検証機材キャビネット', x: -2.55, y: 0.8, z: 6.9, w: 0.85, h: 1.6, d: 0.7, color: '#475569' },
 ];
 

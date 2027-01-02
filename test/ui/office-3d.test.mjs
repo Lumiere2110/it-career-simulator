@@ -157,6 +157,13 @@ test('Task 4 & 5: NPC資料閲覧サイクル(reading_doc)・巡回、およびN
   controller.update(0.1, 12.2, { x: -6.0, z: 3.2 }, { hasFault: false }, 'npc_mentor');
   assert.equal(mentor.state, 'talking');
   assert.equal(mentor.rig.clipboard.visible, false);
+  // 巡回NPCは実移動距離に連動して歩行し、プレイヤー近接時はめり込まず停止する
+  const dbNpc = controller.npcs.find(n => n.id === 'npc_colleague_db');
+  dbNpc.wpIndex = 1;
+  dbNpc.pauseTimer = 0;
+  const startWalkDist = dbNpc.walkDist || 0;
+  controller.update(0.2, 2.0, { x: -8.0, z: -4.0 }, { hasFault: false }, null);
+  assert.ok(dbNpc.walkDist > startWalkDist, 'Patrolling NPC must accumulate real walk distance for anti-sliding stride');
   controller.dispose();
 
   // NE-14 / NE-15: 外部PCのGWがDMZ-FW(203.0.113.10)を指しているため、DB向けACL誤許可が確実に検知される

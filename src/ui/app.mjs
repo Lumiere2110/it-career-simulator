@@ -299,9 +299,23 @@ async function bootstrap() {
         });
       };
       drawShelf();
-    } else if (obj.kind === 'rack' || obj.kind === 'netlab') {
+    } else if (obj.kind === 'rack' || obj.kind === 'netlab' || obj.kind === 'netdevice') {
       const linkSummary = bridge.networkSimulator.state.links.map(l => `${l.id}: ${l.a.deviceId}⇔${l.b.deviceId} (${l.up ? 'UP' : 'DOWN'})`).join(' / ');
       body.textContent = `実状態連動中（${job.id}）: ${linkSummary}`;
+    } else if (obj.kind === 'meeting') {
+      title.textContent = obj.label || '会議設備';
+      body.textContent = '大型プレゼンモニターと会議スピーカーフォンです。研修・仕様確認・レビュー準備に利用します。';
+    } else if (obj.kind === 'directory') {
+      title.textContent = obj.label || 'オフィスフロア案内板';
+      body.textContent = '移動先の施設を選ぶと3D空間内で直接移動できます。';
+      for (const fac of OFFICE_FACILITIES) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn btn-secondary btn-xs';
+        b.textContent = fac.name;
+        b.addEventListener('click', () => { closeInteractCard(); office3D.teleportToFacility(fac.id); });
+        actions.appendChild(b);
+      }
     } else {
       body.textContent = '設備を確認しました。';
     }

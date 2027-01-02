@@ -315,7 +315,8 @@ function buildLabWorkbench(mats, x, z, statusLedsOut) {
   }
   addBox(g, 3.0, 0.04, 0.95, mats.steelDark, 0, 0.24, 0, false);
 
-  // 検証用スイッチ・ルーター・FWスタック（前面ポートバー付き）
+  // 検証用スイッチ・ルーター・FWスタック（前面ポートバー付き・個別照準グループ）
+  const netDeviceGroup = new THREE.Group();
   const units = [
     { x: -0.95, y: 0.94, w: 0.62, h: 0.1, d: 0.36, mat: mats.steelDark }, // Router
     { x: -0.95, y: 1.05, w: 0.62, h: 0.09, d: 0.36, mat: mats.steelMid }, // L2/L3 Switch
@@ -323,15 +324,24 @@ function buildLabWorkbench(mats, x, z, statusLedsOut) {
     { x: -0.15, y: 0.94, w: 0.54, h: 0.09, d: 0.26, mat: mats.steelDark }, // Patch Panel
   ];
   units.forEach((u, idx) => {
-    addBox(g, u.w, u.h, u.d, u.mat, u.x, u.y, 0.08);
+    const parentTarget = idx < 3 ? netDeviceGroup : g;
+    addBox(parentTarget, u.w, u.h, u.d, u.mat, u.x, u.y, 0.08);
     // 前面アルミポートプレート
-    addBox(g, u.w * 0.72, 0.032, 0.012, mats.aluminum, u.x + 0.04, u.y, 0.08 - u.d / 2 - 0.004, false);
+    addBox(parentTarget, u.w * 0.72, 0.032, 0.012, mats.aluminum, u.x + 0.04, u.y, 0.08 - u.d / 2 - 0.004, false);
     const lMat = idx === 2 ? mats.ledCyan.clone() : mats.ledGreen.clone();
     const led = new THREE.Mesh(sharedGeometry(mats.ledGreen, THREE.BoxGeometry, 0.024, 0.024, 0.024), lMat);
     led.position.set(u.x - u.w * 0.38, u.y + 0.01, 0.08 - u.d / 2 - 0.008);
-    g.add(led);
+    parentTarget.add(led);
     statusLedsOut.push({ mesh: led, mat: lMat, role: idx === 2 ? 'fault' : 'activity', phase: idx * 1.1 });
   });
+  g.add(netDeviceGroup);
+
+  // 下段棚の予備LANケーブル束＆ケーブルテスター
+  addBox(g, 0.24, 0.06, 0.16, mats.binderAmber, -1.1, 0.29, 0.05, false);
+  const coil = new THREE.Mesh(sharedGeometry(mats.cableBlue, THREE.TorusGeometry, 0.13, 0.018, 8, 16), mats.cableBlue);
+  coil.rotation.x = Math.PI / 2;
+  coil.position.set(-0.65, 0.28, 0.05);
+  g.add(coil);
 
   // 検証用LANケーブル（ESDマット上を自然に這わせる実務配線）
   addCurvedCable(g, [[-0.82, 1.04, -0.1], [-0.62, 0.91, -0.22], [-0.34, 0.92, -0.14], [-0.26, 0.94, -0.05]], mats.cableBlue, 0.011);
@@ -356,7 +366,7 @@ function buildLabWorkbench(mats, x, z, statusLedsOut) {
   addBox(g, 0.1, 0.04, 0.38, mats.plasticLight, 1.38, 0.91, 0.05, false);
   addBox(g, 0.02, 0.015, 0.02, mats.ledGreen, 1.38, 0.932, -0.1, false, false);
 
-  return g;
+  return { group: g, netDeviceGroup };
 }
 
 function buildInteractiveDoor(mats, spec) {
@@ -609,25 +619,62 @@ export function buildOfficeEnvironment(scene, textures) {
   root.add(buildOfficePlant(mats, -10.3, -1.0));
   root.add(buildOfficePlant(mats, 10.3, -7.2));
 
-  // (C) 他の従業員の席（4席アイランド）
+  // (C) 他の従業員の席（4席アイランド＋卓上アクリルパーティション）
   const cDeskN = buildDesk(mats, -0.95, -5.7, 1.85, 1.6, Math.PI / 2, false);
   buildWorkstationProps(mats, cDeskN, { dualMonitor: true, withPhone: true, withDocs: true });
   root.add(cDeskN);
   const cDeskS = buildDesk(mats, 0.95, -5.7, 1.85, 1.6, -Math.PI / 2, false);
   buildWorkstationProps(mats, cDeskS, { dualMonitor: true, withPhone: false, withDocs: true });
   root.add(cDeskS);
+  // 席間パーティション（自然なIT開発島レイアウト）
+  addBox(root, 3.6, 0.34, 0.03, mats.glass, 0.0, 0.94, -5.7, false, false);
+  addBox(root, 0.04, 0.34, 1.75, mats.aluminum, 0.0, 0.94, -5.7, false, false);
   root.add(buildOfficeChair(mats, -1.1, -4.45, Math.PI));
   root.add(buildOfficeChair(mats, 0.95, -4.45, Math.PI));
   root.add(buildOfficeChair(mats, -0.95, -6.95, 0));
   root.add(buildOfficeChair(mats, 0.95, -6.95, 0));
   root.add(buildCabinet(mats, -2.6, -7.25, 0.55, 1.24, 1.2, Math.PI / 2));
 
+  // フロア案内板（中央通路・ローパーテーション端）
+  const dirGroup = new THREE.Group();
+  dirGroup.position.set(-5.36, 1.25, -0.2);
+  const dirTex = textures.createSignTexture('フロア案内 — 自席 / 上司 / 研修 / サーバー', '#0284c7');
+  extraTextures.push(dirTex);
+  const dirMat = new THREE.MeshStandardMaterial({ map: dirTex, roughness: 0.35, metalness: 0.12 });
+  const dirBoard = new THREE.Mesh(sharedGeometry(mats.wall, THREE.BoxGeometry, 0.04, 0.52, 0.92), dirMat);
+  dirGroup.add(dirBoard);
+  root.add(dirGroup);
+  registerInteractable(dirGroup, {
+    id: 'office_directory', kind: 'directory', roomId: 'colleague_desks',
+    label: 'オフィスフロア案内板', promptAction: 'オフィス案内を見る',
+  });
+
   // (D) 研修・会議スペース
   const meetTable = buildDesk(mats, 7.4, -4.0, 3.0, 1.55, 0, false);
-  // 会議テーブル上に資料・ノートPC風プロップ
-  addBox(meetTable, 0.28, 0.02, 0.22, mats.paper, -0.7, 0.78, -0.2, false);
-  addBox(meetTable, 0.28, 0.02, 0.22, mats.paper, 0.5, 0.78, 0.25, false);
+  // 会議テーブル上に資料・ケーブルグロメット・会議スピーカーフォン
+  addBox(meetTable, 0.28, 0.02, 0.22, mats.paper, -0.85, 0.78, -0.25, false);
+  addBox(meetTable, 0.28, 0.02, 0.22, mats.paper, 0.75, 0.78, 0.28, false);
+  addBox(meetTable, 0.42, 0.012, 0.16, mats.steelDark, 0, 0.77, 0, false);
   root.add(meetTable);
+  // 会議設備（スピーカーフォン＋南壁プレゼンモニター）
+  const meetingEquip = new THREE.Group();
+  const spk = new THREE.Mesh(sharedGeometry(mats.steelDark, THREE.CylinderGeometry, 0.13, 0.15, 0.045, 12), mats.steelDark);
+  spk.position.set(7.4, 0.79, -4.0);
+  meetingEquip.add(spk);
+  const spkLed = new THREE.Mesh(sharedGeometry(mats.ledCyan, THREE.CylinderGeometry, 0.03, 0.03, 0.012, 10), mats.ledCyan);
+  spkLed.position.set(7.4, 0.818, -4.0);
+  meetingEquip.add(spkLed);
+  // 研修室・南壁の大型プレゼンモニター
+  addBox(meetingEquip, 1.9, 1.08, 0.06, mats.plasticDark, 7.4, 1.72, -0.24, false);
+  const tvScr = new THREE.Mesh(sharedGeometry(mats.screenGlow, THREE.PlaneGeometry, 1.78, 0.96), mats.screenGlow);
+  tvScr.rotation.y = Math.PI;
+  tvScr.position.set(7.4, 1.72, -0.275);
+  meetingEquip.add(tvScr);
+  root.add(meetingEquip);
+  registerInteractable(meetingEquip, {
+    id: 'meeting_equipment', kind: 'meeting', roomId: 'training_room',
+    label: '会議設備（大型モニター・スピーカーフォン）', promptAction: '会議設備を確認する',
+  });
   for (const cx of [6.4, 7.4, 8.4]) {
     root.add(buildOfficeChair(mats, cx, -2.9, Math.PI));
     root.add(buildOfficeChair(mats, cx, -5.1, 0));
@@ -695,14 +742,19 @@ export function buildOfficeEnvironment(scene, textures) {
   root.add(cart);
 
   // (F) ネットワーク機器検証スペース
-  const labBench = buildLabWorkbench(mats, 0.0, 6.5, statusLeds);
-  const labHitbox = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.76, 1.15), hitboxMat);
-  labHitbox.position.set(0, 1.14, 0);
+  const labBuilt = buildLabWorkbench(mats, 0.0, 6.5, statusLeds);
+  const labBench = labBuilt.group;
+  const labHitbox = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.76, 1.15), hitboxMat);
+  labHitbox.position.set(0.55, 1.14, 0);
   labBench.add(labHitbox);
   root.add(labBench);
   registerInteractable(labBench, {
     id: 'network_lab_bench', kind: 'netlab', roomId: 'lab_room',
     label: 'ネットワーク機器検証台', promptAction: 'ネットワーク機器を操作する',
+  });
+  registerInteractable(labBuilt.netDeviceGroup, {
+    id: 'lab_router_switch', kind: 'netdevice', roomId: 'lab_room',
+    label: '検証用ルーター・スイッチ・FW', promptAction: 'ルーター・スイッチを確認する',
   });
   root.add(buildCabinet(mats, -2.55, 6.9, 0.7, 1.55, 0.8, Math.PI / 2));
 
