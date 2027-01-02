@@ -13,22 +13,29 @@ const DENIED_FUNCTIONS = ['load_extension', 'readfile', 'writefile', 'edit', 'ra
 // 1つの関数の中では時間の制限が働かないので、値の長さを先に抑える。
 export const SEALED_LIMITS = { checks: 2_500_000, milliseconds: 1500, valueBytes: 8000, resultBytes: 256 * 1024, pages: 2048, checkEvery: 20 };
 const SEALED_FUNCTIONS = new Set(('count sum avg min max total coalesce ifnull nullif iif abs round length lower upper trim ltrim rtrim substr substring replace instr like quote changes typeof '
-  + 'date time datetime julianday strftime group_concat string_agg printf row_number rank dense_rank percent_rank cume_dist ntile lag lead first_value last_value nth_value').split(' '));
+  + 'date time datetime julianday strftime group_concat string_agg printf row_number rank dense_rank percent_rank cume_dist ntile glob lag lead first_value last_value nth_value').split(' '));
 // ALTER TABLE が SQLite の中で使う関数。利用者は直接呼べない。
 const ALTER_FUNCTIONS = /^sqlite_(rename|drop|fail|add|find)/;
 // 表のように使える関数（json_each など）と、DB の内部を見せる表。
-const HIDDEN_TABLES = /^(json|pragma_|dbstat|sqlite_(?!schema$|master$|sequence$|temp)|generate_series|bytecode|tables_used)/i;
+// pragma_quick_check は、データのある表に制約付きの列を足すとき、SQLite が中で使う。
+const HIDDEN_TABLES = /^(json|pragma_(?!quick_check$)|dbstat|sqlite_(?!schema$|master$|sequence$|temp)|generate_series|bytecode|tables_used)/i;
 // 標準の LIKE は、% が多いと急に遅くなる。1度ずつしか戻らない方法に替える。英字の大文字と小文字は区別しない（SQLite と同じ）。
 const fold = text => text.replace(/[A-Z]/g, letter => letter.toLowerCase());
-export function likeMatch(pattern, value) {
+export const likeMatch = (pattern, value) => pattern === null || value === null ? null : match(fold(String(pattern)), fold(String(value)), '%', '_');
+// GLOB は * と ? だけを扱う。[ ] の範囲指定は、この環境では使えない。
+export function globMatch(pattern, value) {
   if (pattern === null || value === null) return null;
-  const p = Array.from(fold(String(pattern)));
-  const v = Array.from(fold(String(value)));
+  if (String(pattern).includes('[')) throw new Error('GLOB の [ ] は、この環境では使えません');
+  return match(String(pattern), String(value), '*', '?');
+}
+function match(pattern, value, many, one) {
+  const p = Array.from(pattern);
+  const v = Array.from(value);
   let [i, j, star, mark] = [0, 0, -1, 0];
   while (j < v.length) {
-    if (p[i] === '%') { star = i; mark = j; i += 1; } else if (i < p.length && (p[i] === '_' || p[i] === v[j])) { i += 1; j += 1; } else if (star >= 0) { i = star + 1; mark += 1; j = mark; } else return 0;
+    if (p[i] === many) { star = i; mark = j; i += 1; } else if (i < p.length && (p[i] === one || p[i] === v[j])) { i += 1; j += 1; } else if (star >= 0) { i = star + 1; mark += 1; j = mark; } else return 0;
   }
-  while (p[i] === '%') i += 1;
+  while (p[i] === many) i += 1;
   return i === p.length ? 1 : 0;
 }
 
@@ -93,6 +100,7 @@ export async function createWasmEngine({ wasm, now, limits = ENGINE_LIMITS }) {
           internal = true;
           try { db.exec('PRAGMA max_page_count = ' + SEALED_LIMITS.pages); } finally { internal = false; }
           db.createFunction('like', (_, pattern, value) => likeMatch(pattern, value), { arity: 2, deterministic: true });
+          db.createFunction('glob', (_, pattern, value) => globMatch(pattern, value), { arity: 2, deterministic: true });
           for (const [name, value] of [['LENGTH', SEALED_LIMITS.valueBytes], ['SQL_LENGTH', 64 * 1024], ['COLUMN', 100], ['EXPR_DEPTH', 100], ['COMPOUND_SELECT', 20], ['FUNCTION_ARG', 20], ['TRIGGER_DEPTH', 10]]) capi.sqlite3_limit(db.pointer, capi['SQLITE_LIMIT_' + name], value);
           capi.sqlite3_progress_handler(db.pointer, SEALED_LIMITS.checkEvery, () => ((checks -= 1) < 0 || now() > deadline ? 1 : 0), 0);
           sealed = true;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createDatabase, sealedEngine } from '../../src/virtual/db/database.mjs';
-import { likeMatch } from '../../src/virtual/db/engine-wasm.mjs';
+import { globMatch, likeMatch } from '../../src/virtual/db/engine-wasm.mjs';
 import { evaluateSqlTask } from '../../src/virtual/adapter.mjs';
 import { databaseExtension } from '../../src/virtual/training/evaluate-database.mjs';
 import { submissions } from './support/submissions.mjs';
@@ -31,7 +31,7 @@ test('終わらない SQL、膨らむ値、外への操作、決めていない�
     ['WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT max(x) FROM n', 'FORBIDDEN_SQL'],
     ['WITH n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT max(x) FROM n', 'FORBIDDEN_SQL'],
     ["ATTACH 'x' AS y", 'FORBIDDEN_SQL'], ['PRAGMA writable_schema = ON', 'FORBIDDEN_SQL'], ['PRAGMA max_page_count = 999999', 'FORBIDDEN_SQL'],
-    ["SELECT load_extension('x')", 'FORBIDDEN_SQL'], ['SELECT randomblob(9)', 'FORBIDDEN_SQL'], ["SELECT printf('%9999d', 1)", 'LIMIT_EXCEEDED', 'MEMORY_LIMIT'], ['SELECT hex(1)', 'FORBIDDEN_SQL'], ["SELECT sqlite_rename_table('a','b','c','d','e','f',1)", 'FORBIDDEN_SQL', 'SQL_ERROR', 'UNKNOWN_FUNCTION'], ["SELECT 'a' GLOB '*a*'", 'FORBIDDEN_SQL'],
+    ["SELECT load_extension('x')", 'FORBIDDEN_SQL'], ['SELECT randomblob(9)', 'FORBIDDEN_SQL'], ["SELECT printf('%9999d', 1)", 'LIMIT_EXCEEDED', 'MEMORY_LIMIT'], ['SELECT hex(1)', 'FORBIDDEN_SQL'], ["SELECT sqlite_rename_table('a','b','c','d','e','f',1)", 'FORBIDDEN_SQL', 'SQL_ERROR', 'UNKNOWN_FUNCTION'], ["SELECT 'a' GLOB '[a-z]'", 'SQL_ERROR', 'FORBIDDEN_SQL'],
     ['SELECT * FROM pragma_table_info(\'t\')', 'FORBIDDEN_SQL'], ['SELECT value FROM json_each(\'[1]\')', 'FORBIDDEN_SQL', 'UNKNOWN_TABLE'],
     [`SELECT ${big} || ${big} || ${big}`, 'LIMIT_EXCEEDED'],
     ['INSERT INTO t (name) SELECT a.name FROM ' + Array.from('abcdefghijklmnop', x => 't ' + x).join(', '), 'TIME_LIMIT', 'LIMIT_EXCEEDED'],
@@ -62,7 +62,14 @@ test('VIEW や TRIGGER に隠しても、制限は外れず、元に戻した後
   assert.equal(database.execute('SELECT randomblob(9)').code, 'FORBIDDEN_SQL');
 });
 
-test('LIKE は、標準と同じ結果になる', () => {
+test('データのある表に、制約と初期値の付いた列を足せる', () => {
+  const database = open();
+  assert.equal(database.execute('ALTER TABLE t ADD COLUMN reserved INTEGER NOT NULL DEFAULT 0 CHECK (reserved >= 0)').code, 'OK');
+  assert.equal(database.execute('ALTER TABLE t ADD COLUMN bad INTEGER NOT NULL DEFAULT -1 CHECK (bad >= 0)').code, 'CHECK_VIOLATION');
+  assert.equal(database.execute("SELECT * FROM pragma_table_info('t')").code, 'FORBIDDEN_SQL');
+});
+
+test('LIKE と GLOB は、標準と同じ結果になる', () => {
   const plain = createDatabase(wasmEngine);
   let seed = 7;
   const next = n => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
@@ -70,6 +77,10 @@ test('LIKE は、標準と同じ結果になる', () => {
   for (let i = 0; i < 2000; i += 1) {
     const [pattern, value] = [word('aAb%_%あ'), word('aAbBあ_')];
     assert.equal(likeMatch(pattern, value), plain.execute('SELECT ? LIKE ?', [value, pattern]).results[0].rows[0][0], `${value} LIKE ${pattern}`);
+  }
+  for (let i = 0; i < 1000; i += 1) {
+    const [pattern, value] = [word('aAb*?*あ'), word('aAbBあ')];
+    assert.equal(globMatch(pattern, value), plain.execute('SELECT ? GLOB ?', [value, pattern]).results[0].rows[0][0], `${value} GLOB ${pattern}`);
   }
   assert.equal(likeMatch(null, 'a'), null);
 });

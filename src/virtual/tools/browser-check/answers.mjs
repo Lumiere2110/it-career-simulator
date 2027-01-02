@@ -2,6 +2,7 @@
 import { codePath } from '../../../programmer/code/workspace.mjs';
 import { buildCatalog } from '../../../../test/support/catalog.mjs';
 import { ANSWERS } from '../../../../test/support/code-answers.mjs';
+import { PROJECT_CODE, PROJECT_SQL } from '../../../../test/support/project-answers.mjs';
 import { solutions } from '../../../../test/support/network-answers.mjs';
 import { submissions } from '../../../../test/virtual/support/submissions.mjs';
 import { STUDY as COMMON } from '../../../content/study.mjs';
@@ -25,6 +26,7 @@ export async function answers() {
   return {
     guided, network: solutions,
     sql: Object.fromEntries([...sqlWork].map(([id, { steps }]) => {
+      if (PROJECT_SQL[id]) submissions[id] = PROJECT_SQL[id];
       const [right, wrong] = [submissions[id].right, submissions[id].wrong].map(list => { const first = Object.values(list)[0]; return Array.isArray(first) ? first[0] : first; });
       return [id, { right, wrong, titles: Object.fromEntries((steps ?? []).map(step => [step.id, step.title])) }];
     })),
@@ -36,7 +38,7 @@ export async function answers() {
       return [id, { right, wrong: [...bad, ...rest.flatMap(field => list(field, field.type === 'many' ? field.need : field.right.slice(0, 1)))] }];
     })),
     code: Object.fromEntries([...code].map(([id, { spec }]) => [id, {
-      path: codePath(spec), right: ANSWERS[id].right[0] + '\n', wrong: ANSWERS[id].wrong[0] + '\n', git: Boolean(spec.repository), conflict: Boolean(spec.conflict), mutants: Boolean(spec.mutants),
+      path: codePath(spec), right: { ...ANSWERS, ...PROJECT_CODE }[id].right[0] + '\n', wrong: { ...ANSWERS, ...PROJECT_CODE }[id].wrong[0] + '\n', git: Boolean(spec.repository), conflict: Boolean(spec.conflict), mutants: Boolean(spec.mutants),
     }])),
   };
 }

@@ -3,7 +3,8 @@
 // 段階ごとにページを読み込み直し、保存したデータの続きから進める。
 const KEY = 'game-check';
 const progress = JSON.parse(sessionStorage.getItem(KEY) ?? '{"at":0,"results":[],"problems":[]}');
-addEventListener('error', event => progress.problems.push(event.message));
+let running = false; // この確認の準備で止まったら、時間切れを待たずに知らせる
+addEventListener('error', event => { progress.problems.push(event.message); if (!running) fetch('/check/report', { method: 'POST', body: JSON.stringify({ agent: navigator.userAgent, total: -1, ...progress }) }); });
 addEventListener('unhandledrejection', event => progress.problems.push(String(event.reason)));
 addEventListener('securitypolicyviolation', event => progress.problems.push(`CSP ${event.violatedDirective} ${event.blockedURI}`));
 
@@ -230,9 +231,9 @@ async function writeSql(id, sql) {
   }
   if (status()) throw new Error('SQL を保存できません: ' + status());
 }
-const queried = id => [
+const queried = (id, slot = '1') => [
   [`${id}: 導入、実演、練習を終え、誤った SQL が差し戻される`, async () => {
-    await load('1');
+    await load(slot);
     await learn(id);
     await exercise(id);
     await writeSql(id, answers.sql[id].wrong);
@@ -241,7 +242,7 @@ const queried = id => [
     await returned(/./);
   }],
   [`${id}: ページを読み込み直し、SQL を直して合格する`, async () => {
-    await load('1');
+    await load(slot);
     await openTask(id, '要修正');
     await writeSql(id, answers.sql[id].right);
     await press('提出の前に確かめる（公開テスト）', await app('提出・レビュー'));
@@ -414,6 +415,16 @@ const choose = (label, value, scope) => {
   control.dispatchEvent(new Event('change', { bubbles: true }));
 };
 const DBE = ['01', '02', '03', '04', '05', '06', '07', '09', '10', '11', '12', '13', '14', '15'].map(number => 'DBE-' + number);
+// 職種間連携。資料を受け取り、確認のやり取りをしてから、自分の職種の分を仕上げる。
+const joint = (suffix, slot, work) => ['PJ-01', 'PJ-02', 'PJ-03'].flatMap(project => [[`${project}-${suffix}: 資料を受け取るまで始められず、メールで受け取ると始められる`, async () => {
+  await load(slot);
+  await openTask(`${project}-${suffix}`, '未着手');
+  await press('開始', windowOf('業務管理'));
+  if (!/成果物を受け取って/.test(status())) throw new Error('資料がないのに始められます: ' + status());
+  await press(`${project} の資料をまとめて受け取る`, await app('社内メール'));
+  await says('社内メール', /業務仕様書.*営業/);
+  await save();
+}], ...work(`${project}-${suffix}`)]);
 const career = [
   ...programmed('CT-09'),
   ...reported('CT-10'),
@@ -438,6 +449,7 @@ const career = [
     await save();
   }],
   ...DBE.flatMap(id => queried(id)),
+  ...joint('DB', '1', id => queried(id)),
 ];
 
 // 自主練習。業務の記録と保存データには、何も残らない。
@@ -580,7 +592,7 @@ const practiceStages = [
 ];
 
 // ほかの2職種。共通研修を終えた保存（スロット3）から、正式な順番で最後の業務まで進める。
-const other = (role, name, training, work, prefix) => [
+const other = (role, name, training, work, prefix, suffix) => [
   [`配属: 共通研修を終えた保存から、${name}を選ぶ`, async () => {
     await load('3');
     await chooseSlot('2');
@@ -600,6 +612,7 @@ const other = (role, name, training, work, prefix) => [
     await load('2');
     await says('業務管理', /すべての基本業務が承認されました/);
   }],
+  ...joint(suffix, '2', work),
 ];
 
 const STAGES = [
@@ -690,12 +703,13 @@ const STAGES = [
   ...teamwork('技術検証モード', '2', () => newGame('技術検証を開始', '2')),
   ...career,
   ...practiceStages,
-  ...other('programmer', 'プログラマー', [...reported('PG-D01', '2'), ...programmed('PG-S01', '2')], id => programmed(id, '2'), 'PG'),
-  ...other('network', 'ネットワークエンジニア', [...reported('NE-D01', '2'), ...reported('NE-S01', '2')], id => networked(id, '2'), 'NE'),
+  ...other('programmer', 'プログラマー', [...reported('PG-D01', '2'), ...programmed('PG-S01', '2')], id => programmed(id, '2'), 'PG', 'PG'),
+  ...other('network', 'ネットワークエンジニア', [...reported('NE-D01', '2'), ...reported('NE-S01', '2')], id => networked(id, '2'), 'NE', 'NET'),
 ];
 
 const [name, stage] = STAGES[progress.at];
 const began = performance.now();
+running = true;
 let error;
 try { await stage(); } catch (caught) { error = caught.message; }
 progress.results.push({ name, passed: !error, error, ms: Math.round(performance.now() - began) });
