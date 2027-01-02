@@ -42,6 +42,12 @@ const jobs = {
     return { allocations, growthRejected, gameCanaryVisible: storage.some(item => item.name === 'game-save-audit') };
   },
   permissions: permissionProbe,
+  memoryScope() {
+    const sample = new Uint8Array(16 * 1024 * 1024);
+    sample.fill(1);
+    return { nonWasmBytes: sample.byteLength, touched: sample.at(-1) === 1,
+      pageMemoryMeasurementAvailable: typeof performance.measureUserAgentSpecificMemory === 'function' };
+  },
   async external(url) {
     try { await fetch(url); return { blocked: false }; }
     catch { return { blocked: true }; }
@@ -55,7 +61,7 @@ const jobs = {
   async force() {
     await db.exec("SET statement_timeout = 0; BEGIN; CREATE TABLE worker_only (value int); INSERT INTO worker_only VALUES (1);");
     self.postMessage({ started: true });
-    await db.query('SELECT pg_sleep(2)');
+    await db.query('SELECT pg_sleep(5)');
     return { unexpectedCompletion: true };
   },
   async afterRestart() {
