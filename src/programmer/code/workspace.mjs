@@ -10,6 +10,7 @@ const UNSAVED = 'コミットしていない変更があります。「変更を
 export function repositoryOf(spec) {
   const readme = `${ROOT}/README.md`;
   const path = codePath(spec);
+  if (!spec.repository) return { scenarioVersion: 1, workspace: { cwd: ROOT, files: { [readme]: `# ${spec.title}\n\n${spec.instructions}\n`, [path]: spec.starter } } };
   const files = { [readme]: `# ${spec.title}\n\n${spec.instructions}\n`, [path]: spec.starter, ...Object.fromEntries(Object.entries(spec.files ?? {}).map(([name, text]) => [`${ROOT}/${name}`, text])) };
   const git = spec.conflict ? {
     commits: [
@@ -29,11 +30,11 @@ function testReport(report) {
 }
 
 export function createCodeWorkspace(spec) {
-  const conditions = [{ id: 'clean', kind: 'work_tree_clean' }, { id: 'settled', kind: 'git_settled' },
+  const conditions = !spec.repository ? [{ id: 'kept', kind: 'file_exists', path: codePath(spec) }] : [{ id: 'clean', kind: 'work_tree_clean' }, { id: 'settled', kind: 'git_settled' },
     ...(spec.conflict ? [{ id: 'merged', kind: 'history_is', branch: spec.branch, includes: [spec.conflict.theirsMessage, spec.conflict.oursMessage] }] : [])];
   const adapter = createWorkspaceAdapter({ id: spec.id, starter: repositoryOf(spec) }, {
     condition: { id: 'repository', kind: 'all', conditions },
-    feedback: { clean: UNSAVED, settled: 'マージが途中です。競合を直して git add し、git commit で終えてください。',
+    feedback: { kept: 'プログラムのファイルがありません。「初期化」で戻せます。', clean: UNSAVED, settled: 'マージが途中です。競合を直して git add し、git commit で終えてください。',
       merged: `main の変更（${spec.conflict?.theirsMessage}）が、まだ取り込まれていません。git merge main を実行し、競合を直してください。` },
   });
   const path = codePath(spec);
@@ -48,10 +49,11 @@ export function createCodeWorkspace(spec) {
       const report = evaluateCode(spec, source, true);
       return { code: 'OK', state, data: { stdout: testReport(report) + '\n', stderr: '', exitCode: report.passed ? 0 : 1 } };
     },
-    evaluate(state) {
+    evaluate(state, publicOnly = false) {
       const source = sourceOf(state);
       if (source === null) return { passed: false, code: 'EVALUATED', cases: [], hiddenFailures: 0, comments: [`${path} がありません。git restore で戻してください。`] };
-      const { details: _, ...report } = evaluateCode(spec, source);
+      const { details: _, ...report } = evaluateCode(spec, source, publicOnly);
+      if (publicOnly) return report; // 提出の前の確認では、コミットの有無は見ない
       const repository = adapter.evaluate(state);
       return { ...report, passed: report.passed && repository.passed, comments: [...report.comments, ...repository.comments] };
     },
