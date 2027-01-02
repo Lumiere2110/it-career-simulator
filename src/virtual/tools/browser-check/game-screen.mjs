@@ -1,0 +1,247 @@
+// ゲーム本体のページの中で、ボタンと入力欄だけを使って共通研修を進める。ゲームの内部の関数や状態は使わない。
+// 部品は、画面の中にあり、ほかの窓に隠れていないときだけ押せる（利用者と同じ条件）。
+// 段階ごとにページを読み込み直し、保存したデータの続きから進める。
+const KEY = 'game-check';
+const progress = JSON.parse(sessionStorage.getItem(KEY) ?? '{"at":0,"results":[],"problems":[]}');
+addEventListener('error', event => progress.problems.push(event.message));
+addEventListener('unhandledrejection', event => progress.problems.push(String(event.reason)));
+addEventListener('securitypolicyviolation', event => progress.problems.push(`CSP ${event.violatedDirective} ${event.blockedURI}`));
+
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(test, what) {
+  const limit = performance.now() + 15_000;
+  for (;;) {
+    const value = test();
+    if (value) return value;
+    if (performance.now() > limit) throw new Error(`${what()}（画面: ${(document.querySelector('.os-window.focused') ?? document.body).innerText.slice(-400)}）`);
+    await pause(10);
+  }
+}
+const squash = text => text.replace(/\s+/g, ' ').trim();
+const shown = element => element.getClientRects().length > 0;
+
+function reach(element, name) {
+  element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+  const { left, top, width, height } = element.getBoundingClientRect();
+  const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+  if (!hit || !(element === hit || element.contains(hit))) throw new Error(`「${name}」が、ほかの部品に隠れているか、画面の外にあります（${hit?.outerHTML.slice(0, 120)}）`);
+  return element;
+}
+// 名前の同じ部品が2つあると利用者は迷うので、1つに決まらなければ失敗にする。
+function one(list, name) {
+  if (list.length !== 1) throw new Error(`「${name}」が ${list.length} 個あります`);
+  return list[0];
+}
+const named = (name, scope) => [...scope.querySelectorAll('button')].filter(item => shown(item) && squash(item.textContent) === name);
+async function press(name, scope = document) {
+  await until(() => named(name, scope).length, () => `「${name}」ボタンが出ません`);
+  const control = reach(one(named(name, scope), name), name);
+  if (control.disabled) throw new Error(`「${name}」ボタンが押せない状態です`);
+  control.focus();
+  control.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  control.click();
+}
+function type(label, value, scope = document) {
+  const fields = [...scope.querySelectorAll('input, textarea')].filter(item => shown(item) && (item.getAttribute('aria-label') ?? squash(item.closest('label')?.textContent ?? '')) === label);
+  const field = reach(one(fields, label), label);
+  if (field.maxLength >= 0 && value.length > field.maxLength) throw new Error(`「${label}」に入力できる長さを超えています`);
+  field.focus();
+  field.value = value;
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  return field;
+}
+
+// PC 画面のアプリ。「アプリ一覧」から開くと、一番手前に出る。
+const windowOf = title => document.querySelector(`.os-window[aria-label="${title}"]`);
+async function app(title) {
+  await press('アプリ一覧');
+  const launcher = document.querySelector('#app-launcher');
+  const item = one([...launcher.querySelectorAll('button')].filter(button => button.textContent.includes(title)), title);
+  reach(item, title).click();
+  return windowOf(title);
+}
+const says = (title, pattern) => until(() => pattern.test(windowOf(title)?.innerText ?? ''), () => `「${title}」に ${pattern} が出ません`);
+
+// 練習は「社内チャット」、自分の作業は「ターミナル」「ファイル管理」「コードエディター」「Git管理」で行う。
+// 練習の操作は、終わると画面が作り直される。それを待ってから次へ進む。
+async function practise(action) {
+  const before = windowOf('社内チャット').querySelector('.career-panel');
+  await action(windowOf('社内チャット'));
+  await until(() => !before.isConnected, () => '練習の操作が終わりません');
+}
+const rehearse = async (...list) => { for (const line of list) await practise(async scope => { type('練習用仮想端末', line, scope); await press('練習コマンドを実行', scope); }); };
+const mentor = pattern => says('社内チャット', pattern);
+async function run(line) {
+  const terminal = windowOf('ターミナル');
+  type('仮想端末', line, terminal);
+  await press('実行', terminal);
+  return terminal.querySelector('pre').textContent;
+}
+async function shell(...list) {
+  await app('ターミナル');
+  let output;
+  for (const line of list) output = await run(line);
+  return output;
+}
+const files = async path => { const scope = await app('ファイル管理'); type('仮想ファイルのパス', path, scope); await press('ファイルを開く', scope); };
+const status = () => document.querySelector('#status').textContent;
+async function rewrite(path, change) {
+  await files(path);
+  if (status() !== 'OK') throw new Error(`${path} を開けません: ${status()}`);
+  await press('コードエディターで開く', windowOf('ファイル管理'));
+  const editor = windowOf('コードエディター');
+  const before = editor.querySelector('textarea').value;
+  const after = change(before);
+  if (after === before) throw new Error(`${path} に直す所がありません: ${before}`);
+  type('仮想ファイルの内容', after, editor);
+  await press('ファイルへ書き込む', editor);
+  if (status()) throw new Error(`${path} を保存できません: ${status()}`);
+}
+async function pull(name, pattern) {
+  const scope = await app('Git管理');
+  await press(name, scope);
+  await says('Git管理', pattern);
+}
+
+async function newGame(name, slot) {
+  const select = await until(() => document.querySelector('#title-game select'), () => 'タイトル画面が出ません');
+  reach(select, 'セーブスロット').value = slot;
+  select.dispatchEvent(new Event('change'));
+  await press(name);
+  await press('PC画面へ');
+  await press('次の段階へ', windowOf('業務管理'));
+}
+async function load(slot) {
+  const select = await until(() => document.querySelector('#title-game select'), () => 'タイトル画面が出ません');
+  reach(select, 'セーブスロット').value = slot;
+  select.dispatchEvent(new Event('change'));
+  await press('読み込む');
+  await until(() => status() === '読み込みました。', () => `読み込めません: ${status()}`);
+}
+async function save() {
+  const scope = await app('業務管理');
+  await press('保存する', scope);
+  await until(() => status() === '保存しました。', () => `保存できません: ${status()}`);
+}
+async function openTask(id, label) {
+  const scope = await app('業務管理');
+  const find = () => [...scope.querySelectorAll('button')].filter(item => item.textContent.startsWith(id + ' '));
+  const button = one(find(), id);
+  if (!button.textContent.endsWith('・' + label)) throw new Error(`${id} の状態が違います: ${button.textContent}`);
+  await press(squash(button.textContent), scope);
+  return scope;
+}
+async function demonstrate(id, count) {
+  const scope = await openTask(id, '未着手');
+  await press('開始', scope);
+  await app('社内チャット');
+  await mentor(new RegExp(`実演 \\d/${count}`));
+  for (let i = 0; i < count; i += 1) await practise(chat => press('次の実演', chat));
+  await mentor(/誘導練習/);
+}
+async function submit(name) {
+  const scope = await app('提出・レビュー');
+  await press(name, scope);
+  await press('上司のレビューを受ける', scope);
+}
+async function returned(...patterns) {
+  await submit('提出');
+  await says('提出・レビュー', /評価 要修正/);
+  for (const pattern of patterns) await says('提出・レビュー', pattern);
+  await save();
+}
+async function approve(id) {
+  await submit('再提出');
+  await says('提出・レビュー', /評価 合格/);
+  if (named('再提出', document).length) throw new Error('合格した後も、提出できる状態です');
+  await openTask(id, '承認済み');
+  await save();
+}
+const expectText = (actual, expected) => { if (!actual.includes(expected)) throw new Error(`結果に ${expected} がありません: ${actual}`); };
+
+const CONFIG = '/work/site/config.txt';
+const STAGES = [
+  ['CT-01: 新規ゲームから、実演、誘導練習を終え、移動し忘れた提出が差し戻される', async () => {
+    await newGame('新規ゲーム', '1');
+    await demonstrate('CT-01', 6);
+    await rehearse('cd desc');
+    await mentor(/見つからない/);
+    await rehearse('cd desk', 'mv photo.txt ../box');
+    await mentor(/mv は移動/);
+    await rehearse('cp ../box/photo.txt .', 'mv letter.txt ../box', 'rm junk.tmp', 'cp ../box/plan.txt.bak plan.txt');
+    await mentor(/自主作業/);
+    expectText(await shell('mkdir documents/2026', 'cp inbox/report.txt inbox/minutes.txt documents/2026', 'cp inbox/budget.csv backup', 'ls documents/2026'), 'report.txt');
+    await returned(/report\.txt が inbox にも残って/, /old\.tmp が残って/);
+  }],
+  ['CT-01: ページを読み込み直し、保存の続きから直して合格する', async () => {
+    await load('1');
+    await openTask('CT-01', '要修正');
+    await shell('rm inbox/report.txt inbox/minutes.txt inbox/old.tmp');
+    await approve('CT-01');
+  }],
+  ['CT-02: 実演、誘導練習を終え、余計な行・ファイル・権限の提出が差し戻される', async () => {
+    await load('1');
+    await demonstrate('CT-02', 5);
+    await rehearse('cat /srv/demo/web.log > error.txt');
+    await mentor(/関係のない行/);
+    await rehearse('grep ERROR /srv/demo/web.log > error.txt', 'cat error.txt');
+    await mentor(/09:20 ERROR stop/);
+    await rehearse('cp /srv/demo/conf/old/b.conf .', 'chmod 777 /srv/demo/start.sh');
+    await mentor(/危険/);
+    await rehearse('chmod 744 /srv/demo/start.sh', 'chmod 600 /srv/demo/night.log');
+    await mentor(/自主作業/);
+    expectText(await shell('grep -v INFO /srv/app/logs/app.log > errors.txt', 'cp -r /srv/app/conf review', 'chmod 777 /srv/app/scripts/backup.sh', 'ls review'), 'mail.conf');
+    await returned(/ERROR を含む行/, /debug=false/, /backup\.sh の権限/);
+  }],
+  ['CT-02: ページを読み込み直し、保存の続きから直して合格する', async () => {
+    await load('1');
+    await openTask('CT-02', '要修正');
+    await shell('grep ERROR /srv/app/logs/app.log > errors.txt', 'rm review/mail.conf', 'chmod 744 /srv/app/scripts/backup.sh');
+    await approve('CT-02');
+  }],
+  ['CT-08: 技術検証モードで、競合の練習を終え、承認前の統合を断られ、統合前の提出が差し戻される', async () => {
+    await newGame('技術検証を開始', '2');
+    await demonstrate('CT-08', 11);
+    const write = text => practise(async scope => { type('練習用 menu.txt', text, scope); await press('練習ファイルへ書き込む', scope); });
+    await rehearse('git switch -c feature/dinner');
+    await write('朝=パン\n昼=カレー\n夜=魚\n');
+    await rehearse('git add .', 'git commit -m 昼を変更', 'git pull origin main', 'cat menu.txt');
+    await mentor(/<<<<<<<[^]*カレー[^]*うどん[^]*>>>>>>>/);
+    await write('朝=パン\n昼=カレーうどん\n夜=魚\n');
+    await rehearse('git add .', 'git commit', 'git push');
+    await practise(scope => press('練習 PR を作成', scope));
+    await mentor(/自主作業/);
+
+    await shell('git switch -c feature/color');
+    await rewrite(CONFIG, text => text.replace('color=blue', 'color=green'));
+    await shell('git add -A', 'git commit -m "色を green に変更"', 'git push');
+    await pull('模擬 PR を作成', /"number": 1/);
+    await pull('模擬 PR を統合', /REVIEW_REQUIRED/);
+    await pull('模擬レビューを依頼', /changes_requested[^]*CHANGELOG/);
+    expectText(await shell('git pull origin main'), 'CONFLICT');
+    await rewrite(CONFIG, text => { expectText(text, '<<<<<<<'); return 'title=社内研修サイト\ncolor=green\nlang=ja\n'; });
+    await rewrite('/work/site/CHANGELOG.md', text => text + '- color を green に変更\n');
+    await shell('git add -A', 'git commit -m "レビューの指摘に対応"', 'git push');
+    await returned(/まだ統合されていません/);
+  }],
+  ['CT-08: ページを読み込み直し、承認を受けて統合し、合格する', async () => {
+    await load('2');
+    await openTask('CT-08', '要修正');
+    await pull('模擬レビューを依頼', /"verdict": "approved"/);
+    await pull('模擬 PR を統合', /"id": "[0-9a-f]{16}"/);
+    await approve('CT-08');
+  }],
+];
+
+const [name, stage] = STAGES[progress.at];
+const began = performance.now();
+let error;
+try { await stage(); } catch (caught) { error = caught.message; }
+progress.results.push({ name, passed: !error, error, ms: Math.round(performance.now() - began) });
+progress.at += 1;
+if (!error && progress.at < STAGES.length) {
+  sessionStorage.setItem(KEY, JSON.stringify(progress));
+  location.reload();
+} else {
+  await fetch('/check/report', { method: 'POST', body: JSON.stringify({ agent: navigator.userAgent, total: STAGES.length, ...progress }) });
+}

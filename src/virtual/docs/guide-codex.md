@@ -80,4 +80,5 @@ git apply src/virtual/integration/terminal.patch
 node --test "test/virtual/*.test.mjs"
 node --test "test/*.test.mjs"
 node src/virtual/tools/browser-check/run.mjs "<Chrome か Firefox の実行ファイル>"
+node src/virtual/tools/browser-check/game.mjs "<Chrome か Firefox の実行ファイル>"   # ゲーム本体の画面で CT-01・02・08 を合格まで進める
 ```
