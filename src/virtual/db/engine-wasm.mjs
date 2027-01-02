@@ -11,7 +11,7 @@ const DENIED_FUNCTIONS = ['load_extension', 'readfile', 'writefile', 'edit', 'ra
 // 大きな整数は、値が変わらないように文字列で返す。
 // プレイヤーの SQL を動かす接続の制限。初期データを入れた後に seal() で掛け、外すことはできない。
 // 1つの関数の中では時間の制限が働かないので、値の長さを先に抑える。
-export const SEALED_LIMITS = { milliseconds: 500, valueBytes: 8000, resultBytes: 256 * 1024, pages: 2048, checkEvery: 20 };
+export const SEALED_LIMITS = { checks: 2_500_000, milliseconds: 1500, valueBytes: 8000, resultBytes: 256 * 1024, pages: 2048, checkEvery: 20 };
 const SEALED_FUNCTIONS = new Set(('count sum avg min max total coalesce ifnull nullif iif abs round length lower upper trim ltrim rtrim substr substring replace instr like quote changes typeof '
   + 'date time datetime julianday strftime group_concat string_agg printf row_number rank dense_rank percent_rank cume_dist ntile lag lead first_value last_value nth_value').split(' '));
 // ALTER TABLE が SQLite の中で使う関数。利用者は直接呼べない。
@@ -64,6 +64,7 @@ export async function createWasmEngine({ wasm, now, limits = ENGINE_LIMITS }) {
       let internal = true;
       let sealed = false;
       let deadline = Infinity;
+      let checks = Infinity; // 残りの処理量。端末の速さで、正しい SQL が時間切れにならないように、時間より先にこれで止める
       let remainingResultBytes = limits.resultBytes;
       capi.sqlite3_progress_handler(db.pointer, 1000, () => (now() > deadline ? 1 : 0), 0);
       capi.sqlite3_limit(db.pointer, capi.SQLITE_LIMIT_ATTACHED, 0);
@@ -93,12 +94,13 @@ export async function createWasmEngine({ wasm, now, limits = ENGINE_LIMITS }) {
           try { db.exec('PRAGMA max_page_count = ' + SEALED_LIMITS.pages); } finally { internal = false; }
           db.createFunction('like', (_, pattern, value) => likeMatch(pattern, value), { arity: 2, deterministic: true });
           for (const [name, value] of [['LENGTH', SEALED_LIMITS.valueBytes], ['SQL_LENGTH', 64 * 1024], ['COLUMN', 100], ['EXPR_DEPTH', 100], ['COMPOUND_SELECT', 20], ['FUNCTION_ARG', 20], ['TRIGGER_DEPTH', 10]]) capi.sqlite3_limit(db.pointer, capi['SQLITE_LIMIT_' + name], value);
-          capi.sqlite3_progress_handler(db.pointer, SEALED_LIMITS.checkEvery, () => (now() > deadline ? 1 : 0), 0);
+          capi.sqlite3_progress_handler(db.pointer, SEALED_LIMITS.checkEvery, () => ((checks -= 1) < 0 || now() > deadline ? 1 : 0), 0);
           sealed = true;
         },
         // 次に呼ぶまでの run 全体に使える時間。null なら制限しない。
         limitTime(milliseconds = sealed ? SEALED_LIMITS.milliseconds : limits.milliseconds) {
           deadline = milliseconds === null ? Infinity : now() + milliseconds;
+          checks = milliseconds === null ? Infinity : SEALED_LIMITS.checks;
           if (milliseconds !== null) remainingResultBytes = sealed ? SEALED_LIMITS.resultBytes : limits.resultBytes;
         },
         run(sql, params, maxRows) {

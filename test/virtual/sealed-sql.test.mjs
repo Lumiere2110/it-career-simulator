@@ -43,7 +43,7 @@ test('終わらない SQL、膨らむ値、外への操作、決めていない�
     const started = performance.now();
     const { code } = database.execute(sql);
     assert.ok(codes.includes(code), `${sql.slice(0, 120)} → ${code}`);
-    assert.ok(performance.now() - started < 1500, `${sql.slice(0, 120)} ${Math.round(performance.now() - started)}ms`);
+    assert.ok(performance.now() - started < 2500, `${sql.slice(0, 120)} ${Math.round(performance.now() - started)}ms`);
     if (database.execute('SELECT 1').inTransaction) database.execute('ROLLBACK');
     assert.equal(database.execute('SELECT count(*) FROM t').results[0].rows[0][0], 3, '止めた後も、元のデータが残る: ' + sql.slice(0, 80));
     database.close();
