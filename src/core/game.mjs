@@ -9,6 +9,7 @@ const encoder = new TextEncoder();
 const terminal = new Set(['approved', 'submitted']);
 
 export function curriculumFor(state, pack) {
+  if (state?.programmerCurriculum === 3 && pack.practical) return pack.practical;
   return state?.programmerCurriculum === 2 ? pack.programmerRevision ?? pack : pack;
 }
 
@@ -17,7 +18,7 @@ export function createGame({ mode, pack }) {
   return {
     packId: pack.id, packVersion: pack.version, revision: 0,
     mode, phase: phases[0], role: null, attempts: {}, artifacts: [],
-    ...(pack.programmerRevision && { programmerCurriculum: 2 }),
+    ...(pack.practical ? { programmerCurriculum: 3 } : pack.programmerRevision && { programmerCurriculum: 2 }),
     ...(pack.version >= 4 && { trainingTrack: pack.version >= 8 ? 'career' : 'integrated' }),
   };
 }
@@ -75,6 +76,27 @@ export function dispatch(state, action, pack) {
       return error('INVALID_ROLE');
     }
     next.role = action.role;
+  } else if (action.type === 'setGoal') {
+    // 入社のときに聞く希望の職種。配属は、共通研修の後に改めて選ぶ。
+    if (!pack.roles.some(role => role.id === action.role)) return error('INVALID_ROLE');
+    next.goal = action.role;
+  } else if (action.type === 'upgradeCurriculum') {
+    // 実際に操作する教材へ切り替える。承認済みの業務はそのまま残し、途中の業務だけを最初からにする。
+    const to = action.practical;
+    if (state.programmerCurriculum === 3 || state.trainingTrack !== 'career' || !to?.code) return error('INVALID_ACTION');
+    next.programmerCurriculum = 3;
+    for (const id of [...to.code.keys(), ...to.forms.keys()]) {
+      const old = next.attempts[id];
+      if (!old) continue;
+      if (old.status !== 'approved') { delete next.attempts[id]; continue; }
+      old.snapshots = [];
+      old.workspace = to.tasks.find(item => item.id === id).starter;
+      if (to.workspace.has(id)) old.virtualState = to.workspace.get(id).create();
+    }
+  } else if (action.type === 'tour') {
+    if (!pack.tour?.some(item => item.id === action.place)) return error('INVALID_ACTION');
+    if (state.tour?.includes(action.place)) return { code: 'OK', state, events: [] };
+    next.tour = [...(state.tour ?? []), action.place];
   } else if (action.type === 'requestNpcArtifact') {
     const project = pack.projects.find(item => item.id === action.projectId);
     const deliverable = project?.deliverables.find(item => item.id === action.deliverableId);
@@ -105,6 +127,14 @@ export function dispatch(state, action, pack) {
       };
     } else if (action.type === 'resume' && attempt?.status === 'paused') {
       attempt.status = 'working';
+    } else if (action.type === 'study' && attempt) {
+      const pages = pack.study?.get(task.id)?.pages.length ?? 0;
+      if (!Number.isInteger(action.page) || action.page < 0 || action.page > pages) return error('INVALID_ACTION');
+      attempt.study = action.page;
+    } else if (action.type === 'reflect' && attempt?.status === 'approved') {
+      const options = pack.study?.get(task.id)?.reflection?.options.length ?? 0;
+      if (!Number.isInteger(action.answer) || action.answer < 0 || action.answer >= options) return error('INVALID_ACTION');
+      attempt.reflection = action.answer;
     } else if (action.type === 'review' && attempt?.status === 'submitted') {
       attempt.status = attempt.report.passed ? 'approved' : 'revision';
       if (attempt.report.passed && task.projectId) {
@@ -237,7 +267,9 @@ export function dispatch(state, action, pack) {
 
 export function checkWorkspace(task, attempt, pack, publicOnly = false) {
   const workspace = pack.workspace?.get(task.id);
-  if (workspace) return workspace.evaluate(attempt.virtualState);
+  if (workspace) return workspace.evaluate(attempt.virtualState, publicOnly);
+  const form = pack.forms?.get(task.id);
+  if (form) return form.evaluate(attempt.workspace);
   const sql = pack.sql?.get(task.id);
   if (sql) return sql(attempt.workspace, publicOnly);
   const networkJob = pack.networkJobs?.get(task.id);
@@ -272,7 +304,6 @@ export function restore(json, pack) {
   if (save?.schemaVersion !== 1) throw new Error('UNSUPPORTED_SAVE_VERSION');
   const state = save.state;
   const roles = (pack.previousRoles ?? pack.roles).map(item => item.id);
-  const tasksById = new Map(pack.tasks.map(item => [item.id, item]));
   // Additive training packs preserve existing task IDs and do not rewind completed phases.
   const previousVersions = pack.version === 9 ? [1, 2, 3, 4, 5, 6, 7, 8] : pack.version === 8 ? [1, 2, 3, 4, 5, 6, 7] : pack.version === 7 ? [1, 2, 3, 4, 5, 6] : pack.version === 6 ? [1, 2, 3, 4, 5] : pack.version === 5 ? [1, 2, 3, 4] : pack.version === 4 ? [1, 2, 3] : pack.version === 3 ? [1, 2] : pack.version === 2 ? [1] : [];
   if (pack.id === 'foundation' && previousVersions.includes(save.packVersion) &&
@@ -285,11 +316,18 @@ export function restore(json, pack) {
     state?.packId !== pack.id || state?.packVersion !== pack.version) throw new Error('PACK_MISMATCH');
   if (!Number.isSafeInteger(state.revision) || state.revision < 0 || save.revision !== state.revision ||
     (pack.version >= 4 && !['legacy', 'integrated', 'career'].includes(state.trainingTrack)) ||
-    (state.programmerCurriculum !== undefined && (state.programmerCurriculum !== 2 || !pack.programmerRevision)) ||
+    (state.programmerCurriculum !== undefined && !((state.programmerCurriculum === 2 && pack.programmerRevision) || (state.programmerCurriculum === 3 && pack.practical))) ||
     !phases.includes(state.phase) || !['technical', 'player'].includes(state.mode) ||
     (state.role !== null && !roles.includes(state.role)) ||
     !state.attempts || typeof state.attempts !== 'object' || Array.isArray(state.attempts) ||
     !Array.isArray(state.artifacts)) throw new Error('INVALID_SAVE');
+  // 業務の中身は、そのセーブが使っている教材の版で確かめる。
+  const catalog = pack;
+  pack = curriculumFor(state, catalog);
+  const tasksById = new Map([...catalog.tasks, ...pack.tasks].map(item => [item.id, item]));
+  const whole = (value, limit) => value === undefined || (Number.isInteger(value) && value >= 0 && value < limit);
+  if ((state.goal !== undefined && !roles.includes(state.goal)) || (state.tour !== undefined && (!Array.isArray(state.tour) ||
+    new Set(state.tour).size !== state.tour.length || !state.tour.every(id => pack.tour?.some(item => item.id === id))))) throw new Error('INVALID_SAVE');
   for (const [id, attempt] of Object.entries(state.attempts)) {
     const workspace = pack.workspace?.get(id);
     const networkJob = pack.networkJobs?.get(id);
@@ -302,6 +340,7 @@ export function restore(json, pack) {
       (networkJob && (!networkJob.validate(attempt.workspace) ||
         !attempt.snapshots.every(snapshot => networkJob.validate(snapshot)))) ||
       (attempt.practice !== undefined && !pack.practice?.get(id)?.valid(attempt.practice)) ||
+      !whole(attempt?.study, 64) || !whole(attempt?.reflection, 8) ||
       (attempt.terminal !== undefined && !validTerminal(attempt.terminal)) ||
       (attempt.networkObservations !== undefined &&
         (!tasksById.get(id).networkConditions || !validNetworkObservations(attempt.networkObservations, pack.network))) ||

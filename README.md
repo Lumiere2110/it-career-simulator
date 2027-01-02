@@ -1,6 +1,6 @@
 # IT Career Simulator
 
-試験版 0.8.2。Node.js 26 で npm ci --ignore-scripts の後に npm start を実行し、ブラウザーで <http://127.0.0.1:4173/> を開く。3DオフィスからPCへ入り、共通研修と3職種の業務を体験できる。
+試験版 0.9.0。Node.js 26 で npm ci --ignore-scripts の後に npm start を実行し、ブラウザーで <http://127.0.0.1:4173/> を開く。3DオフィスからPCへ入り、共通研修と3職種の業務を体験できる。
 
 ```text
 npm ci --ignore-scripts
@@ -27,6 +27,9 @@ npm test
 
 - [DBE 追加検証と 0.8.1 の変更](docs/DBE-ADVANCED.md)
 
+- [教材カタログ（全業務の状態）](docs/CATALOG.md)
+- [教材の管理・不足一覧・担当の境界](docs/CURRICULUM.md)
+- [コードの実行環境](docs/CODE-RUNNER.md)
 - [プログラマー業務の改訂](docs/PROGRAMMER-CURRICULUM.md)
 - [自主練習](docs/PRACTICE-LAB.md)
 - [引き継ぎ資料](docs/ai-handoff/README.md)

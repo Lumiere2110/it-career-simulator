@@ -9,7 +9,7 @@ addEventListener('securitypolicyviolation', event => progress.problems.push(`CSP
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(test, what) {
-  const limit = performance.now() + 15_000;
+  const limit = performance.now() + 8_000;
   for (;;) {
     const value = test();
     if (value) return value;
@@ -71,11 +71,14 @@ async function practise(action) {
 }
 const rehearse = async (...list) => { for (const line of list) await practise(async scope => { type('練習用仮想端末', line, scope); await press('練習コマンドを実行', scope); }); };
 const mentor = pattern => says('社内チャット', pattern);
+// 画面に残る出力のうち、今のコマンドの分だけを返す。
 async function run(line) {
   const terminal = windowOf('ターミナル');
+  const log = terminal.querySelector('pre');
+  const before = log.textContent.startsWith('$ に') ? '' : log.textContent;
   type('仮想端末', line, terminal);
   await press('実行', terminal);
-  return terminal.querySelector('pre').textContent;
+  return log.textContent.startsWith(before) ? log.textContent.slice(before.length) : log.textContent;
 }
 async function shell(...list) {
   await app('ターミナル');
@@ -83,18 +86,20 @@ async function shell(...list) {
   for (const line of list) output = await run(line);
   return output;
 }
-const files = async path => { const scope = await app('ファイル管理'); type('仮想ファイルのパス', path, scope); await press('ファイルを開く', scope); };
 const status = () => document.querySelector('#status').textContent;
+// ファイル管理の一覧から開き、コードエディターで直す。保存は自動。ほかの欄へ移ると、すぐ書き込まれる。
 async function rewrite(path, change) {
-  await files(path);
-  if (status() !== 'OK') throw new Error(`${path} を開けません: ${status()}`);
-  await press('コードエディターで開く', windowOf('ファイル管理'));
+  const scope = await app('ファイル管理');
+  const control = one([...scope.querySelectorAll('.file-tree button')].filter(item => item.title === `${path} を開く`), path);
+  reach(control, path).click();
   const editor = windowOf('コードエディター');
-  const before = editor.querySelector('textarea').value;
-  const after = change(before);
-  if (after === before) throw new Error(`${path} に直す所がありません: ${before}`);
-  type('仮想ファイルの内容', after, editor);
-  await press('ファイルへ書き込む', editor);
+  const field = editor.querySelector('textarea.code-area');
+  const after = change(field.value);
+  if (after === field.value) throw new Error(`${path} に直す所がありません: ${field.value}`);
+  field.focus();
+  field.value = after;
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  field.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true }));
   if (status()) throw new Error(`${path} を保存できません: ${status()}`);
 }
 async function pull(name, pattern) {
@@ -108,8 +113,16 @@ async function newGame(name, slot) {
   reach(select, 'セーブスロット').value = slot;
   select.dispatchEvent(new Event('change'));
   await press(name);
-  await press('PC画面へ');
-  await press('次の段階へ', windowOf('業務管理'));
+  // 入社の日。希望の職種を答え、施設を順に回る。
+  const office = document.querySelector('#office-guide');
+  await press('データベースエンジニア', office);
+  for (let i = 0; i < 5; i += 1) {
+    await until(() => office.innerText.includes(`（${i + 1}/5）`), () => '案内が進みません');
+    reach([...office.querySelectorAll('button')].find(item => item.textContent.endsWith('へ移動')), '案内').click();
+  }
+  await press('自席の PC で研修を始める', office);
+  await until(() => document.querySelector('#desktop-task-badge') && windowOf('業務管理'), () => 'PC が開きません');
+  if (!windowOf('業務管理').getClientRects().length) await press('PC画面へ');
 }
 async function load(slot) {
   const select = await until(() => document.querySelector('#title-game select'), () => 'タイトル画面が出ません');
@@ -118,6 +131,12 @@ async function load(slot) {
   await press('読み込む');
   await until(() => status() === '読み込みました。', () => `読み込めません: ${status()}`);
 }
+async function chooseSlot(slot) {
+  const select = windowOf('業務管理').querySelector('select');
+  select.value = slot;
+  select.dispatchEvent(new Event('change'));
+}
+async function saveTo(slot) { await app('業務管理'); await chooseSlot(slot); await save(); }
 async function save() {
   const scope = await app('業務管理');
   await press('保存する', scope);
@@ -131,14 +150,27 @@ async function openTask(id, label) {
   await press(squash(button.textContent), scope);
   return scope;
 }
-async function demonstrate(id, count) {
+// 導入、用語、実演を、ボタンだけで最後まで進める。
+async function learn(id) {
   const scope = await openTask(id, '未着手');
   await press('開始', scope);
   await app('社内チャット');
-  await mentor(new RegExp(`実演 \\d/${count}`));
-  for (let i = 0; i < count; i += 1) await practise(chat => press('次の実演', chat));
-  await mentor(/誘導練習/);
+  const chat = () => windowOf('社内チャット');
+  for (let i = 0; i < 20 && !named('実演を見る', chat()).length && !named('作業を始める', chat()).length; i += 1) await practise(panel => press('次へ ▶', panel));
+  const last = named('実演を見る', chat()).length ? '実演を見る' : '作業を始める';
+  await practise(panel => press(last, panel));
+  if (last === '作業を始める') return;
+  await mentor(/上司の実演 1 \//);
+  for (let i = 0; i < 60; i += 1) {
+    const next = one(named('次へ ▶', chat()), '次へ ▶');
+    if (next.disabled) break;
+    next.click();
+  }
+  const go = ['いっしょに練習する', '自分で作業する'].find(name => named(name, chat()).length);
+  if (!go) throw new Error('実演が終わりません: ' + chat().innerText.slice(-300));
+  await practise(panel => press(go, panel));
 }
+const demonstrate = async id => { await learn(id); await mentor(/いっしょに練習 1 \//); };
 async function submit(name) {
   const scope = await app('提出・レビュー');
   await press(name, scope);
@@ -154,6 +186,7 @@ async function approve(id) {
   await submit('再提出');
   await says('提出・レビュー', /評価 合格/);
   if (named('再提出', document).length) throw new Error('合格した後も、提出できる状態です');
+  await says('社内チャット', /振り返り/);
   await openTask(id, '承認済み');
   await save();
 }
@@ -169,17 +202,108 @@ async function fill(title, label, rewriteText, apply) {
   if (status()) throw new Error(`「${title}」の入力が受け付けられません: ${status()}`);
   return scope;
 }
+// いっしょに練習する段階。答えは /check/answers.json（ゲームは配信しない）。
+const answers = await (await fetch('/check/answers.json')).json();
+async function exercise(id) {
+  const steps = answers.guided[id] ?? [];
+  for (const [i, step] of steps.entries()) {
+    await mentor(new RegExp(`いっしょに練習 ${i + 1} / ${steps.length}`));
+    if (step.code) await practise(async scope => { type('練習のコード', step.code, scope); await press('練習のテストを実行', scope); });
+    else if (step.line) await rehearse(step.line);
+    else {
+      await practise(scope => press(step.wrong, scope));
+      await practise(scope => press(step.right, scope));
+    }
+  }
+  if (steps.length) await mentor(/ここからは、自分の作業環境/);
+}
+async function report(id, right) {
+  for (const [name, value, on] of answers.forms[id][right ? 'right' : 'wrong']) {
+    const input = [...(await app('コードエディター')).querySelectorAll('input')].find(item => item.name === `${id}-${name}` && item.value === value);
+    if (input.checked !== on) { reach(input, value); input.click(); }
+  }
+  if (status()) throw new Error('報告書に記入できません: ' + status());
+}
+// 報告書・確認書でまとめる研修。足りない報告が差し戻され、読み込み直して合格する。
+const reported = (id, slot = '1') => [
+  [`${id}: 導入、実演、練習を終え、選び間違えた報告書が差し戻される`, async () => {
+    await load(slot);
+    await learn(id);
+    await exercise(id);
+    await report(id, false);
+    await returned(/./);
+  }],
+  [`${id}: ページを読み込み直し、報告書を直して合格し、振り返りに答える`, async () => {
+    await load(slot);
+    await openTask(id, '要修正');
+    await report(id, true);
+    await approve(id);
+    const option = (await app('社内チャット')).querySelector('.study-choice');
+    if (option) { reach(option, '振り返り').click(); await says('社内チャット', /その通り|もう一度考えて/); await save(); }
+  }],
+];
+// プログラムを書く業務。エディター、テスト、1行ずつの実行、Git を使う。
+const programmed = (id, slot = '1') => [
+  [`${id}: 導入と実演を終え、誤ったプログラムが差し戻される`, async () => {
+    await load(slot);
+    await learn(id);
+    await exercise(id);
+    const { path, wrong, git, conflict, mutants } = answers.code[id];
+    if (conflict) expectText(await shell('git merge main'), 'CONFLICT');
+    await rewrite(path, () => wrong);
+    const editor = windowOf('コードエディター');
+    await press('テストを実行（Ctrl+Enter）', editor);
+    await says('コードエディター', /公開テスト \d+ \/ \d+ 合格|読み取れませんでした/);
+    if (!mutants) {
+      await press('1行ずつ動かす', editor);
+      await says('コードエディター', /1 \/ \d+ 手目|動かせる行がありません|行目/);
+    }
+    if (git) await commit('途中の変更');
+    await returned(/./);
+  }],
+  [`${id}: ページを読み込み直し、直して記録し、合格する`, async () => {
+    await load(slot);
+    await openTask(id, '要修正');
+    const { path, right, git } = answers.code[id];
+    await rewrite(path, () => right);
+    await press('テストを実行（Ctrl+Enter）', windowOf('コードエディター'));
+    await says('コードエディター', /公開テストは例です/);
+    if (git) await commit('指摘を直す');
+    await approve(id);
+  }],
+];
+async function commit(message) {
+  const scope = await app('Git管理');
+  await press('① 変更を選ぶ（git add）', scope);
+  type('変更の説明（コミットメッセージ）', message, scope);
+  await press('② 変更を記録（git commit）', scope);
+  await says('Git管理', /変更はありません|nothing to commit|clean|コミットする変更/);
+}
+const networked = (id, slot) => [[`${id}: 直す前の構成が差し戻され、直した構成で合格する`, async () => {
+  await load(slot);
+  await openTask(id, '未着手');
+  await press('開始', windowOf('業務管理'));
+  const chat = await app('社内チャット');
+  if (named('説明を飛ばす', chat).length) await practise(scope => press('説明を飛ばす', scope));
+  await submit('提出');
+  await says('提出・レビュー', /評価 要修正/);
+  await save();
+  await fill('ネットワーク管理', '仮想ネットワーク構成（JSON）', () => answers.network[id], '構成を適用');
+  await approve(id);
+}]];
+
 const edited = (id, title, label, first, comments, fix, { apply, publicTest, look } = {}) => [
   [`${id}: 次の業務として開き、途中までの提出が差し戻される`, async () => {
     await load('1');
     const scope = await app('業務管理');
     await press('次に取り組む業務を開く', scope);
     expectText(document.querySelector('#desktop-task-badge').textContent, id);
-    await press('開始', scope);
+    await learn(id);
+    await exercise(id);
     await fill(title, label, first, apply);
     if (publicTest) {
-      await press('公開テスト', await app('提出・レビュー'));
-      expectText(status(), `公開テスト ${publicTest}`);
+      await press('提出の前に確かめる（公開テスト）', await app('提出・レビュー'));
+      await says('提出・レビュー', publicTest === '合格' ? /公開テストは合格/ : /公開テスト 要修正/);
     }
     await returned(...comments);
   }],
@@ -203,7 +327,7 @@ const CONFIG = '/work/site/config.txt';
 const teamwork = (mode, slot, prepare, finish) => [
   [`CT-08（${mode}）: 競合の練習を終え、承認前の統合を断られ、統合前の提出が差し戻される`, async () => {
     await prepare();
-    await demonstrate('CT-08', 11);
+    await demonstrate('CT-08');
     const write = text => practise(async scope => { type('練習用 menu.txt', text, scope); await press('練習ファイルへ書き込む', scope); });
     await rehearse('git switch -c feature/dinner');
     // 差分案 integration/training-ui.patch を当てたゲームでは、ファイルの内容が出て、書きかけの入力も残る。
@@ -216,7 +340,7 @@ const teamwork = (mode, slot, prepare, finish) => [
       type('練習用 menu.txt', '書きかけ', chat());
       await rehearse('git status');
       await showsFile('書きかけ');
-      await press('誘導ヒント', chat());
+      await press('ヒント', chat());
       await pause(50);
       await showsFile('書きかけ');
       await press('今の内容を開く', chat());
@@ -230,7 +354,7 @@ const teamwork = (mode, slot, prepare, finish) => [
     await write('朝=パン\n昼=カレーうどん\n夜=魚\n');
     await rehearse('git add .', 'git commit', 'git push');
     await practise(scope => press('練習 PR を作成', scope));
-    await mentor(/自主作業/);
+    await mentor(/ここからは、自分の作業環境/);
 
     await shell('git switch -c feature/color');
     await rewrite(CONFIG, text => text.replace('color=blue', 'color=green'));
@@ -256,7 +380,6 @@ const teamwork = (mode, slot, prepare, finish) => [
 ];
 
 // 共通研修の後。配属、専門研修、DB エンジニアの実務を、画面の操作だけで最後まで進める。
-const operation = name => text => JSON.stringify({ ...JSON.parse(text), operation: name });
 const choose = (label, value, scope) => {
   const control = reach(one([...scope.querySelectorAll('select')].filter(item => shown(item) && squash(item.closest('label').firstChild.textContent) === label), label), label);
   control.value = value;
@@ -272,20 +395,25 @@ const plansOf = id => PLANS[id] ?? [{ 実行案: '1' }, { 実行案: '0' }];
 const plan = async values => { const scope = await app('SQL管理'); for (const [label, value] of Object.entries(values)) choose(label, value, scope); return scope; };
 const DBE = ['01', '02', '03', '04', '05', '06', '07', '09', '10', '11', '12', '13', '14', '15'].map(number => 'DBE-' + number);
 const career = [
-  ...edited('CT-09', 'コードエディター', '作業領域', text => text, [/設定項目を確認/], operation('assert-boundaries')),
-  ...edited('CT-10', 'コードエディター', '作業領域', text => text, [/設定項目を確認/], operation('report-summary')),
+  ...programmed('CT-09'),
+  ...reported('CT-10'),
   ['配属: DB エンジニアを選び、専門研修に合格して、実務へ進む', async () => {
     await load('1');
     const scope = windowOf('業務管理');
     await press('次の段階へ', scope);
-    await press('データベースエンジニア', scope);
+    await says('業務管理', /入社のときの希望: データベースエンジニア/);
+    await saveTo('3');
+    await chooseSlot('1');
+    await press('データベースエンジニア', windowOf('業務管理'));
     await press('次の段階へ', scope);
-    await openTask('DBE-S01', '未着手');
-    await press('開始', scope);
-    await fill('コードエディター', '作業領域', operation('report-summary'));
-    await submit('提出');
-    await says('提出・レビュー', /評価 合格/);
-    await press('次の段階へ', await app('業務管理'));
+    await save();
+  }],
+  ...reported('DBE-D01'),
+  ...reported('DBE-S01'),
+  ['DB エンジニア: 実務へ進む', async () => {
+    await load('1');
+    const scope = await app('業務管理');
+    await press('次の段階へ', scope);
     if ([...scope.querySelectorAll('button')].some(item => item.textContent.startsWith('DBE-08'))) throw new Error('公開を保留している DBE-08 が出ています');
     await save();
   }],
@@ -297,6 +425,7 @@ const career = [
     if (next && !['DBE-11', 'DBE-13'].includes(id)) await openTask(next, '未解放');
     await openTask(id, '未着手');
     await press('開始', windowOf('業務管理'));
+    await app('SQL管理');
     await press('選択したSQLを実行', await plan({ ...right, ...wrong }));
     await says('SQL管理', /SQL 実行結果 /);
     await submit('提出');
@@ -449,6 +578,29 @@ const practiceStages = [
   }],
 ];
 
+// ほかの2職種。共通研修を終えた保存（スロット3）から、正式な順番で最後の業務まで進める。
+const other = (role, name, training, work, prefix) => [
+  [`配属: 共通研修を終えた保存から、${name}を選ぶ`, async () => {
+    await load('3');
+    await chooseSlot('2');
+    await press(name, windowOf('業務管理'));
+    await press('次の段階へ', windowOf('業務管理'));
+    await save();
+  }],
+  ...training,
+  [`${name}: 実務へ進む`, async () => {
+    await load('2');
+    await press('次の段階へ', windowOf('業務管理'));
+    await openTask(`${prefix}-15`, '未解放');
+    await save();
+  }],
+  ...Array.from({ length: 15 }, (_, i) => work(`${prefix}-${String(i + 1).padStart(2, '0')}`)).flat(),
+  [`${name}: 15 件の基本業務が承認され、プロ業務の段階を終える`, async () => {
+    await load('2');
+    await says('業務管理', /すべての基本業務が承認されました/);
+  }],
+];
+
 const STAGES = [
   ['CT-01: 新規ゲームから、実演、誘導練習を終え、移動し忘れた提出が差し戻される', async () => {
     await newGame('新規ゲーム', '1');
@@ -456,13 +608,13 @@ const STAGES = [
     await openTask('CT-08', '未解放');
     await says('業務管理', /先に「CT-07/);
     if (named('開始', windowOf('業務管理')).length) throw new Error('未解放の業務を始められます');
-    await demonstrate('CT-01', 6);
+    await learn('CT-01');
     await rehearse('cd desc');
     await mentor(/見つからない/);
     await rehearse('cd desk', 'mv photo.txt ../box');
     await mentor(/mv は移動/);
     await rehearse('cp ../box/photo.txt .', 'mv letter.txt ../box', 'rm junk.tmp', 'cp ../box/plan.txt.bak plan.txt');
-    await mentor(/自主作業/);
+    await mentor(/ここからは、自分の作業環境/);
     expectText(await shell('mkdir documents/2026', 'cp inbox/report.txt inbox/minutes.txt documents/2026', 'cp inbox/budget.csv backup', 'ls documents/2026'), 'report.txt');
     await returned(/report\.txt が inbox にも残って/, /old\.tmp が残って/);
   }],
@@ -474,7 +626,7 @@ const STAGES = [
   }],
   ['CT-02: 実演、誘導練習を終え、余計な行・ファイル・権限の提出が差し戻される', async () => {
     await load('1');
-    await demonstrate('CT-02', 5);
+    await demonstrate('CT-02');
     await rehearse('cat /srv/demo/web.log > error.txt');
     await mentor(/関係のない行/);
     await rehearse('grep ERROR /srv/demo/web.log > error.txt', 'cat error.txt');
@@ -482,7 +634,7 @@ const STAGES = [
     await rehearse('cp /srv/demo/conf/old/b.conf .', 'chmod 777 /srv/demo/start.sh');
     await mentor(/危険/);
     await rehearse('chmod 744 /srv/demo/start.sh', 'chmod 600 /srv/demo/night.log');
-    await mentor(/自主作業/);
+    await mentor(/ここからは、自分の作業環境/);
     expectText(await shell('grep -v INFO /srv/app/logs/app.log > errors.txt', 'cp -r /srv/app/conf review', 'chmod 777 /srv/app/scripts/backup.sh', 'ls review'), 'mail.conf');
     await returned(/ERROR を含む行/, /debug=false/, /backup\.sh の権限/);
   }],
@@ -492,10 +644,9 @@ const STAGES = [
     await shell('grep ERROR /srv/app/logs/app.log > errors.txt', 'rm review/mail.conf', 'chmod 744 /srv/app/scripts/backup.sh');
     await approve('CT-02');
   }],
-  ...edited('CT-03', 'コードエディター', '作業領域', text => text, [/公開テストの不合格ケース case-1/], text => text.replace('keep-name', 'trim-name'), { publicTest: '要修正' }),
-  // 文字としての並べ替えは、1桁の数だけの公開ケースでは合ってしまう。
-  ...edited('CT-04', 'コードエディター', '作業領域', text => text, [/非公開ケースにも不合格/], text => text.replace('sort-text', 'sort-numeric'), { publicTest: '合格' }),
-  ...edited('CT-05', 'ネットワーク管理', '仮想ネットワーク構成（JSON）', change(({ devices }) => { devices['PC-TRAIN'].gateway = '192.168.1.1'; }), [/公開テストの不合格ケース dns/],
+  ...programmed('CT-03'),
+  ...programmed('CT-04'),
+  ...edited('CT-05', 'ネットワーク管理', '仮想ネットワーク構成（JSON）', change(({ devices }) => { devices['PC-TRAIN'].gateway = '192.168.1.1'; }), [/不合格の項目 .*DNS/],
     change(({ devices }) => { devices['PC-TRAIN'].dnsServer = '192.168.1.53'; }), { apply: '構成を適用', look: async scope => {
       await press('仮想パケットを追跡', scope);
       await says('ネットワーク管理', /1\/\d+ PC-TRAIN/);
@@ -505,20 +656,20 @@ const STAGES = [
     } }),
   ['CT-06: 実演、誘導練習を終え、社員のいない部署が抜ける集計が差し戻される', async () => {
     await load('1');
-    await demonstrate('CT-06', 6);
+    await demonstrate('CT-06');
     const choose = sql => practise(scope => press(sql, scope));
     await choose('SELECT title, price FROM books WHERE price < 3000 ORDER BY price');
-    await mentor(/誘導練習 1\/3/);
+    await mentor(/いっしょに練習 1 \/ 3/);
     await choose('SELECT title, price FROM books WHERE price <= 3000 ORDER BY price');
-    await mentor(/誘導練習 2\/3/);
+    await mentor(/いっしょに練習 2 \/ 3/);
     await choose("SELECT b.title FROM books b JOIN shelves s ON b.shelf_id = s.shelf_id WHERE s.place = '1階'");
-    await mentor(/誘導練習 3\/3/);
+    await mentor(/いっしょに練習 3 \/ 3/);
     await choose('SELECT s.place, COUNT(b.book_id) AS book_count FROM shelves s LEFT JOIN books b ON s.shelf_id = b.shelf_id GROUP BY s.shelf_id, s.place');
-    await mentor(/自主作業/);
+    await mentor(/ここからは、自分の作業環境/);
     await fill('SQL管理', '作業領域', () => JSON.stringify({ ...SQL, aggregate: SQL.aggregate.replace('LEFT JOIN', 'JOIN') }, null, 2));
     // 今のゲームは、用意した形の検索だけを動かす。結果の誤りではなく、形の違いとして断られる。
     // 差分案 integration/free-query.patch を当てたゲームは、結果で判定し、違う所を言葉で伝える。
-    await returned(/UNSUPPORTED_QUERY_FORM|社員のいない部署も、0 人/, /公開テストの不合格ケース aggregate/);
+    await returned(/UNSUPPORTED_QUERY_FORM|社員のいない部署も、0 人/, /不合格の項目 .*aggregate/);
     progress.freeQuery = !/UNSUPPORTED_QUERY_FORM/.test((await app('提出・レビュー')).innerText);
   }],
   ['CT-06: ページを読み込み直し、保存の続きから直して合格する', async () => {
@@ -527,13 +678,13 @@ const STAGES = [
     const answer = aggregate => fill('SQL管理', '作業領域', text => JSON.stringify({ ...JSON.parse(text), aggregate }, null, 2));
     if (progress.freeQuery) {
       await answer('WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT x FROM n');
-      await press('公開テスト', await app('提出・レビュー'));
-      expectText(status(), 'UNSUPPORTED_QUERY_FORM');
+      await press('提出の前に確かめる（公開テスト）', await app('提出・レビュー'));
+      await says('提出・レビュー', /使えない書き方|UNSUPPORTED/);
     }
     await answer(progress.freeQuery ? SQL.aggregate.replace('GROUP BY d.department_id, d.name', 'GROUP BY d.department_id') : SQL.aggregate);
     await approve('CT-06');
   }],
-  ...edited('CT-07', 'ネットワーク管理', '仮想ネットワーク構成（JSON）', close('ALLOW-TELNET-23'), [/公開テストの不合格ケース db/, /DBポートが開放/], close('ALLOW-DB-5432'), { apply: '構成を適用' }),
+  ...edited('CT-07', 'ネットワーク管理', '仮想ネットワーク構成（JSON）', close('ALLOW-TELNET-23'), [/不合格の項目/, /DBポートが開放/], close('ALLOW-DB-5432'), { apply: '構成を適用' }),
   ...teamwork('通常の進行', '1', () => load('1'), async () => {
     const scope = await app('業務管理');
     await says('業務管理', /承認済み 8 \/ 10/);
@@ -543,6 +694,8 @@ const STAGES = [
   ...teamwork('技術検証モード', '2', () => newGame('技術検証を開始', '2')),
   ...career,
   ...practiceStages,
+  ...other('programmer', 'プログラマー', [...reported('PG-D01', '2'), ...programmed('PG-S01', '2')], id => programmed(id, '2'), 'PG'),
+  ...other('network', 'ネットワークエンジニア', [...reported('NE-D01', '2'), ...reported('NE-S01', '2')], id => networked(id, '2'), 'NE'),
 ];
 
 const [name, stage] = STAGES[progress.at];

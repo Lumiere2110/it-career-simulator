@@ -1,0 +1,34 @@
+// 画面の確認で入力する答え。ゲームは配信しない。
+import { codePath } from '../../../programmer/code/workspace.mjs';
+import { buildCatalog } from '../../../../test/support/catalog.mjs';
+import { ANSWERS } from '../../../../test/support/code-answers.mjs';
+import { solutions } from '../../../../test/support/network-answers.mjs';
+import { STUDY } from '../../../content/study.mjs';
+
+export async function answers() {
+  const { forms, code } = (await buildCatalog()).practical;
+  const guided = {
+    'CT-03': [{ code: 'function add(input) { return input.a + input.b; }' }, { code: "function judge(input) { return input.score >= 80 ? '合格' : 'もう一度'; }" }],
+    'CT-04': [{ code: 'function sum(input) { let total = 0; for (const price of input.items) { total += price; } return total; }' }, { code: 'function byLength(input) { return input.names.sort((a, b) => a.length - b.length); }' }],
+    'CT-09': [{ code: 'function soldOut(input) { return input.items.filter(item => item.stock === 0).map(item => item.name); }' }],
+    'PG-S01': [{ code: 'function withShipping(input) { return input.total >= 3000 ? input.total : input.total + 400; }' }],
+  };
+  const lines = { 'CT-05': ['ping 192.168.2.10', null, 'nslookup portal.train.local'], 'CT-07': ['tcp-check 10.77.2.10 5432'] };
+  for (const [id, lesson] of Object.entries(STUDY)) {
+    if (lesson.guided) guided[id] = lesson.guided.map((step, i) => step.options
+      ? { right: step.options.find(item => item[1])[0], wrong: step.options.find(item => !item[1])[0] } : { line: lines[id][i] });
+  }
+  return {
+    guided, network: solutions,
+    forms: Object.fromEntries([...forms].map(([id, form]) => {
+      const list = (field, wanted) => field.options.map(([value]) => [field.id, value, wanted.includes(value)]).sort((a, b) => a[2] - b[2]).filter(item => field.type === 'many' || item[2]);
+      const right = form.fields.flatMap(field => list(field, field.type === 'many' ? field.need : field.right.slice(0, 1)));
+      const [first, ...rest] = form.fields;
+      const bad = first.type === 'one' ? list(first, [first.options.find(([value]) => !first.right.includes(value))[0]]) : list(first, first.need.slice(1));
+      return [id, { right, wrong: [...bad, ...rest.flatMap(field => list(field, field.type === 'many' ? field.need : field.right.slice(0, 1)))] }];
+    })),
+    code: Object.fromEntries([...code].map(([id, { spec }]) => [id, {
+      path: codePath(spec), right: ANSWERS[id].right[0] + '\n', wrong: ANSWERS[id].wrong[0] + '\n', git: Boolean(spec.repository), conflict: Boolean(spec.conflict), mutants: Boolean(spec.mutants),
+    }])),
+  };
+}
