@@ -146,6 +146,12 @@ export async function runProductionOfficeContract({ navigate, evaluate, preload,
             renderMs: Math.round(sample.renderMs),
             bufferUploads: sample.groups.geometry?.byMethod.bufferData?.calls ?? 0,
             drawCalls: sample.groups.draws?.calls ?? 0,
+            shadowMs: Math.round(sample.shadowMs),
+            colorSubmitMs: Math.round(sample.colorSubmitMs),
+            syncWebGLMs: Math.round(Object.values(sample.groups).reduce((total, group) => total + group.ms, 0)),
+            slowWebGLMethods: Object.values(sample.groups).flatMap(group => Object.entries(group.byMethod))
+              .sort((a, b) => b[1].ms - a[1].ms).slice(0, 4)
+              .map(([name, data]) => [name, Math.round(data.ms)]),
           }));
           return;
         }
@@ -211,21 +217,26 @@ export function installOfficeWebGLProbe() {
     draws: ['drawElements', 'drawElementsInstanced', 'drawArrays', 'drawArraysInstanced', 'clear'],
   };
   let first;
-  for (const [group, methods] of Object.entries(groups)) {
-    for (const name of methods) {
-      const proto = WebGL2RenderingContext.prototype;
-      const original = proto[name];
-      if (typeof original !== 'function') continue;
-      proto[name] = function (...args) {
-        if (first || this.canvas.id !== 'office-canvas') return original.apply(this, args);
-        const start = performance.now();
-        try {
-          return original.apply(this, args);
-        } finally {
-          calls.push({ group, name, start, duration: performance.now() - start });
-        }
-      };
+  const categories = new Map(Object.entries(groups).flatMap(([group, methods]) => methods.map(name => [name, group])));
+  const contextPrototype = WebGL2RenderingContext.prototype;
+  const methods = new Set();
+  for (let proto = contextPrototype; proto && proto !== Object.prototype; proto = Object.getPrototypeOf(proto)) {
+    for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(proto))) {
+      if (name !== 'constructor' && typeof descriptor.value === 'function') methods.add(name);
     }
+  }
+  for (const name of methods) {
+    const original = contextPrototype[name];
+    const group = categories.get(name) ?? 'other';
+    contextPrototype[name] = function (...args) {
+      if (first || this.canvas.id !== 'office-canvas') return original.apply(this, args);
+      const start = performance.now();
+      try {
+        return original.apply(this, args);
+      } finally {
+        calls.push({ group, name, start, duration: performance.now() - start });
+      }
+    };
   }
   window.readOfficeWebGLProbe = () => {
     first ??= performance.getEntriesByName('office-first-render').at(-1);
@@ -240,6 +251,12 @@ export function installOfficeWebGLProbe() {
       method.calls++;
       method.ms += duration;
     }
-    return { renderMs: first.duration, groups: summaries };
+    const duration = name => performance.getEntriesByName(name).at(-1)?.duration ?? 0;
+    return {
+      renderMs: first.duration,
+      shadowMs: duration('office-first-shadow'),
+      colorSubmitMs: duration('office-first-color-submit'),
+      groups: summaries,
+    };
   };
 }

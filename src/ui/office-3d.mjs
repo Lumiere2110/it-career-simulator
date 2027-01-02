@@ -131,6 +131,8 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
 
   const raycaster = new THREE.Raycaster();
   const centerNdc = new THREE.Vector2(0, 0);
+  const aimTargets = [...env.occluders, ...env.interactables];
+  const aimHits = [];
 
   // パフォーマンス計測（Phase 11 / 12 報告用）
   const frameStats = {
@@ -316,11 +318,11 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
     raycaster.far = PLAYER_CONFIG.interactDistance;
 
     // 閉じたドアのリーフ＋壁を遮蔽物に含め、壁越しの誤操作を完全防止
-    const targets = [...env.occluders, ...env.interactables];
-    const hits = raycaster.intersectObjects(targets, false);
+    aimHits.length = 0;
+    raycaster.intersectObjects(aimTargets, false, aimHits);
     let found = null;
-    if (hits.length > 0) {
-      const first = hits[0];
+    if (aimHits.length > 0) {
+      const first = aimHits[0];
       const meta = first.object.userData?.interactMeta;
       if (meta) {
         const limit = meta.kind === 'door' ? PLAYER_CONFIG.doorInteractDistance : PLAYER_CONFIG.interactDistance;
@@ -347,7 +349,8 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
       const isOpen = env.doors.get(target.doorId).isOpen;
       actionText = isOpen ? `${target.label}を閉める` : `${target.label}を開ける`;
     }
-    promptEl.textContent = `${keyLbl}：${actionText}`;
+    const text = `${keyLbl}：${actionText}`;
+    if (promptEl.textContent !== text) promptEl.textContent = text;
     promptEl.classList.remove('hidden');
   }
 
@@ -620,6 +623,44 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
   performance.measure('office-setup', { start: initStart, end: performance.now() });
 
 
+  function renderFirstFrame() {
+    const start = performance.now();
+    let inShadowPass = false;
+    let shadowMs = 0;
+    let colorSubmitMs = 0;
+    const shadowRender = renderer.shadowMap.render;
+    const submit = renderer.renderBufferDirect;
+    renderer.shadowMap.render = function (...args) {
+      const shadowStart = performance.now();
+      inShadowPass = true;
+      try {
+        return shadowRender.apply(this, args);
+      } finally {
+        shadowMs += performance.now() - shadowStart;
+        inShadowPass = false;
+      }
+    };
+    renderer.renderBufferDirect = function (...args) {
+      if (inShadowPass) return submit.apply(this, args);
+      const submitStart = performance.now();
+      try {
+        return submit.apply(this, args);
+      } finally {
+        colorSubmitMs += performance.now() - submitStart;
+      }
+    };
+    try {
+      renderer.render(scene, camera);
+    } finally {
+      renderer.shadowMap.render = shadowRender;
+      renderer.renderBufferDirect = submit;
+    }
+    performance.measure('office-first-render', { start, end: performance.now() });
+    // Wall-clock time on the JS thread. These measurements do not wait for the GPU.
+    performance.measure('office-first-shadow', { start, duration: shadowMs });
+    performance.measure('office-first-color-submit', { start, duration: colorSubmitMs });
+  }
+
   let prevNow = performance.now();
   function loop(now) {
     if (disposed) return;
@@ -654,11 +695,8 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
     updateAimedTarget();
     audio.updateSpatial(player.x, player.z);
 
-    const renderStart = performance.now();
-    renderer.render(scene, camera);
-    if (frameStats.framesRendered === 0) {
-      performance.measure('office-first-render', { start: renderStart, end: performance.now() });
-    }
+    if (frameStats.framesRendered === 0) renderFirstFrame();
+    else renderer.render(scene, camera);
 
     const frameMs = performance.now() - t0;
     frameStats.framesRendered += 1;
