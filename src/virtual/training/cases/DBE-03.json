@@ -130,7 +130,7 @@
       "setup": [
         "CREATE TABLE entries (row_no INTEGER PRIMARY KEY, email TEXT, name TEXT, birth_on TEXT, joined_on TEXT NOT NULL, points INTEGER NOT NULL);",
         "INSERT INTO entries VALUES (1, NULL, 'A', NULL, '2026-01-01', 0), (2, NULL, 'B', NULL, '2026-01-01', 0), (3, '', 'C', NULL, '2026-01-01', 0), (4, ' ', 'D', NULL, '2026-01-01', 0),",
-        "  (5, 'X@example.test', 'E', NULL, '2026-01-01', 0), (6, 'x@example.test', 'F', NULL, '2026-01-01', 0), (7, 'x@EXAMPLE.test', 'G', NULL, '2026-01-01', 0), (8, 'b@example.test', NULL, NULL, '2026-01-01', 0), (9, 'B@example.test', 'I', NULL, '2026-01-01', 0);"
+        "  (5, 'X@example.test', 'E', NULL, '2026-01-01', 0), (6, 'x@example.test', 'F', NULL, '2026-01-01', 0), (7, 'x@EXAMPLE.test', 'G', NULL, '2026-01-01', 0), (8, 'b@example.test', NULL, NULL, '2026-01-01', 0), (9, 'B@example.test', 'I', NULL, '2026-01-01', 0), (10, ' b@example.test', 'J', NULL, '2026-01-01', 0), (11, 'b@example.test', 'K', NULL, '2026-01-01', 0), (12, ' ', 'L', NULL, '2026-01-01', 0);"
       ],
       "checks": [
         {
@@ -142,7 +142,7 @@
           "rows": [
             [
               "b@example.test",
-              2
+              4
             ],
             [
               "x@example.test",
@@ -152,7 +152,7 @@
           "options": {
             "rowOrder": true
           },
-          "feedback": "空欄のメールアドレスは重複に数えません。3行以上の重複も確かめてください。"
+          "feedback": "空欄のメールアドレスは重複に数えません。3行以上の重複と、email の順の並びも確かめてください。"
         }
       ]
     },

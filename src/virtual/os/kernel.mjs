@@ -107,10 +107,14 @@ function login(state, shell, name, { home = true } = {}) {
 function create(state, scenario, services) {
   const definition = scenario.system;
   const clock = parseTime(definition.time ?? '2027-01-04 09:00:00');
+  // uid を省いた利用者には、書いた順に 1000 から番号を付ける。
+  const given = definition.users ?? [{ name: 'trainee', groups: ['sudo'] }];
+  let nextUid = 999;
+  const numbered = given.map(user => { if (user.uid !== undefined) return user; do nextUid += 1; while (given.some(item => item.uid === nextUid)); return { ...user, uid: nextUid }; });
   const users = [
     { name: 'root', uid: 0, gid: 0, groups: [], home: '/root', shell: '/bin/bash' },
     { name: 'daemon', uid: 1, gid: 1, groups: [], home: '/usr/sbin', shell: '/usr/sbin/nologin' },
-    ...(definition.users ?? [{ name: 'trainee', uid: 1000, groups: ['sudo'] }]),
+    ...numbered,
   ].map(user => ({ lock: 'x', comment: '', home: `/home/${user.name}`, shell: '/bin/bash', gid: user.uid, groups: [], ...user }));
   const groups = [{ name: 'adm', gid: 4 }, { name: 'sudo', gid: 27 }, { name: 'www-data', gid: 33 }, ...(definition.groups ?? [])].map(group => ({ members: [], ...structuredClone(group) }));
   for (const user of users) {
@@ -207,8 +211,16 @@ function run(state, scenario, line, services) {
 const eventHits = (state, { event, target, user }) => state.system.events.filter(item => item.kind === event && (target === undefined || item.target === target) && (user === undefined || item.user === user));
 
 // cloneState と services は runtime が渡す。判定のための操作は複製の上で行い、元の状態は変えない。
-function checksFor({ cloneState, scenario, services, judge }) {
+function checksFor({ cloneState, scenario, services, judge, initial }) {
+  let start = null;
   return {
+    // 教材の開始時と比べて、roots の外の内容・権限・所有者が変わっていないこと。プログラムが書くログは除く。
+    only_changed_within: (state, { roots }) => {
+      start ??= initial();
+      const skipped = [...roots, '/tmp', '/var/tmp', ...Object.values(scenario.system.programs ?? {}).map(program => program.log).filter(Boolean)];
+      const view = node => node && JSON.stringify([node.type, node.mode, node.uid, node.gid, node.text ?? null, node.target ?? null]);
+      return [...new Set([...start.nodes.keys(), ...state.nodes.keys()])].every(path => skipped.some(root => isWithin(root, path)) || view(start.nodes.get(path)) === view(state.nodes.get(path)));
+    },
     owner_equals: (state, { path, owner }) => { const node = state.nodes.get(path); return Boolean(node) && `${userName(state, node.uid)}:${groupName(state, node.gid)}` === owner; },
     link_resolves: (state, { path, target }) => state.nodes.get(path)?.type === 'symlink' && asUser(state, { name: 'root', uid: 0, gid: 0, groups: [0] }, () => resolvePath(state, path).path) === target,
     // その利用者が、新しくログインしたときに使えるか。access は 'r' 'w' 'x' か、全部が要る組（'rw' など）。

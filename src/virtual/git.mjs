@@ -1286,7 +1286,7 @@ function createRepository(state, name, args, { remotes = {} } = {}) {
 // 同僚の操作。教材の git.events を、対応する操作が成功した直後に1度だけ、リモートへ反映する。
 //   { id, after: 'commit' | 'push' | 'fetch' | …, branch, count, actions: [{ commit: { branch, from, author, message, files } } | { pull } | { merge: 番号 } | { tag }] }
 // files の null は削除。乱数や時刻を使わないので、同じ操作をすれば必ず同じ結果になる。
-function runEvents(state, name, { events = [] } = {}) {
+export function runEvents(state, name, { events = [] } = {}) {
   const { git } = state;
   for (const event of events) {
     if (!git?.remote || event.after !== name || git.extra?.fired.includes(event.id) || (event.branch && git.head.branch !== event.branch) || (event.needs && !git.extra?.fired.includes(event.needs)) || (event.count ?? 0) > git.commitNumber) continue;
@@ -1328,7 +1328,8 @@ export function runGit(state, args, setting = {}) {
 
 const findPull = (git, number) => git.remote?.pulls.find(pull => pull.number === number);
 
-export function openPull(state, { title, body = '', source, target }) {
+// author は同僚が出した PR のときだけ付ける。
+export function openPull(state, { title, body = '', source, target, author }) {
   const { git } = state;
   if (!git?.remote) return fail('NO_REMOTE');
   if (typeof title !== 'string' || title.trim() === '' || typeof body !== 'string') return fail('INVALID_ARGUMENT', 'title');
@@ -1339,7 +1340,7 @@ export function openPull(state, { title, body = '', source, target }) {
     return fail('ALREADY_EXISTS', source);
   }
   if (ancestorsOf(git, to).has(from)) return fail('NOTHING_TO_MERGE', source);
-  const pull = { number: git.remote.pulls.length + 1, title, body, source, target, status: 'open', reviews: [] };
+  const pull = { number: git.remote.pulls.length + 1, title, body, source, target, status: 'open', reviews: [], ...(author && { author }) };
   git.remote.pulls.push(pull);
   return ok({ data: { number: pull.number } });
 }
@@ -1355,6 +1356,30 @@ export function reviewPull(state, number, findings, reviewer) {
   };
   pull.reviews.push(review);
   return ok({ data: { review } });
+}
+
+// PR の差分。元のブランチと分かれたところからの変更だけを返す。
+export function pullDiff(state, number) {
+  const { git } = state;
+  const pull = git?.remote && findPull(git, number);
+  if (!pull) return fail('NOT_FOUND', String(number));
+  const [from, to] = [pull.source, pull.target].map(name => git.remote.branches.get(name));
+  const [before, after] = [baseTree(git, to, from), treeOf(git, from)];
+  const files = changedPaths(before, after).map(path => ({ path, name: relative(git, path), change: compare(before.get(path), after.get(path)), diff: unifiedDiff(relative(git, path), before.get(path), after.get(path)) }));
+  return ok({ data: { number, head: from, files, conflicts: [...mergeTrees(git, to, from, { ours: pull.target, theirs: pull.source }).conflicts.keys()] } });
+}
+
+// 利用者が、同僚の PR をレビューする。コメントがなければ承認、あれば修正の依頼になる。
+export function submitReview(state, number, comments) {
+  const { git } = state;
+  const pull = git?.remote && findPull(git, number);
+  if (!pull) return fail('NOT_FOUND', String(number));
+  if (pull.status !== 'open' || (pull.author ?? state.user) === state.user) return fail('REFUSED', String(number));
+  const tree = treeOf(git, git.remote.branches.get(pull.source));
+  const valid = Array.isArray(comments) && comments.length <= 50 && comments.every(item => typeof item?.comment === 'string' && item.comment.trim() && item.comment.length <= 2000
+    && (item.path === undefined || tree.has(item.path)) && (item.line === undefined || (item.path && Number.isInteger(item.line) && item.line >= 1 && item.line <= toLines(tree.get(item.path)).length)));
+  if (!valid) return fail('INVALID_ARGUMENT', 'comments');
+  return reviewPull(state, number, comments.map(({ comment, path, line }, i) => ({ id: `comment-${i + 1}`, comment, ...(path && { path }), ...(line && { line }) })), state.user);
 }
 
 export function mergePull(state, number) {

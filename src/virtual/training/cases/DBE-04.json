@@ -307,6 +307,41 @@
               ]
             },
             {
+              "id": "no-email",
+              "sql": "INSERT INTO customers (customer_id, email, name) VALUES (99, NULL, 'x')",
+              "expect": [
+                "NOT_NULL_VIOLATION"
+              ]
+            },
+            {
+              "id": "product-name",
+              "sql": "INSERT INTO products (product_code, name, unit_price) VALUES ('P-99', NULL, 1)",
+              "expect": [
+                "NOT_NULL_VIOLATION"
+              ]
+            },
+            {
+              "id": "ordered-on",
+              "sql": "INSERT INTO orders (order_id, ordered_on, customer_id) SELECT 99, NULL, min(customer_id) FROM customers",
+              "expect": [
+                "NOT_NULL_VIOLATION"
+              ]
+            },
+            {
+              "id": "item-product",
+              "sql": "INSERT INTO order_items (order_id, line_no, product_code, quantity) VALUES (1, 9, NULL, 1)",
+              "expect": [
+                "NOT_NULL_VIOLATION"
+              ]
+            },
+            {
+              "id": "item-quantity",
+              "sql": "INSERT INTO order_items (order_id, line_no, product_code, quantity) VALUES (1, 9, 'P-01', NULL)",
+              "expect": [
+                "NOT_NULL_VIOLATION"
+              ]
+            },
+            {
               "id": "valid",
               "sql": "INSERT INTO order_items (order_id, line_no, product_code, quantity) VALUES (2, 2, 'P-02', 1)",
               "expect": [

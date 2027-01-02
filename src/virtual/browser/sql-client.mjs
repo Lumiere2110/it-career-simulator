@@ -62,6 +62,8 @@ export function createSqlClient({ workerUrl, wasmUrl, timeout = 5000, evaluateTi
 
   return {
     reset: enqueue('reset'), execute: enqueue('execute'), schema: enqueue('schema'), er: enqueue('er'),
+    // workbench-worker.mjs の操作など、上にない名前で呼ぶとき
+    call: (method, ...args) => enqueue(method)(...args),
     dump: enqueue('dump'), restore: enqueue('restore'), evaluate: enqueue('evaluate'),
     close() { closed = true; stop(); },
   };

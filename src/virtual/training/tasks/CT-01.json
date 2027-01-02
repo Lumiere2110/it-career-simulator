@@ -50,7 +50,9 @@
       "files": {
         "/home/trainee/desk/letter.txt": "お礼状の下書き\n",
         "/home/trainee/desk/photo.txt": "記念写真の説明\n",
-        "/home/trainee/desk/junk.tmp": "temporary\n"
+        "/home/trainee/desk/junk.tmp": "temporary\n",
+        "/home/trainee/desk/plan.txt": "予定表（書きかけで壊れた版）\n",
+        "/home/trainee/box/plan.txt.bak": "予定表（正しい版）\n"
       }
     },
     "demo": [
@@ -183,6 +185,35 @@
           ]
         },
         "praise": "消すときは、いつも名前を確かめてからね。"
+      },
+      {
+        "id": "recover-plan",
+        "prompt": "実は、desk の plan.txt を上書きして壊してしまったんだ。box に控えの plan.txt.bak がある。中を見比べてから、desk の plan.txt を正しい内容に戻してみて。控えも残しておいてね。",
+        "hint": "cat plan.txt ../box/plan.txt.bak で見比べます。cp ../box/plan.txt.bak plan.txt で戻せます。",
+        "done": {
+          "kind": "all",
+          "conditions": [
+            {
+              "kind": "file_text_equals",
+              "path": "/home/trainee/desk/plan.txt",
+              "text": "予定表（正しい版）\n"
+            },
+            {
+              "kind": "file_exists",
+              "path": "/home/trainee/box/plan.txt.bak"
+            }
+          ]
+        },
+        "mistakes": [
+          {
+            "when": {
+              "kind": "path_absent",
+              "path": "/home/trainee/box/plan.txt.bak"
+            },
+            "say": "控えがなくなったね。mv だと控えは残らないよ。cp で box に plan.txt.bak を作り直しておこう。"
+          }
+        ],
+        "praise": "失敗しても、控えがあれば戻せる。大事なファイルは、変える前にコピーを取ろう。"
       }
     ]
   },
