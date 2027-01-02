@@ -22,7 +22,11 @@ for (const name of ['index', 'prog-variables-ref', 'algo-binary-search', 'git-br
   const path = 'assets/ui/visual-lessons/' + name + '.json';
   routes.set('/' + path, [path, 'application/json; charset=utf-8']);
 }
+routes.set('/src/ui/vendor/THREE-LICENSE.txt', ['src/ui/vendor/THREE-LICENSE.txt', 'text/plain; charset=utf-8']);
 const modules = [
+  'src/ui/vendor/three.core.min.mjs', 'src/ui/vendor/three.module.min.mjs',
+  'src/ui/office3d/config.mjs', 'src/ui/office3d/textures.mjs', 'src/ui/office3d/models.mjs',
+  'src/ui/office3d/npc.mjs', 'src/ui/office3d/audio.mjs', 'src/ui/office3d/settings-ui.mjs',
   'src/ui/visual-learning/catalog.mjs', 'src/ui/visual-learning/schema.mjs',
   'src/ui/visual-learning/engine.mjs', 'src/ui/visual-learning/renderer.mjs',
   'src/ui/career-shell.mjs', 'src/ui/office-3d.mjs', 'src/ui/window-manager.mjs', 'src/ui/mentor-demo.mjs',

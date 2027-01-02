@@ -19,22 +19,7 @@ export function validDesktopLayout(raw) {
   return { openApps, focusedId: openApps.includes(raw.focusedId) ? raw.focusedId : 'tasks', geometry };
 }
 
-const preferenceKey = 'it-career-simulator.office-preferences.v1';
-
-function readReducedMotion() {
-  try {
-    const value = JSON.parse(window.localStorage.getItem(preferenceKey));
-    return value?.version === 1 && typeof value.reducedMotion === 'boolean' ? value.reducedMotion : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function createCanvasOffice(canvas, callbacks) {
-  return canvas.getContext('2d') ? createProductionOffice3D(canvas, callbacks) : null;
-}
-
-export function createOfficeShell({ root, getContext, createOffice = createCanvasOffice }) {
+export function createOfficeShell({ root, getContext, createOffice = createProductionOffice3D }) {
   const titleHost = byId('title-game');
   const panels = new Map();
   let mode = 'title';
@@ -144,6 +129,7 @@ export function createOfficeShell({ root, getContext, createOffice = createCanva
         if (obj.kind === 'rack' || obj.kind === 'netlab') wm.openApp('network');
         if (obj.kind === 'whiteboard') wm.openApp('docs');
       },
+      onSettingsChange: next => { byId('office-low-motion').checked = next.reducedMotion; },
       getStatus: () => {
         const task = getContext()?.task;
         return { objectiveRoomId: task?.phase === 'common' ? 'training_room' : 'player_desk',
@@ -157,6 +143,16 @@ export function createOfficeShell({ root, getContext, createOffice = createCanva
     byId('office-stage').classList.add('hidden');
     byId('office-fallback').classList.remove('hidden');
   }
+  const topbarRight = byId('office-open-pc')?.parentElement;
+  if (topbarRight && office) {
+    const settingsBtn = document.createElement('button');
+    settingsBtn.type = 'button';
+    settingsBtn.className = 'btn btn-secondary';
+    settingsBtn.id = 'office-settings-btn';
+    settingsBtn.textContent = '⚙ 3D設定';
+    settingsBtn.onclick = () => office.openSettings();
+    topbarRight.insertBefore(settingsBtn, byId('office-mentor'));
+  }
   for (const facility of OFFICE_FACILITIES) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -168,16 +164,9 @@ export function createOfficeShell({ root, getContext, createOffice = createCanva
     byId('office-room-pills').append(button);
   }
   const settings = byId('office-low-motion');
-  settings.checked = readReducedMotion() ?? office?.getSettings().reducedMotion ?? false;
-  office?.updateSettings({ reducedMotion: settings.checked });
-  settings.onchange = () => {
-    office?.updateSettings({ reducedMotion: settings.checked });
-    try {
-      window.localStorage.setItem(preferenceKey, JSON.stringify({ version: 1, reducedMotion: settings.checked }));
-    } catch {
-      // The current preference still applies when browser storage is unavailable.
-    }
-  };
+  settings.checked = office?.getSettings().reducedMotion ?? false;
+  settings.disabled = !office;
+  settings.onchange = () => office?.updateSettings({ reducedMotion: settings.checked });
   window.addEventListener('blur', syncOfficeActivity);
   window.addEventListener('focus', syncOfficeActivity);
   document.addEventListener('visibilitychange', syncOfficeActivity);

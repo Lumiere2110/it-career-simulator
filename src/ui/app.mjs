@@ -267,13 +267,23 @@ async function bootstrap() {
     wm.refreshAll();
   });
 
-  // 3Dオフィス快適設定（カメラ切替・酔い軽減）
+  // 3Dオフィス快適設定（カメラ切替・酔い軽減・詳細グラフィック/操作設定パネル）
   document.getElementById('office-cam-mode')?.addEventListener('change', e => {
     office3D.updateSettings({ cameraMode: e.target.value });
-    showToast(e.target.value === 'fixed' ? '固定視点モードへ切り替えました（画面酔い軽減）。' : '自由移動モードへ切り替えました。', 'ok');
+    showToast(e.target.value === 'fixed' ? '固定視点モードへ切り替えました（画面酔い軽減）。' : '一人称自由移動モードへ切り替えました。', 'ok');
   });
   document.getElementById('office-reduced-motion')?.addEventListener('change', e => {
     office3D.updateSettings({ reducedMotion: e.target.checked });
+  });
+  document.getElementById('office-settings-btn')?.addEventListener('click', () => {
+    office3D.openSettings();
+  });
+  // 仮想デスクトップ内の控えめなタイピング音・クリック音連携（音量/ミュート設定に連動）
+  document.getElementById('desktop-view')?.addEventListener('keydown', e => {
+    if (e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace') office3D.playKeySound?.();
+  });
+  document.getElementById('desktop-view')?.addEventListener('mousedown', e => {
+    if (e.target.closest('button, a, .desktop-icon')) office3D.playClickSound?.();
   });
 
   // タイトル・ナビ・保存復元・用語ポップオーバー配線
