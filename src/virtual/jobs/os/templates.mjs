@@ -560,6 +560,6 @@ done
 
 const make = workspaceTemplate({
   kind: 'os', role: null, reviewer: 'npc:senior', approved: '依頼の条件を満たし、関係のない所は変わっていません。',
-  fidelity: { level: 'simulated', notes: ['仮想の Linux です。パソコンの本物のファイルやプロセスには触れません。', '実際の Linux との違いは、man コマンドと docs/linux-differences.md にあります。'] },
+  fidelity: { level: 'simulated', notes: ['仮想の Linux です。パソコンの本物のファイルやプロセスには触れません。', '実際の Linux との違いは、man コマンドと src/virtual/docs/linux-differences.md にあります。'] },
 });
 export const OS_TEMPLATES = JOBS.map(make);

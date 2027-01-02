@@ -10,7 +10,7 @@ import { workspaceJob } from '../jobs/workspace.mjs';
 import { evaluateSql, text } from '../training/evaluate.mjs';
 
 const MAX_ARTIFACT = 64 * 1024;
-const FIDELITY = { level: 'simulated', notes: ['仮想 Linux と仮想の Git です。本物のサーバーや GitHub には接続しません。', '本物との違いは docs/linux-differences.md と docs/git-differences.md にあります。'] };
+const FIDELITY = { level: 'simulated', notes: ['仮想 Linux と仮想の Git です。本物のサーバーや GitHub には接続しません。', '本物との違いは src/virtual/docs/linux-differences.md と src/virtual/docs/git-differences.md にあります。'] };
 
 // 書類（障害報告・変更申請）の工程。操作と保存の形は、端末の業務と同じにする。
 export function createRecordsAdapter({ cases: { definition } }) {

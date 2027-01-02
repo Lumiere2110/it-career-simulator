@@ -4,6 +4,22 @@
 
 テスト: `node --test "test/virtual/*.test.mjs"`
 
+| 知りたいこと | 資料 |
+| --- | --- |
+| 仕様、対応機能、本物との違い、評価器、教材の作り方、保存、安全性 | [docs/](docs/README.md) |
+| ゲームへの接続 | [Codex 向け](docs/guide-codex.md)、[Antigravity 向け](docs/guide-antigravity.md) |
+
+| フォルダー | 内容 | 状態 |
+| --- | --- | --- |
+| `db/` | SQL の実行、データベース管理 API | 実装済み。PostgreSQL だけの機能は模擬か未対応 |
+| `os/` | 仮想 Linux | 実装済み。プログラムの動きは教材が決める模擬 |
+| `git.mjs` | Git と、模擬のリモート・PR・同僚 | 実装済み。リモートは模擬 |
+| `cicd/`、`business/` | CI/CD、チケット・障害・変更の記録 | 模擬。外部には送らない |
+| `training/` | CT と DBE の教材、評価、研修の進行 | 実装済み。DBE-08 は PGlite 待ち、DBE-11・13 は模擬 |
+| `jobs/`、`projects/` | 追加実務 65 種、長期プロジェクト 6 件 | 実装済み。ゲームには未接続。ID は暫定 |
+| `browser/` | Worker と、画面から使う窓口 | 実装済み。`sql-worker.mjs` 以外はゲームに未接続 |
+| `tools/` | 本物との比較、ブラウザー確認、資料の生成 | 開発用 |
+
 ## 仮想ワークスペース（`runtime.mjs`）
 
 ```js
@@ -29,13 +45,15 @@ runtime.execute(data.sessionId, revision, 'ls -l');
 
 ### v1 との違い（Codex の確認が必要）
 
-- 保存形式は `schemaVersion: 2`。コミット履歴、ブランチ、権限、模擬リモートを持つため、v1 の形には収まらない。`profile: 'v1'` でも 2 で保存する。
+- 保存形式は `schemaVersion: 2`（仮想 Linux と拡張した Git を使うと 3。[保存の仕様](docs/save-format.md)）。コミット履歴、ブランチ、権限、模擬リモートを持つため、v1 の形には収まらない。`profile: 'v1'` でも 2 で保存する。
 - `restore` は v1 の保存データも受け付け、v2 に移行する。作業ツリー・索引・HEAD・コミット番号・観測は残る。v1 に履歴はないため、HEAD は1件のコミットになる。v2 から v1 には戻せない。
 - `training` は 1 行 1024 バイトまで。引用符、パイプ、リダイレクト、`*` と `?` を使える。
 - 追加したエラー: `ALREADY_EXISTS`、`PERMISSION_DENIED`、`SAME_FILE`、`REFUSED`、`WOULD_OVERWRITE`、`MERGE_IN_PROGRESS`、`UNMERGED_PATHS`、`DIRTY_INDEX`、`NO_MERGE`、`NO_COMMITS`、`NO_REMOTE`、`NON_FAST_FORWARD`、`PROTECTED_BRANCH`、`NOT_MERGED`、`REVISION_NOT_FOUND`、`BRANCH_EXPECTED`、`NOTHING_TO_MERGE`、`REVIEW_REQUIRED`、`MERGE_CONFLICT`。
 - 追加した条件の型は `conditions.mjs` の `checks` にある。
 
 ### 実際のシェルとの違い
+
+簡易ターミナル（`scenario.system` のない教材）の違い。仮想 Linux の違いは [docs/linux-differences.md](docs/linux-differences.md)。
 
 - 使えるコマンドとオプションは `help` に出るものだけ。変数、`;`、`&&`、`2>`、`[ ]` の展開、スクリプトの実行はない。未対応の構文は文字として通さず `INVALID_INPUT` にする。
 - 1行のどこかで失敗すると、その行の変更をすべて取り消す。実際のシェルでは、失敗する前の変更が残る。
@@ -44,10 +62,7 @@ runtime.execute(data.sessionId, revision, 'ls -l');
 
 ### 実際の Git との違い
 
-- コミット ID は内容から作る16桁の番号で、SHA ではない。日時と実行権限は記録しない。
-- `.git`、`.gitignore`、`stash`、`rebase`、`reset`、`tag`、`clone`、`init` はない。リモートは `origin` だけで、`push` と `pull` の相手は同じ名前のブランチになる。
-- 改名は、削除と追加として扱う。共通の祖先が複数あるときは、そのうち1つだけを使って統合する。行の対応付けが 400 万通りを超える差分は、全体の置き換えとして扱う。
-- `status` などの表示は簡略化している。PR とレビューは Git の機能ではなく、模擬リモートの機能。
+[本物の Git との差異](docs/git-differences.md) を参照。
 
 ### ネットワークの接続口（Antigravity 向け）
 
@@ -98,20 +113,13 @@ await client.evaluate(cases, submission, true); // { code, report }。true な�
 | 結果 | 1000 行、約 1 MiB | `truncated: true` |
 | 1つの値、SQL、文の数、控え | 1 MB、64 KiB、200 文、1 MiB | `LIMIT_EXCEEDED`、SQL の長さだけは `INVALID_INPUT`。1 MiB を超える DB は、強制停止の後に以前の控えまで戻る |
 
-Worker だけを安全の境界にはしていない。次の順に確かめる。
-
-1. `statements.mjs` が、`ATTACH`、`VACUUM`、拡張の読み込み、設定を変える `PRAGMA` を実行前に断る。
-2. SQLite の authorizer が、1 をすり抜けた操作も断る。
-3. DB はメモリ上だけに開く。ブラウザーの保存領域を使う部品は読み込まない。
-4. CSP が、ほかのサイトへの通信を止める。
-
-残る危険: SQLite の WASM 自体に欠陥があって Worker の中で任意のコードが動くと、同じサイトの通信と IndexedDB（ゲームの保存データ）には届く。より強く分けるには、別オリジンの iframe が要る。
+Worker だけを安全の境界にはしていない。守り方と残る危険は [docs/security.md](docs/security.md)。
 
 実際のブラウザーでの確認: `node src/virtual/tools/browser-check/run.mjs "<Firefox か Chrome の実行ファイル>"`
 
 ### SQLite と PostgreSQL
 
-中身は SQLite で、利用者と権限、MVCC、行ロック、並行する取引、WAL は再現できない。PostgreSQL が要る DBE-08 は `training/evaluate-postgres.mjs` で評価する。PGlite 0.6.4（ブラウザーで動く PostgreSQL 19、約 16 MB）で検証したが、同梱していない。PGlite は `statement_timeout` が効かず、接続も1つなので、デッドロックの再現には使えない。
+中身は SQLite で、利用者と権限、MVCC、行ロック、並行する取引、WAL は再現できない。違いと PGlite の検証結果は [docs/sqlite-postgresql.md](docs/sqlite-postgresql.md)。
 
 ## ゲーム基盤との接続（`adapter.mjs`）
 

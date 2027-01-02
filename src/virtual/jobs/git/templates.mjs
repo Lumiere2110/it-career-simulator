@@ -444,6 +444,6 @@ const JOBS = [
 
 const make = workspaceTemplate({
   kind: 'git', role: null, reviewer: 'npc:sato', approved: '変更の目的が分かり、ほかの人の変更も残っています。',
-  fidelity: { level: 'simulated', notes: ['仮想の Git です。本物のリポジトリや GitHub には接続しません。', '本物の Git との違いは docs/git-differences.md にあります。'] },
+  fidelity: { level: 'simulated', notes: ['仮想の Git です。本物のリポジトリや GitHub には接続しません。', '本物の Git との違いは src/virtual/docs/git-differences.md にあります。'] },
 });
 export const GIT_TEMPLATES = JOBS.map(make);

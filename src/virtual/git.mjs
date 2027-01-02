@@ -741,10 +741,17 @@ function pushTags(git, names) {
 
 const subcommands = {
   status(state, args) {
-    if (args.length) return fail('INVALID_ARGUMENT', args[0]);
+    const short = ['-s', '--short'].includes(args[0]);
+    if (args.length > Number(short)) return fail('INVALID_ARGUMENT', args[Number(short)]);
     const { git } = state;
     const entries = status(state);
     const name = entry => relative(git, entry.path);
+    if (short) {
+      const mark = { none: ' ', added: 'A', modified: 'M', deleted: 'D' };
+      const line = entry => `${entry.conflicted ? 'UU' : entry.workTreeChange === 'untracked' ? '??' : mark[entry.indexChange] + mark[entry.workTreeChange]} ${name(entry)}\n`;
+      const untracked = entry => entry.workTreeChange === 'untracked';
+      return ok({ stdout: [...entries.filter(entry => !untracked(entry)), ...entries.filter(untracked)].map(line).join(''), data: { entries } });
+    }
     const section = (title, rows) => rows.length ? title + ':\n' + rows.map(row => '  ' + row + '\n').join('') : '';
     const calm = entries.filter(entry => !entry.conflicted);
     const stdout = `On ${git.head.branch ? 'branch ' : ''}${where(git)}\n`
