@@ -11,6 +11,7 @@
 // }
 import { allows, descendantsOf, diskUsage, isWithin, parentOf, resolvePath, sizeOf } from '../fs.mjs';
 import { groupName, identityOf, readGroups, readUsers, userName, writeGroups, writeUsers } from './accounts.mjs';
+import { encodingTools } from './encoding-tools.mjs';
 import { fileTools } from './file-tools.mjs';
 import { asUser, createMachine, holds, LIMIT, loadUnit, unitNames } from './machine.mjs';
 import { DIFFERENCES, MANUAL } from './manual.mjs';
@@ -40,7 +41,7 @@ function help(ctx, args, io) {
   return 0;
 }
 help.builtin = true;
-export const tools = { ...fileTools, ...textTools, ...systemTools, sed, awk, help, man: help };
+export const tools = { ...fileTools, ...textTools, ...encodingTools, ...systemTools, sed, awk, help, man: help };
 
 const clone = system => structuredClone(system);
 
@@ -52,9 +53,10 @@ const GIT_MESSAGES = {
   NOTHING_STAGED: 'コミットする変更がありません。先に git add してください', NO_COMMITS: 'まだコミットがありません', NOT_FOUND: "pathspec '%' に当たるファイルがありません",
   WOULD_OVERWRITE: '% の手元の変更が失われるため中止しました。コミットするか、git stash でしまってください', DIRTY_INDEX: '追加済みの変更があります。先にコミットするか、しまってください', DIRTY_WORK_TREE: 'コミットしていない変更があります。先にコミットするか、しまってください',
   MERGE_IN_PROGRESS: '統合の途中です。git merge --continue か --abort で終えてください', PICK_IN_PROGRESS: '取り込み・打ち消し・付け替えの途中です。--continue か --abort で終えてください', UNMERGED_PATHS: '% に解消していない競合があります。直して git add してください',
-  NO_MERGE: '統合の途中ではありません', NO_PICK: '% の途中ではありません', MERGE_COMMIT: '% は統合コミットです。この研修環境では、統合前のコミットを1件ずつ指定してください', NOT_FAST_FORWARD: '早送りできません',
+  NO_PICK: '% の途中ではありません', MERGE_COMMIT: '% は統合コミットです。この研修環境では、統合前のコミットを1件ずつ指定してください', NOT_FAST_FORWARD: '早送りできません',
   UNRELATED_HISTORIES: 'refusing to merge unrelated histories', NON_FAST_FORWARD: '% を送れません。リモートに手元にない変更があります。先に git pull してください', STALE_INFO: '% は、最後に受け取ったあとで誰かが更新しています。git fetch して確かめてください',
   PROTECTED_BRANCH: '% は保護されています。プルリクエストで変更してください', NO_REMOTE: "'origin' がありません。git remote add で登録してください", REMOTE_NOT_FOUND: "'%' というリポジトリは、この仮想環境にありません",
+  NO_MERGE: '統合や取り込みの途中ではありません', NO_VERSION: '% は、そちら側では消されています。残すなら git add、消すなら git rm を使ってください',
   ALREADY_EXISTS: "'%' はすでにあります", ALREADY_INITIALIZED: 'すでに Git リポジトリです', ONE_REPOSITORY: 'この研修環境で使えるリポジトリは1つです（%）', IGNORED: '% は .gitignore の対象です', LOCAL_CHANGES: '% に変更があります。本当に消すなら -f を付けてください',
   FORCE_REQUIRED: '消すファイルを -n で確かめてから -f を付けてください', IS_DIRECTORY: '% はディレクトリです。-r を付けてください', NOT_TRACKED: '% は Git の管理外です', BRANCH_EXPECTED: '枝の上にいません（detached HEAD）',
 };

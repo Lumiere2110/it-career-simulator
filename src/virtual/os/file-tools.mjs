@@ -5,6 +5,7 @@ import {
 } from '../fs.mjs';
 import { groupName, readGroups, readUsers, userName } from './accounts.mjs';
 import { gunzip, gzip, packTar, unpackTar } from './archive.mjs';
+import { describeText } from './encoding-tools.mjs';
 import { record } from './machine.mjs';
 import { complain, inputs, options, splitLines, usage } from './options.mjs';
 import { compileGlob } from './regex.mjs';
@@ -85,7 +86,9 @@ function mkdir({ state }, args, io) {
   if (opts.m !== undefined && mode === null) return complain(io, 'mkdir', `invalid mode '${opts.m}'`);
   let code = 0;
   for (const input of rest) {
+    const before = opts.v && new Set(state.nodes.keys());
     const done = makeDirectory(state, input, { parents: Boolean(opts.p) });
+    if (opts.v && done.code === 'OK') input.split('/').forEach((_, n, parts) => { const shown = parts.slice(0, n + 1).join('/'); const { path } = resolvePath(state, shown || '/'); if (shown && !before.has(path)) { before.add(path); io.out.write(`mkdir: created directory '${shown}'\n`); } });
     if (done.code !== 'OK') code = complain(io, 'mkdir', `cannot create directory '${input}': ${messageOf(done.code)}`);
     else if (mode !== null) state.nodes.set(done.path, { ...state.nodes.get(done.path), mode });
   }
@@ -93,12 +96,13 @@ function mkdir({ state }, args, io) {
 }
 
 function rmdir({ state }, args, io) {
-  const { opts, rest, bad } = options(args, 'p', { parents: 'p' });
+  const { opts, rest, bad } = options(args, 'pv', { parents: 'p', verbose: 'v' });
   if (bad || !rest.length) return usage(io, 'rmdir', bad ?? 'missing operand', 1);
   let code = 0;
   for (const input of rest) {
     for (let target = input.replace(/(.)\/+$/, '$1'); target && target !== '/'; target = opts.p && target.includes('/') ? target.slice(0, target.lastIndexOf('/')) : '') {
       const found = lookup(state, target, false);
+      if (opts.v) io.out.write(`rmdir: removing directory, '${target}'\n`);
       const problem = found.code !== 'OK' ? messageOf(found.code) : found.node.type !== 'directory' ? 'Not a directory' : childrenOf(state, found.path).length ? 'Directory not empty' : isWithin(found.path, state.cwd) ? 'Invalid argument' : null;
       const done = problem ? null : removePath(state, target, { recursive: true });
       if (problem || done.code !== 'OK') { code = complain(io, 'rmdir', `failed to remove '${target}': ${problem ?? messageOf(done.code)}`); break; }
@@ -190,12 +194,14 @@ function rm(ctx, args, io) {
     if (/(^|\/)\.\.?\/*$/.test(input)) { code = complain(io, 'rm', `refusing to remove '.' or '..' directory: skipping '${input}'`); continue; }
     const found = lookup(state, input, false);
     if (found.path === '/') { code = complain(io, 'rm', "it is dangerous to operate recursively on '/'"); continue; }
+    const folders = new Set(opts.v && found.node?.type === 'directory' ? [found.path, ...descendantsOf(state, found.path)].filter(path => state.nodes.get(path).type === 'directory') : []);
     const done = removePath(state, input, { recursive, force: Boolean(opts.f) });
     if (done.code === 'REFUSED') code = complain(io, 'rm', `'${input}': 今いる場所を含むので消せません。cd で移動してから実行してください`);
     else if (done.code !== 'OK') code = complain(io, 'rm', `cannot remove '${input}': ${messageOf(done.code)}`);
     else {
       if (done.removed.length) record(state, 'remove', done.removed[0]);
-      if (opts.v) done.removed.forEach(path => io.out.write(`removed '${path}'\n`));
+      // 入力した書き方のまま知らせる。
+      if (opts.v) done.removed.map(path => [folders.has(path) ? path + '/\uffff' : path, path]).sort(([a], [b]) => a < b ? -1 : 1).map(item => item[1]).forEach(path => io.out.write(`removed ${folders.has(path) ? 'directory ' : ''}'${path === found.path ? input : input.replace(/\/+$/, '') + path.slice(found.path.length)}'\n`));
     }
   }
   return code;
@@ -421,17 +427,16 @@ function df(ctx, args, io) {
 }
 
 function file({ state }, args, io) {
-  let code = 0;
+  const width = Math.max(0, ...args.map(arg => arg.length));
   for (const input of args) {
     const found = lookup(state, input, false);
     const { node } = found;
-    const kind = !node ? `cannot open (${messageOf(found.code)})` : node.type === 'directory' ? 'directory' : node.type === 'symlink' ? `symbolic link to ${node.target}`
+    const kind = !node ? `cannot open \`${input}' (${messageOf(found.code)})` : node.type === 'directory' ? 'directory' : node.type === 'symlink' ? `symbolic link to ${node.target}`
       : gunzip(node.text) !== null ? 'gzip compressed data' : unpackTar(node.text) ? 'POSIX tar archive' : node.text === '' ? 'empty'
-        : (node.text.startsWith('#!') ? 'shell script, ' : '') + 'UTF-8 text' + (node.text.includes('\r\n') ? ', with CRLF line terminators' : '');
-    if (!node) code = 1;
-    io.out.write(`${input}: ${kind}\n`);
+        : !allows(node, 'r', state) ? 'regular file, no read permission' : describeText(node.text);
+    io.out.write(`${(input + ':').padEnd(width + 1)} ${kind}\n`);
   }
-  return args.length ? code : usage(io, 'file', 'missing operand', 1);
+  return args.length ? 0 : usage(io, 'file', 'missing operand', 1);
 }
 
 function tar(ctx, args, io) {

@@ -3,6 +3,7 @@
 // 命令の数、出力の量、呼び出しの深さに上限があり、超えた行は全体を取り消す。
 import { allows, parentOf, readFile, resolvePath, writeFile } from '../fs.mjs';
 import { allowWork, charge, LimitFault, MAX_TEXT, sized } from './budget.mjs';
+import { ABSENT } from './encoding-tools.mjs';
 import { compileGlob, isGlob } from './regex.mjs';
 import { parseScript, SyntaxFault } from './syntax.mjs';
 
@@ -87,6 +88,16 @@ export function createShell({ state, scenario, tools, network, git, extend = {},
       }
       return bad();
     };
+    // 右から順に計算する（2**3**2 は 2**9）。
+    const power = () => {
+      const base = unary();
+      if (tokens[at] !== '**') return base;
+      at += 1;
+      const exponent = power();
+      if (exponent < 0) throw Object.assign(new Error('math'), { shellMessage: `${source}: exponent less than 0` });
+      const value = base ** exponent;
+      return Number.isSafeInteger(value) ? value : bad();
+    };
     const apply = (op, a, b) => {
       if ((op === '/' || op === '%') && b === 0) throw Object.assign(new Error('math'), { shellMessage: `${source}: division by 0` });
       const value = { '||': () => a || b ? 1 : 0, '&&': () => a && b ? 1 : 0, '==': () => +(a === b), '!=': () => +(a !== b), '<': () => +(a < b),
@@ -96,7 +107,7 @@ export function createShell({ state, scenario, tools, network, git, extend = {},
       return value + 0;
     };
     const binary = level => {
-      if (level === levels.length) return unary();
+      if (level === levels.length) return power();
       let left = binary(level + 1);
       while (levels[level].includes(tokens[at])) { const op = tokens[at]; at += 1; left = apply(op, left, binary(level + 1)); }
       return left;
@@ -136,6 +147,33 @@ export function createShell({ state, scenario, tools, network, git, extend = {},
     if (op === ':+' || op === '+') return missing ? '' : other();
     if (op === ':=' || op === '=') { if (missing) set(sh, name, other()); return get(sh, name); }
     if (op === ':?') { if (missing) throw Object.assign(new Error('unset'), { shellMessage: `${name}: ${other() || 'parameter null or not set'}`, leave: true }); return value; }
+    if (op === '^^' || op === '^' || op === ',,' || op === ',') {
+      const change = char => op[0] === '^' ? char.toUpperCase() : char.toLowerCase();
+      return op.length === 2 ? [...(value ?? '')].map(change).join('') : [...(value ?? '')].map((char, n) => n ? char : change(char)).join('');
+    }
+    if (op === ':') {
+      const all = [...(value ?? '')];
+      const [from, count] = [part.arg, part.other].map(item => item && math(sh, text(sh, item)));
+      const start = from < 0 ? all.length + from : from;
+      if (start < 0 || start > all.length) return '';
+      const end = count === undefined ? all.length : count < 0 ? all.length + count : start + count;
+      if (end < start) throw Object.assign(new Error('range'), { shellMessage: `${count}: substring expression < 0` });
+      return all.slice(start, end).join('');
+    }
+    if (op === '/' || op === '//') {
+      const pattern = compileGlob(cellsOf(sh, arg ?? []));
+      const all = [...(value ?? '')];
+      const next = text(sh, part.other ?? []);
+      if (!isGlob(cellsOf(sh, arg ?? []))) { const from = text(sh, arg); return sized(from === '' ? value ?? '' : op === '//' ? (value ?? '').replaceAll(from, () => next) : (value ?? '').replace(from, () => next)); }
+      charge(all.length ** 3 / 4);
+      let result = '';
+      for (let at = 0, done = false; at < all.length;) {
+        let end = done && op === '/' ? at : all.length;
+        while (end > at && !pattern?.test(all.slice(at, end).join(''))) end -= 1;
+        if (end > at) { result += next; at = end; done = true; } else { result += all[at]; at += 1; }
+      }
+      return sized(result);
+    }
     // % %% は後ろ、# ## は前を、ワイルドカードの最短・最長で取り除く。
     const glob = compileGlob(cellsOf(sh, arg ?? []));
     const chars = [...(value ?? '')];
@@ -175,9 +213,55 @@ export function createShell({ state, scenario, tools, network, git, extend = {},
     return paths.length ? paths.sort() : [plain];
   }
 
+  // {a,b} と {1..3}。bash と同じく、変数より先に広げる。引用符の中と、広げられない形は、そのままの文字。
+  function braces(word) {
+    const open = word.some(part => part.t === 'text' && !part.q && part.v.includes('{'));
+    if (!open) return [word];
+    const cells = word.flatMap(part => part.t === 'text' && !part.q ? [...part.v].map(v => ({ t: 'text', v, q: false })) : [part]);
+    const is = (cell, char) => cell.t === 'text' && !cell.q && cell.v === char;
+    // 変数の展開は後なので、$a{1,2} は $a1 と $a2 になる。
+    const join = list => { const parts = []; list = list.map(cell => ({ ...cell })); for (let n = 0; n < list.length; n += 1) if (list[n].bare && /^[A-Za-z_]/.test(list[n].name)) while (list[n + 1]?.t === 'text' && !list[n + 1].q && /\w/.test(list[n + 1].v)) list[n].name += list.splice(n + 1, 1)[0].v; for (const cell of list) { const last = parts.at(-1); if (cell.t === 'text' && last?.t === 'text' && last.q === cell.q) parts[parts.length - 1] = { ...last, v: last.v + cell.v }; else parts.push(cell); } return parts; };
+    const sequence = text => {
+      const found = /^(-?\d+)\.\.(-?\d+)(?:\.\.(-?\d+))?$/.exec(text) ?? /^([A-Za-z])\.\.([A-Za-z])(?:\.\.(-?\d+))?$/.exec(text);
+      if (!found) return null;
+      const letters = /[A-Za-z]/.test(found[1]);
+      const [from, to] = [found[1], found[2]].map(item => letters ? item.charCodeAt(0) : Number(item));
+      const step = Math.abs(Number(found[3] ?? 1)) || 1;
+      const width = [found[1], found[2]].some(item => /^-?0\d/.test(item)) ? Math.max(found[1].length, found[2].length) : 0;
+      charge((Math.abs(to - from) / step + 1) * 200);
+      const list = [];
+      for (let n = from; from <= to ? n <= to : n >= to; n += from <= to ? step : -step) list.push(letters ? String.fromCharCode(n) : n < 0 ? '-' + String(-n).padStart(width - 1, '0') : String(n).padStart(width, '0'));
+      return list;
+    };
+    const spread = list => {
+      charge(list.length * 20);
+      for (let from = 0; from < list.length; from += 1) {
+        if (!is(list[from], '{')) continue;
+        const commas = [];
+        let depth = 0;
+        let end = from;
+        for (; end < list.length; end += 1) {
+          if (is(list[end], '{')) depth += 1;
+          else if (is(list[end], '}') && (depth -= 1) === 0) break;
+          else if (depth === 1 && is(list[end], ',')) commas.push(end);
+        }
+        if (end === list.length) continue;
+        const inside = list.slice(from + 1, end);
+        let choices = null;
+        if (commas.length) choices = [from, ...commas].flatMap((at, n) => spread(list.slice(at + 1, commas[n] ?? end)));
+        else if (inside.every(cell => cell.t === 'text' && !cell.q)) choices = sequence(inside.map(cell => cell.v).join(''))?.map(v => [{ t: 'text', v, q: false }]) ?? null;
+        if (!choices) continue;
+        const rest = spread(list.slice(end + 1));
+        return choices.flatMap(choice => rest.map(tail => { charge(200); return [...list.slice(0, from), ...choice, ...tail]; }));
+      }
+      return [list];
+    };
+    return spread(cells).map(join).filter(parts => parts.length);
+  }
+
   function expand(sh, words) {
     const result = [];
-    for (const word of words) {
+    for (const word of words.flatMap(braces)) {
       const fields = [];
       let current = null;
       const push = (value, quoted) => { charge(value.length * 20); current ??= []; for (const char of value) current.push({ char, quoted }); };
@@ -413,7 +497,10 @@ export function createShell({ state, scenario, tools, network, git, extend = {},
     }
     if (Object.hasOwn(specials, name)) return specials[name](sh, args, io);
     const found = isBuiltin(name) ? { tool: name } : lookup(sh, name);
-    if (!found) { io.err.write(`${sh.name}: ${name}: command not found\n`); return 127; }
+    if (!found) {
+      io.err.write(ABSENT.has(name) ? `${sh.name}: ${name}: この研修環境では使えません（実際の Linux にはあります）${ABSENT.get(name) && '。' + ABSENT.get(name)}\n` : `${sh.name}: ${name}: command not found\n`);
+      return 127;
+    }
     if (found.file) return runFile(sh, found.file, args, io);
     // ファイルの一覧をたどる分と、ディスクの使用量を数える分。
     let stored = 0;

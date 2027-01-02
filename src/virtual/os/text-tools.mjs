@@ -1,6 +1,7 @@
 // 文字を扱うコマンド。終了コードと出力は GNU のコマンド（LC_ALL=C.UTF-8）に合わせる。
 import { childrenOf, join, resolvePath, writeFile } from '../fs.mjs';
 import { matchLines, toLines, unifiedDiff } from '../textdiff.mjs';
+import { visible } from './encoding-tools.mjs';
 import { complain, formatText, inputs, joinLines, options, splitLines, unescape, usage } from './options.mjs';
 import { compile } from './regex.mjs';
 import { messageOf } from './shell.mjs';
@@ -8,12 +9,14 @@ import { messageOf } from './shell.mjs';
 const isCount = text => /^\d+$/.test(text ?? '');
 
 function cat(ctx, args, io) {
-  const { opts, rest, bad } = options(args, 'n', { number: 'n' });
+  const { opts, rest, bad } = options(args, 'nbA', { number: 'n', 'number-nonblank': 'b', 'show-all': 'A' });
   if (bad) return usage(io, 'cat', bad, 1);
   const { files, code } = inputs(ctx, io, 'cat', rest);
   let number = 0;
-  const all = files.map(file => file.text).join('');
-  io.out.write(opts.n ? splitLines(all).map(line => `${String(number += 1).padStart(6)}\t${line}`).join('\n') + (all.endsWith('\n') ? '\n' : '') : all);
+  const joined = files.map(file => file.text).join('');
+  const all = opts.A ? visible(joined) : joined;
+  const count = line => opts.b && (line === '' || line === '$') ? line : `${String(number += 1).padStart(6)}\t${line}`;
+  io.out.write(opts.n || opts.b ? splitLines(all).map(count).join('\n') + (all.endsWith('\n') ? '\n' : '') : all);
   return code;
 }
 
@@ -397,6 +400,7 @@ function xargs(ctx, args, io) {
   while (rest[0]?.startsWith('-')) {
     const flag = rest.shift();
     if (flag === '-I') replace = rest.shift();
+    else if (/^-I./.test(flag)) replace = flag.slice(2);
     else if (/^-n\d+$/.test(flag)) size = Number(flag.slice(2));
     else if (flag === '-n' && isCount(rest[0])) size = Number(rest.shift());
     else if (flag === '-r') quiet = true;
