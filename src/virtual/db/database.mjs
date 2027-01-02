@@ -116,6 +116,15 @@ export function createDatabase(engine) {
     // 構造と全データを JSON で表せる値にする。値は SQL のリテラルで持つため、大きな整数や BLOB も変わらない。
     dump() {
       if (connection.inTransaction()) return { code: 'TRANSACTION_OPEN', dump: null };
+      // 大きすぎる内容を JavaScript 側に組み立てないよう、先に SQLite の中で長さだけを足す。
+      let size = Number(all('SELECT coalesce(sum(length(sql)), 0) FROM sqlite_schema')[0][0]);
+      const names = size > DB_LIMITS.dumpLength ? [] : tables();
+      for (const name of names) {
+        const columns = run(`PRAGMA table_xinfo(${quoteName(name)})`).rows.filter(row => Number(row[6]) === 0).map(row => row[1]);
+        size += Number(all(`SELECT coalesce(sum(${columns.map(column => `length(quote(${quoteName(column)}))`).join(' + ')}), 0) FROM ${quoteName(name)}`)[0][0]);
+        if (size > DB_LIMITS.dumpLength) break;
+      }
+      if (size > DB_LIMITS.dumpLength) return { code: 'LIMIT_EXCEEDED', dump: null };
       const objects = all(`SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND ${INTERNAL} ORDER BY rowid`);
       const dump = {
         version: DUMP_VERSION,
