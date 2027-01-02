@@ -33,6 +33,7 @@ export function createWorkbench(engine, definitions = {}) {
     if (ready.code !== 'OK' || ready.inTransaction) { database.close(); return { code: ready.code === 'OK' ? 'TRANSACTION_OPEN' : ready.code, diagnosis: diagnose(ready) }; }
     const { dump, code } = database.dump();
     if (code !== 'OK') { database.close(); return { code }; }
+    database.seal();
     databases.set(name, { title, database, initial: dump, history: [], backups: [], savepoints: [] });
     return { code: 'OK' };
   }

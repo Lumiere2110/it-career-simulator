@@ -9,6 +9,29 @@ const READ_PRAGMAS = ['quick_check', 'table_info', 'table_xinfo', 'index_list', 
 const DENIED_FUNCTIONS = ['load_extension', 'readfile', 'writefile', 'edit', 'randomblob', 'zeroblob', 'fts3_tokenizer'];
 
 // 大きな整数は、値が変わらないように文字列で返す。
+// プレイヤーの SQL を動かす接続の制限。初期データを入れた後に seal() で掛け、外すことはできない。
+// 1つの関数の中では時間の制限が働かないので、値の長さを先に抑える。
+export const SEALED_LIMITS = { checks: 2_500_000, milliseconds: 1500, valueBytes: 8000, resultBytes: 256 * 1024, pages: 2048, checkEvery: 20 };
+const SEALED_FUNCTIONS = new Set(('count sum avg min max total coalesce ifnull nullif iif abs round length lower upper trim ltrim rtrim substr substring replace instr like quote changes typeof '
+  + 'date time datetime julianday strftime group_concat string_agg printf row_number rank dense_rank percent_rank cume_dist ntile lag lead first_value last_value nth_value').split(' '));
+// ALTER TABLE が SQLite の中で使う関数。利用者は直接呼べない。
+const ALTER_FUNCTIONS = /^sqlite_(rename|drop|fail|add|find)/;
+// 表のように使える関数（json_each など）と、DB の内部を見せる表。
+const HIDDEN_TABLES = /^(json|pragma_|dbstat|sqlite_(?!schema$|master$|sequence$|temp)|generate_series|bytecode|tables_used)/i;
+// 標準の LIKE は、% が多いと急に遅くなる。1度ずつしか戻らない方法に替える。英字の大文字と小文字は区別しない（SQLite と同じ）。
+const fold = text => text.replace(/[A-Z]/g, letter => letter.toLowerCase());
+export function likeMatch(pattern, value) {
+  if (pattern === null || value === null) return null;
+  const p = Array.from(fold(String(pattern)));
+  const v = Array.from(fold(String(value)));
+  let [i, j, star, mark] = [0, 0, -1, 0];
+  while (j < v.length) {
+    if (p[i] === '%') { star = i; mark = j; i += 1; } else if (i < p.length && (p[i] === '_' || p[i] === v[j])) { i += 1; j += 1; } else if (star >= 0) { i = star + 1; mark += 1; j = mark; } else return 0;
+  }
+  while (p[i] === '%') i += 1;
+  return i === p.length ? 1 : 0;
+}
+
 const readable = value => typeof value === 'bigint'
   ? (Number.isSafeInteger(Number(value)) ? Number(value) : String(value)) : value;
 const encoder = new TextEncoder();
@@ -39,7 +62,9 @@ export async function createWasmEngine({ wasm, now, limits = ENGINE_LIMITS }) {
     open() {
       const db = new oo1.DB(':memory:', 'c');
       let internal = true;
+      let sealed = false;
       let deadline = Infinity;
+      let checks = Infinity; // 残りの処理量。端末の速さで、正しい SQL が時間切れにならないように、時間より先にこれで止める
       let remainingResultBytes = limits.resultBytes;
       capi.sqlite3_progress_handler(db.pointer, 1000, () => (now() > deadline ? 1 : 0), 0);
       capi.sqlite3_limit(db.pointer, capi.SQLITE_LIMIT_ATTACHED, 0);
@@ -48,6 +73,9 @@ export async function createWasmEngine({ wasm, now, limits = ENGINE_LIMITS }) {
       capi.sqlite3_set_authorizer(db.pointer, (_, action, first, second) => {
         if (action === capi.SQLITE_ATTACH || action === capi.SQLITE_DETACH || action === capi.SQLITE_CREATE_VTABLE) return capi.SQLITE_DENY;
         if (action === capi.SQLITE_PRAGMA && !internal && !READ_PRAGMAS.includes(first?.toLowerCase())) return capi.SQLITE_DENY;
+        if (sealed && action === capi.SQLITE_RECURSIVE) return capi.SQLITE_DENY;
+        if (sealed && action === capi.SQLITE_FUNCTION && !SEALED_FUNCTIONS.has(second?.toLowerCase()) && !ALTER_FUNCTIONS.test(second ?? '')) return capi.SQLITE_DENY;
+        if (sealed && action === capi.SQLITE_READ && HIDDEN_TABLES.test(first ?? '')) return capi.SQLITE_DENY;
         if (action === capi.SQLITE_FUNCTION && DENIED_FUNCTIONS.includes(second?.toLowerCase())) return capi.SQLITE_DENY;
         return capi.SQLITE_OK;
       }, 0);
@@ -59,10 +87,21 @@ export async function createWasmEngine({ wasm, now, limits = ENGINE_LIMITS }) {
 
       return {
         foreignKeys,
+        // プレイヤーの SQL を動かす前に呼ぶ。この接続では、以後ずっと制限が掛かる。
+        seal() {
+          if (sealed) return;
+          internal = true;
+          try { db.exec('PRAGMA max_page_count = ' + SEALED_LIMITS.pages); } finally { internal = false; }
+          db.createFunction('like', (_, pattern, value) => likeMatch(pattern, value), { arity: 2, deterministic: true });
+          for (const [name, value] of [['LENGTH', SEALED_LIMITS.valueBytes], ['SQL_LENGTH', 64 * 1024], ['COLUMN', 100], ['EXPR_DEPTH', 100], ['COMPOUND_SELECT', 20], ['FUNCTION_ARG', 20], ['TRIGGER_DEPTH', 10]]) capi.sqlite3_limit(db.pointer, capi['SQLITE_LIMIT_' + name], value);
+          capi.sqlite3_progress_handler(db.pointer, SEALED_LIMITS.checkEvery, () => ((checks -= 1) < 0 || now() > deadline ? 1 : 0), 0);
+          sealed = true;
+        },
         // 次に呼ぶまでの run 全体に使える時間。null なら制限しない。
-        limitTime(milliseconds = limits.milliseconds) {
+        limitTime(milliseconds = sealed ? SEALED_LIMITS.milliseconds : limits.milliseconds) {
           deadline = milliseconds === null ? Infinity : now() + milliseconds;
-          if (milliseconds !== null) remainingResultBytes = limits.resultBytes;
+          checks = milliseconds === null ? Infinity : SEALED_LIMITS.checks;
+          if (milliseconds !== null) remainingResultBytes = sealed ? SEALED_LIMITS.resultBytes : limits.resultBytes;
         },
         run(sql, params, maxRows) {
           let statement;

@@ -174,20 +174,25 @@ function runSequence(item, pick, database) {
 // 非公開ケースは合否と feedback だけを返し、入力と期待値は返さない。
 export function evaluateSql({ cases, submission, engine, extension = {} }) {
   const available = { ...checks, ...extension.checks };
+  // 封印した接続で時間切れになったら、画面が長く止まらないように、残りのケースは動かさない。
+  let stopped = false;
   const results = cases.cases.map(item => {
     const pick = step => typeof submission === 'string' ? submission : submission?.[step] ?? '';
     const report = (passed, reason, feedback) => ({
       caseId: item.id, step: item.step ?? 'main', visible: item.visible, passed,
       ...(passed ? {} : { feedback }), ...(item.visible && !passed ? { reason } : {}),
     });
+    if (stopped) return report(false, 'SKIPPED', '時間が掛かりすぎたため、ほかのデータでは確かめていません。');
     const database = createDatabase(engine);
     try {
       const setup = item.setup ? database.execute(text(item.setup)) : { code: 'OK' };
       if (setup.code !== 'OK') throw new Error(`invalid case ${item.id}: ${setup.results.at(-1)?.message}`);
       const before = database.contents();
       database.recordEvents();
+      database.seal();
       const run = item.sessions ? extension.runSessions(item, submission, database) : runSequence(item, pick, database);
       if (run.code !== 'OK') {
+        stopped = Boolean(engine.sealed) && run.code === 'TIME_LIMIT';
         return report(false, run.code, run.feedback ? run.feedback : item.visible
           ? `SQL を最後まで実行できませんでした（${run.code}）。${run.results?.at(-1)?.message ?? ''}`.trim()
           : `別のデータでは、SQL を最後まで実行できませんでした（${run.code}）。${item.errorHint ?? ''}`);

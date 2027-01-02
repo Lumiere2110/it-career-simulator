@@ -2,10 +2,13 @@
 // 前の版（1・2）のセーブは、そのときの教材のまま続けられる。
 import { CODE_LESSONS } from '../programmer/code/lessons.mjs';
 import { createCodeWorkspace } from '../programmer/code/workspace.mjs';
-import { STUDY, TOUR } from '../content/study.mjs';
+import { STUDY as COMMON_STUDY, TOUR } from '../content/study.mjs';
+import { STUDY_DB } from '../content/study-db.mjs';
 import { createReportForm } from './report-form.mjs';
 import { createCodePractice, createStepPractice } from './step-practice.mjs';
+import { createSqlTask, sqlEnvironment } from './sql-task.mjs';
 
+const STUDY = { ...COMMON_STUDY, ...STUDY_DB };
 const careerOnly = { tracks: ['career'] };
 const hints = list => list.map((text, i) => ({ mode: i === list.length - 1 ? 'independent' : 'pair', text }));
 
@@ -50,7 +53,8 @@ function networkEnvironment(pack, id) {
   };
 }
 
-export function addPracticalCurriculum(pack) {
+// records は DB 業務の教材と評価ケース、engine は SQLite WASM のエンジン。
+export function addPracticalCurriculum(pack, { records, engine }) {
   const from = pack.programmerRevision ?? pack;
   const workspace = new Map(from.workspace);
   const practice = new Map([...from.practice].map(([id, lesson]) => [id, withFrames(lesson)]));
@@ -69,6 +73,15 @@ export function addPracticalCurriculum(pack) {
       title: lesson.title, instructions: lesson.instructions, starter: '', evaluator: 'programmer.code', allowedOperations: undefined,
       guidance: hints(lesson.hints), dialogue: [],
     });
+  }
+  const sql = new Map(from.sql);
+  const sqlWork = new Map();
+  for (const task of from.tasks) {
+    if (!/^(?:CT-06|DBE-\d\d)$/.test(task.id) || !records.has(task.id)) continue;
+    const work = createSqlTask(task, records.get(task.id), engine);
+    sqlWork.set(task.id, work);
+    sql.set(task.id, work.evaluate);
+    changed.set(task.id, work.task);
   }
   const tasks = [];
   for (const task of from.tasks) {
@@ -102,9 +115,9 @@ export function addPracticalCurriculum(pack) {
     const terms = lesson.terms ?? spec?.terms ?? [];
     const pages = [...(lesson.background ?? []).map(text => ({ kind: 'background', text })), ...terms.map(([term, text]) => ({ kind: 'term', term, text }))];
     if (pages.length || lesson.reflection) study.set(task.id, { pages, reflection: lesson.reflection ?? null, approved: lesson.approved ?? spec?.approved ?? null });
-    if (lesson.demo) practice.set(task.id, createStepPractice(lesson, from.networkJobs?.has(task.id) ? networkEnvironment(from, task.id) : null));
+    if (lesson.demo) practice.set(task.id, createStepPractice(lesson, lesson.db ? sqlEnvironment(engine, lesson.db) : from.networkJobs?.has(task.id) ? networkEnvironment(from, task.id) : null));
   }
-  return { ...pack, practical: { ...from, programmerRevision: undefined, tasks, cases, workspace, practice, study, forms, code, tour: TOUR } };
+  return { ...pack, practical: { ...from, programmerRevision: undefined, tasks, cases, workspace, practice, study, forms, code, sql, sqlWork, tour: TOUR } };
 }
 
 // 承認された業務の数だけで決まる、今の段階。経験値や能力値ではない。

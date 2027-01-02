@@ -1,9 +1,11 @@
 // コードの入力欄。行番号、色分け、字下げ、検索と置換、エラー行への移動。日本語入力の途中では、キーの働きを変えない。
 const WORDS = 'break case catch const continue default do else finally for function if in let new of return switch throw try typeof while true false null undefined'.split(' ');
 const TOKENS = new RegExp(String.raw`(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|('(?:[^'\\\n]|\\.)*'?|"(?:[^"\\\n]|\\.)*"?|\x60(?:[^\x60\\]|\\.)*\x60?)|(\b\d[\d_]*(?:\.\d+)?\b)|(\b(?:${WORDS.join('|')})\b)|(^<{7}.*$|^={7}$|^>{7}.*$)`, 'gm');
+const SQL_WORDS = 'select from where group by having order limit offset join left right inner outer cross on using as distinct and or not in is null like between exists case when then else end union all except intersect with insert into values update set delete create table view index unique trigger alter add column rename to drop primary key foreign references check default constraint cascade restrict begin commit rollback savepoint release explain query plan over partition rows range asc desc returning if for'.split(' ');
+const SQL_TOKENS = new RegExp(String.raw`(--[^\n]*|\/\*[\s\S]*?\*\/)|('(?:[^']|'')*'?|"[^"\n]*"?)|(\b\d[\d.]*\b)|(\b(?:${SQL_WORDS.join('|')})\b)`, 'gmi');
 const KINDS = ['comment', 'text', 'number', 'word', 'conflict'];
 
-export function createEditor(parent, { node, button, label, value, lines = 18, plain = false, tools = true }) {
+export function createEditor(parent, { node, button, label, value, lines = 18, plain = false, tools = true, language = 'js' }) {
   const frame = node(parent, 'div');
   frame.className = 'code-frame';
   const gutter = node(frame, 'div');
@@ -32,7 +34,7 @@ export function createEditor(parent, { node, button, label, value, lines = 18, p
     if (plain || text.length > 60_000) paint.textContent = text + '\n';
     else {
       let at = 0;
-      for (const match of text.matchAll(TOKENS)) {
+      for (const match of text.matchAll(language === 'sql' ? SQL_TOKENS : TOKENS)) {
         if (match.index > at) paint.append(text.slice(at, match.index));
         const part = node(paint, 'span', match[0]);
         part.className = 'code-' + KINDS[match.slice(1).findIndex(item => item !== undefined)];

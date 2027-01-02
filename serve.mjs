@@ -32,7 +32,7 @@ const modules = [
   'src/ui/visual-learning/catalog.mjs', 'src/ui/visual-learning/schema.mjs',
   'src/ui/visual-learning/engine.mjs', 'src/ui/visual-learning/renderer.mjs',
   'src/ui/career-shell.mjs', 'src/ui/office-3d.mjs', 'src/ui/window-manager.mjs', 'src/ui/mentor-demo.mjs',
-  'src/core/practical-curriculum.mjs', 'src/core/report-form.mjs', 'src/core/step-practice.mjs', 'src/core/study-view.mjs',
+  'src/core/practical-curriculum.mjs', 'src/core/report-form.mjs', 'src/core/step-practice.mjs', 'src/core/study-view.mjs', 'src/core/sql-task.mjs', 'src/core/sql-desk.mjs', 'src/content/study-db.mjs',
   'src/core/code-editor.mjs', 'src/core/workbench.mjs', 'src/core/save-store.mjs', 'src/content/study.mjs',
   'src/programmer/code/interpreter.mjs', 'src/programmer/code/lessons.mjs', 'src/programmer/code/parser.mjs', 'src/programmer/code/pattern.mjs',
   'src/programmer/code/run.mjs', 'src/programmer/code/tools.mjs', 'src/programmer/code/workspace.mjs',
