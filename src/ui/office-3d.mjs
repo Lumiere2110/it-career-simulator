@@ -589,7 +589,9 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
     const start = performance.now();
     performance.mark('office-shader-prep-start');
     try {
-      await renderer.compileAsync(scene, camera);
+      const preparation = renderer.compileAsync(scene, camera);
+      performance.measure('office-shader-prep-submit', { start, end: performance.now() });
+      await preparation;
       if (!disposed) performance.measure('office-shader-prep', { start, end: performance.now() });
     } catch {
       // Fall back to normal compilation on draw if preparation fails.
