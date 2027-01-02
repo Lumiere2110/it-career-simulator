@@ -15,7 +15,7 @@ export const FEATURES = [
   { name: '実行計画', support: 'native', sample: `${T} EXPLAIN QUERY PLAN SELECT * FROM t WHERE id = 1;`, note: 'PostgreSQL の EXPLAIN ANALYZE とは形式が違い、推定の行数や実際の時間は出ません。' },
   { name: '整合性の検査', support: 'native', sample: 'PRAGMA integrity_check; PRAGMA foreign_key_check;' },
   { name: '控えと復元、CSV', support: 'tool', note: 'workbench.mjs の機能です。SQLite のファイルや pg_dump とは形式が違います。' },
-  { name: '利用者・ロール・GRANT', support: 'refused', sample: 'GRANT SELECT ON t TO x;', code: 'UNSUPPORTED_SQL', note: 'SQLite に利用者の仕組みはありません。DBE-08 は PostgreSQL（PGlite）で確かめます。' },
+  { name: '利用者・ロール・GRANT', support: 'refused', sample: 'GRANT SELECT ON t TO x;', code: 'UNSUPPORTED_SQL', note: 'SQLite に利用者の仕組みはありません。DBE-08 は、PostgreSQL の権限の決まりをまねた教材用のモデル（roles.mjs）で確かめます。' },
   { name: '行ロック・デッドロック', support: 'simulated', note: 'locks.mjs の模擬です。SQLite は、書き込む取引を1つずつしか動かしません。' },
   { name: 'MVCC・分離レベル', support: 'refused', sample: 'SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;', code: 'UNSUPPORTED_SQL', note: '接続が1つなので、ほかの取引から見える値の違いは確かめられません。' },
   { name: '時点を指定した復旧（PITR）', support: 'simulated', note: 'DBE-13 は、変更の記録を重ねる考え方だけを扱います。PostgreSQL の WAL は使いません。' },

@@ -6,7 +6,7 @@
 
 1. 追加実務、長期プロジェクト、CT-09・CT-10 の補助演習の採用と、正式な ID、職種、前提
 2. 自由入力の SQL を本番で使うか（残る危険は [security.md](security.md)）
-3. DBE-08 のための PGlite の同梱（結果は [sqlite-postgresql.md](sqlite-postgresql.md)）
+3. DBE-08 を教材用の権限モデル（`db/roles.mjs`）で公開してよいか。PGlite を同梱する案もある（比較は [sqlite-postgresql.md](sqlite-postgresql.md)）
 4. LP-01〜03、LP-06 と、既存の PJ-01〜03 の関係（`links` は対応の目安で、接続はしていない）
 
 ## 配信
@@ -18,7 +18,11 @@
 | 仮想 Linux | `os/*.mjs` |
 | 追加実務 | `jobs/` と `os/`、`training/evaluate-database.mjs` |
 | 長期プロジェクト | 上に加えて `projects/`、`business/records.mjs` |
-| データベース管理 | `db/workbench.mjs`、`catalog.mjs`、`diagnose.mjs`、`csv.mjs`、`features.mjs`、`browser/workbench-worker.mjs` |
+| 端末の補完と履歴 | `completion.mjs`、`os/manual.mjs` |
+| 研修の用語と提出前の確認 | `training/primer.mjs` |
+| 成果物 | `business/artifacts.mjs` |
+| DBE の仕様書、誤答の説明、練習用の環境 | `training/briefs.mjs`、`diagnosis.mjs`、`practice-labs.mjs`、`db/roles.mjs`、`sessions.mjs`、`recovery.mjs`、`os/time.mjs` |
+| データベース管理 | `db/workbench.mjs`、`catalog.mjs`、`diagnose.mjs`、`csv.mjs`、`features.mjs`、`impact.mjs`、`design.mjs`、`browser/workbench-worker.mjs` |
 | 業務用の SQL の Worker | `browser/practice-worker.mjs` と、追加実務、長期プロジェクトの全部 |
 
 ## 業務をゲームに入れる
@@ -35,6 +39,25 @@ const report = adapter.evaluate(attempt.terminal);                              
 - 保存は、業務の ID、シード、提出、アダプターの `state` だけ。共通の保存形式は変えていない。
 - 既存のゲームは `{ system }` を渡さないので、今の保存データと動きは変わらない。
 - 承認、解放、プロジェクトの進行は、ここでは持たない。`deliver` の `artifact` は、`pack.projects[].deliverables` と同じ `{ id, taskId, role, title, data }` に `producer` を足した形で、`data` は `projectId` を含む JSON の文字列。
+
+## 差分案
+
+[`../integration/terminal.patch`](../integration/terminal.patch) は、`main.mjs` の端末に Tab 補完と ↑↓ の履歴を足し、結果を文字で表示する。main の bc4fe89 に当てて、CT-02 をブラウザーで操作して確かめた。ゲーム本体のテスト（`test/`、`test/ui/`）も通る。保存データは変わらない。
+
+```
+git apply src/virtual/integration/terminal.patch
+```
+
+ほかは、次の形でつなぐ。
+
+| 機能 | 変える場所 |
+| --- | --- |
+| 研修の「動作確認」と用語 | `ct-practice.mjs` の `createLesson({ task, cases, sql, primer: PRIMERS[task.id], confirmed })`。画面に `{ type: 'check' }` のボタンと `primer.terms` を足す。CT-06 は `allowed` にない文を断るので、自由入力を許すまでは選択式のまま |
+| SQL の中止 | `createSqlClient` の `cancel()`。実行中は `CANCELLED` で終わり、最後に確定した状態から続く |
+| 変更の前の確認 | `workbench-worker.mjs` の `preview(sql)`。実際には変えず、件数と警告を返す |
+| DBE-08 | `serve.mjs` の教材の一覧に `DBE-08` を足し、`createEvaluators()` で評価する。権限の一覧は `createPermissionLab` の `matrix()`。「教材用のモデル」と画面に出す |
+| 継続業務 | `practice-worker.mjs` の `work(seed, number)` と `assess(...)`。保存はシードと番号 |
+| 成果物 | 業務ごとに `createArtifacts(task.id, briefOf(task).deliverables.map(item => item.kind))` を持つ。共通の保存形式に置く場所は Codex が決める |
 
 ## プログラマーの実行環境とのつなぎ目
 

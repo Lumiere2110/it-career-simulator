@@ -4,6 +4,8 @@
 
 `node src/virtual/tools/compare-git/run.mjs <空のディレクトリ> [シード]` が、無作為な操作を本物の Git にも行い、ファイル、状態、履歴の形を比べる。対象は add、commit、枝、merge、rebase、cherry-pick、revert、reset、restore、stash など。2027-01-02 の確認では Git 2.55 と 1,299 操作を比べ、違いは 0 件。下の「知っている違い」は、比較から除いている。
 
+`tools/compare-git/remote.mjs` は、共有のリポジトリと2つの作業場所（自分と同僚）で、push、pull、fetch、枝とタグのやり取りを比べる。シード 1〜4 の 393 操作で、違いは 0 件。
+
 ## 知っている違い
 
 | 対象 | この環境 | 本物 |

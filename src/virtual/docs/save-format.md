@@ -8,6 +8,9 @@
 | DB（1つ） | `db.dump()` | `db.restore(dump)` | 1 |
 | データベース管理 | `bench.save()` | `bench.load(text)` | 1 |
 | 業務の記録 | アダプターの `state` | `validRecords` | 1 |
+| 成果物（業務ごと） | `state` を JSON にする | `readArtifacts(json)`（`business/artifacts.mjs`） | 1 |
+| 同時実行、復旧の練習 | `lab.save()` | `createSessions`、`createRecoveryLab` の最後の引数 | 1 |
+| 継続業務 | シードと番号 | `createContinuousWork({ seed }).at(番号)` | - |
 | CI/CD | `state` を JSON にする | `delivery.valid(state)` | 1 |
 | 研修の進行 | `training/lesson.mjs` | 同じ | ファイルの冒頭を参照 |
 | 生成した業務 | ID とシード | `createJob(key, seed)` | - |
@@ -34,6 +37,15 @@
 `save-damage.test.mjs` が、保存データの1か所を無作為に壊して読み込ませる。例外を出さずに断るか、読めたなら操作と評価が最後まで動くことを確かめる（2027-01-02 に 4 種類、各 24,000 通り）。
 
 内容を書き換えた「正しい形」の保存データは見分けられない。改ざんの防止は目的にしていない。
+
+## 成果物
+
+`business/artifacts.mjs` は、業務ごとに8種類（SQL ファイル、テーブル定義書、ER 図、テスト結果、変更差分、障害報告書、作業手順書、切り戻し手順書）の版を持つ。
+
+- 保存するたびに版が増える（1種類 30 版まで）。提出した版と、レビューの結果は消えない。前の版に戻すと、新しい版として足される。
+- 状態は `empty`、`draft`、`submitted`、`changes_requested`、`approved`。承認するかどうかはゲーム基盤が決め、`review` で写す。
+- 書き漏れ、成果物どうしの食い違い、動かせない SQL は見つける。文章のよしあしは判断しない。
+- `draftDefinition`、`draftEr`、`draftDiff`、`draftTests` が、DB や教材から下書きを作る。意味や理由の欄は空のままで、本人が書く。
 
 ## DB
 

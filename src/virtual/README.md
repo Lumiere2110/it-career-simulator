@@ -15,8 +15,11 @@
 | `os/` | 仮想 Linux | 実装済み。プログラムの動きは教材が決める模擬 |
 | `git.mjs` | Git と、模擬のリモート・PR・同僚 | 実装済み。リモートは模擬 |
 | `cicd/`、`business/` | CI/CD、チケット・障害・変更の記録 | 模擬。外部には送らない |
-| `training/` | CT と DBE の教材、評価、研修の進行 | 実装済み。DBE-08 は PGlite 待ち、DBE-11・13 は模擬 |
+| `training/` | CT と DBE の教材、評価、研修の進行 | 実装済み。DBE-08・11・13 は教材用のモデル |
 | `jobs/`、`projects/` | 追加実務 68 種、長期プロジェクト 6 件 | 実装済み。ゲームには未接続。ID は暫定 |
+| `evaluators.mjs` | 評価器の共通の入口 | 実装済み。ゲームには未接続 |
+| `completion.mjs` | 端末の補完と履歴 | 実装済み。接続は差分案 |
+| `integration/` | ゲームへの差分案 | 未適用 |
 | `browser/` | Worker と、画面から使う窓口 | 実装済み。`sql-worker.mjs` 以外はゲームに未接続 |
 | `tools/` | 本物との比較、ブラウザー確認、資料の生成 | 開発用 |
 
@@ -134,7 +137,7 @@ CT-01・02・08 のゲームへの接続に使っている（[統合の記録](.
 
 `adapter` は `createWorkspaceAdapter(task, cases, { network })` で業務ごとに作る。エディターの内容も仮想ファイルなので、`workspace` は渡さず `writeFile` と `readFile` を使う。SQL の業務は `evaluateSqlTask(cases, submission, engine, publicOnly)` で、同じ形の結果を返す。履歴は保存の対象外で、アダプターを通すと `history` は今の1行だけになる。
 
-DBE の業務をゲームに入れる差分案は [`integration/database.patch`](integration/database.patch)。職種 `database-engineer`（仮の ID）、12 業務、SQL の入力と結果の表、Worker での評価を足す。保存データの版は変えない。
+DBE の業務は、Codex がゲームに入れた（DBE-08 を除く。SQL は用意した候補から選ぶ形）。端末の補完と履歴をつなぐ差分案は [`integration/terminal.patch`](integration/terminal.patch)。
 
 ゲームのサーバーは決めたファイルだけを配信する。`adapter.mjs` などから新しいファイルを読み込むときは `serve.mjs` の一覧にも要る。抜けは `served-modules.test.mjs` で見つかる。
 
@@ -161,12 +164,12 @@ DBE の業務をゲームに入れる差分案は [`integration/database.patch`]
 | DBE-05 | DDL と整合性制約 | 実装・検証済み |
 | DBE-06 | ランキング・累計・前月差 | 実装・検証済み |
 | DBE-07 | 安全なデータ修正 | 実装・検証済み |
-| DBE-08 | 最小権限のロール | 教材と評価は PGlite で検証済み。PostgreSQL の同梱が決まるまで、ゲームでは動かない |
+| DBE-08 | 最小権限のロール | 教材用のモデル（`db/roles.mjs`）で動く。本物（PGlite）でも同じ評価になることを確認済み。ゲームには未接続 |
 | DBE-09 | 論理削除と VIEW | 実装・検証済み |
 | DBE-10 | 実行計画と索引 | 実装・検証済み。実行計画は SQLite のもの |
-| DBE-11 | デッドロック | 模擬。本物の同時実行ではなく、承認待ち |
+| DBE-11 | デッドロック | 模擬。教材用のモデルで、本物との比較はしていない。承認待ち |
 | DBE-12 | 段階的なスキーマ移行 | 実装・検証済み。移行中のロックは再現しない |
-| DBE-13 | バックアップと時点指定の復旧 | 模擬。WAL による PITR ではなく、承認待ち |
+| DBE-13 | バックアップと時点指定の復旧 | 模擬。教材用のモデルで、本物との比較はしていない。承認待ち |
 | DBE-14 | 個人情報のマスキング | 実装・検証済み。元の表の権限は扱わない |
 | DBE-15 | 複合的な性能障害 | 実装・検証済み。処理量は SQLite の命令数で測る |
 

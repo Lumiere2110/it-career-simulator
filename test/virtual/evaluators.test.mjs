@@ -166,3 +166,12 @@ test('DBE の15業務と CT-06 も、共通の入口で、正解は合格し誤�
     }
   }
 });
+
+test('DBE の仕様書が求める成果物は、どれも保存の状態を作れる', () => {
+  for (const id of [...Object.keys(submissions).filter(name => name.startsWith('DBE')), 'DBE-08']) {
+    const kinds = briefOf(load('tasks', id)).deliverables.map(item => item.kind);
+    const state = createArtifacts(id, kinds);
+    assert.deepEqual(readArtifacts(JSON.stringify(state)), state);
+    assert.ok(artifactsView(state).every(item => item.status === 'empty'), id);
+  }
+});
