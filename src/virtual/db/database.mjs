@@ -7,8 +7,8 @@ const DUMP_VERSION = 1;
 const ERRORS = [
   [/^interrupted()$/, 'TIME_LIMIT'],
   [/out of memory()/, 'MEMORY_LIMIT'],
-  [/string or blob too big()/, 'LIMIT_EXCEEDED'],
-  [/not authorized()/, 'FORBIDDEN_SQL'],
+  [/string or blob too big()|database or disk is full()|too many (?:terms|columns|arguments|levels)()|Expression tree is too large()/, 'LIMIT_EXCEEDED'],
+  [/not authorized()|prohibited()/, 'FORBIDDEN_SQL'],
   [/UNIQUE constraint failed: (.+)/, 'UNIQUE_VIOLATION'],
   [/FOREIGN KEY constraint failed()/, 'FOREIGN_KEY_VIOLATION'],
   [/CHECK constraint failed: (.+)/, 'CHECK_VIOLATION'],
@@ -42,7 +42,11 @@ export function describeSqlError(error) {
 const quoteName = name => '"' + name.replaceAll('"', '""') + '"';
 const INTERNAL = "name NOT LIKE 'sqlite\\_%' ESCAPE '\\'";
 
+// engine.sealed が true なら、seal() の後の SQL すべてに、プレイヤー用の制限が掛かる（engine-wasm.mjs の SEALED_LIMITS）。
+export const sealedEngine = engine => ({ ...engine, sealed: true });
+
 export function createDatabase(engine) {
+  let sealed = false;
   let connection = engine.open();
   let events = null; // 実行した文の記録。評価のときだけ取る。いつも取ると、長く使ったときにメモリが増え続ける。
   let broken = false;
@@ -67,6 +71,7 @@ export function createDatabase(engine) {
   }
 
   const api = {
+    seal() { if (engine.sealed && !sealed) { connection.seal(); sealed = true; } },
     // 複数の文を順に実行し、最初のエラーで止める。前の文の結果は、実際の DB と同じく残る。
     execute(sql, params = []) {
       if (typeof sql !== 'string' || sql.length > DB_LIMITS.sqlLength || sql.includes('\0')) {
@@ -180,6 +185,7 @@ export function createDatabase(engine) {
       }
       connection.close();
       connection = next;
+      if (sealed) connection.seal();
       if (events) events = [];
       return { code: 'OK' };
     },

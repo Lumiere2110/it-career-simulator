@@ -12,8 +12,8 @@ function kind(task, pack) {
   if (pack.forms.has(task.id)) return ['選択式', '報告書', '報告書', '項目ごとの条件'];
   if (pack.workspace.has(task.id)) return ['実操作', '端末・ファイル・Git', '仮想環境の状態', '仮想環境の最終状態'];
   if (pack.networkJobs.has(task.id)) return ['実操作（構成は JSON で編集）', 'ネットワーク管理', 'ネットワーク構成', '論理シミュレーターで疎通と遮断を確認'];
-  if (task.sqlInput) return ['実操作', 'SQL 管理', 'SQL', '別のデータで実行した結果'];
-  if (pack.sql.has(task.id)) return [task.id === 'CT-06' ? '実操作（決まった書き方だけ）' : '選択式', 'SQL 管理', 'SQL', '別のデータで実行した結果'];
+  if (pack.sqlWork.has(task.id)) return ['実操作', 'SQL 管理', 'SQL', '別のデータで実行した結果'];
+  if (pack.sql.has(task.id)) return ['選択式', 'SQL 管理', 'SQL', '別のデータで実行した結果'];
   return ['簡易', '作業領域', '規則の選択', '規則を入力に当てはめた結果'];
 }
 export async function catalogText() {

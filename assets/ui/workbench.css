@@ -57,3 +57,11 @@ div.result-ok pre, div.result-ng pre { margin: .3rem 0; color: var(--text); font
   .code-frame { font-size: 12px; }
 }
 .report-brief { white-space: pre-line; line-height: 1.75; }
+
+.sql-table { max-width: 100%; max-height: 22rem; overflow: auto; }
+.sql-null { color: var(--text-sub); font-style: italic; }
+.sql-er .er-box { fill: #fff; stroke: var(--brand); stroke-width: 1.5; }
+.sql-er .er-line { fill: none; stroke: var(--text-sub); stroke-width: 1.5; }
+.sql-er text { fill: var(--text); font: 12px var(--font-mono); }
+.sql-er .er-name { font-weight: 700; }
+.sql-er .er-mark { fill: var(--brand); font-weight: 700; }

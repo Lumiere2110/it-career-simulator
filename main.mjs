@@ -12,6 +12,7 @@ import { unifiedDiff } from './src/virtual/textdiff.mjs';
 import { adviceFor } from './src/virtual/training/advice.mjs';
 import { available, checkWorkspace, createGame, curriculumFor, dispatch, missingPrerequisites, phaseProgress, restore, scopedTasks, serialize } from './src/core/game.mjs';
 import { createEditor } from './src/core/code-editor.mjs';
+import { createSqlDesk } from './src/core/sql-desk.mjs';
 import { createSaveStore } from './src/core/save-store.mjs';
 import { createStudyView } from './src/core/study-view.mjs';
 import { createWorkbench } from './src/core/workbench.mjs';
@@ -98,6 +99,7 @@ const workbench = createWorkbench({
   node, button, panel, dispatch: update, attemptOf: id => state.attempts[id],
   reveal: id => shell.reveal(id), say: text => { status.textContent = text; },
 });
+const sqlDesk = createSqlDesk({ node, button, panel, dispatch: update, attemptOf: id => state.attempts[id], say: text => { status.textContent = text; } });
 
 // 自主練習は、開いたときだけ読み込む。読み込めなくても、業務は続けられる。
 async function openLab() {
@@ -149,6 +151,7 @@ const SAVE_ERRORS = { INVALID_SAVE: 'このセーブは壊れているか、こ�
 function begin(next) {
   workbench.release();
   workbench.forget();
+  sqlDesk.forget();
   closeLab();
   study.stop();
   study.forget(selectedTask);
@@ -565,7 +568,9 @@ function renderTask(task) {
     if (task.id === 'CT-08') renderPulls(panelOf(area, 'git'), task);
   }
   if (pack.forms?.has(task.id)) renderForm(area, task, attempt);
-  const fields = planFields(task.planId ?? task.id, pack.variants);
+  const sqlWork = pack.sqlWork?.get(task.id);
+  if (sqlWork) sqlDesk.render({ area, task, work: sqlWork });
+  const fields = sqlWork ? [] : planFields(task.planId ?? task.id, pack.variants);
   if (fields.length) {
     const sqlPanel = panel(area, 'sql');
     const controls = node(sqlPanel, 'fieldset');
@@ -674,7 +679,7 @@ function renderTask(task) {
       const result = update('command', { taskId: task.id, line: input.value }, false);
       display(result.data ?? result);
     };
-  }  if (!networkJob && !fields.length && !task.networkConditions && !workspace && !pack.forms?.has(task.id)) {
+  }  if (!networkJob && !fields.length && !sqlWork && !task.networkConditions && !workspace && !pack.forms?.has(task.id)) {
     const editor = node(panel(area, task.id === 'CT-06' ? 'sql' : 'editor'), 'textarea');
     editor.setAttribute('aria-label', '作業領域');
     editor.value = attempt.workspace;
@@ -719,7 +724,7 @@ function renderTask(task) {
   node(more, 'summary', '作業の控えと、やり直し');
   if (!task.networkConditions) button(more, 'スナップショット', () => act('snapshot'));
   attempt.snapshots.forEach((_, index) => button(more, '復元 ' + (index + 1), () => act('restoreSnapshot', { index })));
-  button(more, '初期化', () => { workbench.release(); workbench.forget(task.id); act('reset'); });
+  button(more, '初期化', () => { workbench.release(); workbench.forget(task.id); sqlDesk.forget(task.id); act('reset'); });
   button(more, '中断', () => act('pause'));
 }
 const panelOf = (area, id) => area.querySelector(`[data-work-app="${id}"]`);
@@ -778,7 +783,7 @@ try {
     dbeEngine,
     variants,
   }));
-  catalog = addPracticalCurriculum(addProgrammerRevision(addAdvancedDbe(addTrialCurriculum(integrated, trial, dbeEngine), records, dbeEngine), programmer));
+  catalog = addPracticalCurriculum(addProgrammerRevision(addAdvancedDbe(addTrialCurriculum(integrated, trial, dbeEngine), records, dbeEngine), programmer), { records, engine: dbeEngine });
   pack = catalog;
   await refreshSlots().catch(() => { status.textContent = 'このブラウザーでは保存できません（プライベートウィンドウなど）。進行は、ファイルに書き出して残せます。'; });
   loadNpcDialogueCatalog().then(found => { talk.catalog = found; });

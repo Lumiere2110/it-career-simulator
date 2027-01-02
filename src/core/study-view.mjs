@@ -6,6 +6,7 @@ const SPEED = 4500;
 export function createStudyView({ node, button, redraw, say }) {
   const players = new Map(); // 業務ごとの、実演の再生位置（画面を開いている間だけ）
   const words = new Map();   // 直前の返事と結果
+  const drafts = new Map();  // 練習の SQL の、書きかけ
   let timer = null;
   const stop = () => { clearInterval(timer); timer = null; };
 
@@ -44,6 +45,12 @@ export function createStudyView({ node, button, redraw, say }) {
     });
   }
 
+  // DB の出力は、文ごとの { columns, rows } か { text } の並び。
+  function showOutput(parent, output, actions) {
+    if (!Array.isArray(output)) return false;
+    for (const item of output) { if (item.columns) actions.table(parent, item); else node(parent, 'p', item.text).className = item.failed ? 'result-ng' : 'result-ok'; }
+    return true;
+  }
   function demo(parent, task, attempt, lesson, actions) {
     const box = node(parent, 'div');
     const player = players.get(task.id);
@@ -67,9 +74,10 @@ export function createStudyView({ node, button, redraw, say }) {
       const talk = card(box, '上司', frame.text);
       talk.setAttribute('aria-live', 'polite');
       if (frame.command) { const line = node(box, 'pre', '$ ' + frame.command); line.className = 'study-command'; }
+      if (frame.sql) node(box, 'pre', frame.sql).className = 'study-command';
       if (frame.file) { node(box, 'p', `エディターで ${frame.file.path ?? frame.file.args?.[0] ?? 'ファイル'} を書き換えました。`); }
       if (frame.output !== null && frame.output !== undefined) {
-        if (frame.output.columns) actions.table(box, frame.output); else node(box, 'pre', typeof frame.output === 'string' ? frame.output || '（出力なし）' : JSON.stringify(frame.output, null, 2));
+        showOutput(box, frame.output, actions) || node(box, 'pre', typeof frame.output === 'string' ? frame.output || '（出力なし）' : JSON.stringify(frame.output, null, 2));
       }
       if (frame.variables?.length) actions.table(box, { columns: ['変数', '今の値'], rows: frame.variables });
       if (frame.logs?.length) node(box, 'pre', '出力\n' + frame.logs.join('\n'));
@@ -115,6 +123,16 @@ export function createStudyView({ node, button, redraw, say }) {
       controls();
       return;
     }
+    const start = lesson.sqlStart?.(state) ?? null;
+    if (start !== null) {
+      const key = `${task.id} ${state.step}`;
+      const editor = actions.editor(parent, { label: '練習の SQL', value: drafts.get(key) ?? start, lines: 8, language: 'sql' });
+      editor.onChange(() => { drafts.set(key, editor.value()); });
+      button(parent, '練習の SQL を実行', () => { drafts.set(key, editor.value()); actions.practise({ type: 'operate', name: 'sql', args: [editor.value()] }); }).className = 'study-main';
+      if (reply?.output) showOutput(parent, reply.output, actions);
+      controls();
+      return;
+    }
     const choices = lesson.options(state);
     for (const choice of choices) button(parent, choice, () => actions.practise({ type: 'operate', name: 'answer', args: [lesson.stepId(state), choice] })).classList.add('study-choice');
     if (!choices.length) actions.terminal(parent, task, state);
@@ -123,8 +141,8 @@ export function createStudyView({ node, button, redraw, say }) {
 
   return {
     stepOf, stop,
-    forget(id) { players.delete(id); words.delete(id); },
-    heard(id, result) { words.set(id, { events: result.events ?? [], results: result.data?.results, stdout: result.data?.stdout }); },
+    forget(id) { players.delete(id); words.delete(id); drafts.clear(); },
+    heard(id, result) { words.set(id, { events: result.events ?? [], results: result.data?.results, stdout: result.data?.stdout, output: result.data?.output }); },
     render(parent, { task, attempt, study, practice, actions }) {
       const at = stepOf(attempt, study, practice);
       stepper(parent, at);

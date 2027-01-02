@@ -209,6 +209,7 @@ async function exercise(id) {
   for (const [i, step] of steps.entries()) {
     await mentor(new RegExp(`いっしょに練習 ${i + 1} / ${steps.length}`));
     if (step.code) await practise(async scope => { type('練習のコード', step.code, scope); await press('練習のテストを実行', scope); });
+    else if (step.sql) await practise(async scope => { const field = scope.querySelector('textarea.code-area'); reach(field, '練習の SQL').focus(); field.value = step.sql; field.dispatchEvent(new Event('input', { bubbles: true })); await press('練習の SQL を実行', scope); });
     else if (step.line) await rehearse(step.line);
     else {
       await practise(scope => press(step.wrong, scope));
@@ -217,6 +218,37 @@ async function exercise(id) {
   }
   if (steps.length) await mentor(/ここからは、自分の作業環境/);
 }
+// SQL を書く。手順がいくつかある業務では、手順を切り替えて、それぞれに書く。
+async function writeSql(id, sql) {
+  const scope = await app('SQL管理');
+  for (const [step, text] of Object.entries(typeof sql === 'string' ? { main: sql } : sql)) {
+    if (step !== 'main') await press(answers.sql[id].titles[step], scope);
+    const field = scope.querySelector('textarea.code-area');
+    reach(field, 'SQL').focus();
+    field.value = text;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  if (status()) throw new Error('SQL を保存できません: ' + status());
+}
+const queried = id => [
+  [`${id}: 導入、実演、練習を終え、誤った SQL が差し戻される`, async () => {
+    await load('1');
+    await learn(id);
+    await exercise(id);
+    await writeSql(id, answers.sql[id].wrong);
+    await press(id === 'DBE-11' ? '2つの取引を同時に動かす（Ctrl+Enter）' : '実行（Ctrl+Enter）', windowOf('SQL管理'));
+    if (id !== 'DBE-11') for (const page of ['表とデータ', '設計（ER 図・定義書・索引）', '最初との違い', '履歴', '控えと CSV', '実行結果']) await press(page, windowOf('SQL管理'));
+    await returned(/./);
+  }],
+  [`${id}: ページを読み込み直し、SQL を直して合格する`, async () => {
+    await load('1');
+    await openTask(id, '要修正');
+    await writeSql(id, answers.sql[id].right);
+    await press('提出の前に確かめる（公開テスト）', await app('提出・レビュー'));
+    await says('提出・レビュー', /公開テストは合格/);
+    await approve(id);
+  }],
+];
 async function report(id, right) {
   for (const [name, value, on] of answers.forms[id][right ? 'right' : 'wrong']) {
     const input = [...(await app('コードエディター')).querySelectorAll('input')].find(item => item.name === `${id}-${name}` && item.value === value);
@@ -317,11 +349,6 @@ const edited = (id, title, label, first, comments, fix, { apply, publicTest, loo
 ];
 const change = mutate => text => { const config = JSON.parse(text); mutate(config); return JSON.stringify(config, null, 2); };
 const close = id => change(({ devices }) => { devices['SEC-FW'].acl.rules.find(rule => rule.id === id).enabled = false; });
-const SQL = {
-  filter: "SELECT name, hired_on FROM employees WHERE hired_on >= '2026-01-01' ORDER BY hired_on",
-  join: 'SELECT e.name, d.name AS department FROM employees e JOIN departments d ON d.department_id = e.department_id',
-  aggregate: 'SELECT d.name AS department, count(e.employee_id) AS member_count FROM departments d LEFT JOIN employees e ON e.department_id = d.department_id GROUP BY d.department_id, d.name',
-};
 
 const CONFIG = '/work/site/config.txt';
 const teamwork = (mode, slot, prepare, finish) => [
@@ -386,13 +413,6 @@ const choose = (label, value, scope) => {
   if (control.value !== value) throw new Error(`「${label}」に ${value} がありません`);
   control.dispatchEvent(new Event('change', { bubbles: true }));
 };
-const PLANS = {
-  'DBE-01': [{ 注文の対象: 'active', 明細がない注文: 'include', 注文件数の数え方: 'orders' }, { 注文件数の数え方: 'rows' }],
-  'DBE-05': [{ 会員のメールアドレス: 'unique', 本の在庫数: 'nonnegative', '貸出中の会員・本の削除': 'restrict', 返却日: 'ordered' }, { 本の在庫数: 'positive' }],
-  'DBE-07': [{ 対象注文: 'open', 割引額の計算: 'subtotal', 変更手順: 'verify' }, { 変更手順: 'rollback' }],
-};
-const plansOf = id => PLANS[id] ?? [{ 実行案: '1' }, { 実行案: '0' }];
-const plan = async values => { const scope = await app('SQL管理'); for (const [label, value] of Object.entries(values)) choose(label, value, scope); return scope; };
 const DBE = ['01', '02', '03', '04', '05', '06', '07', '09', '10', '11', '12', '13', '14', '15'].map(number => 'DBE-' + number);
 const career = [
   ...programmed('CT-09'),
@@ -417,26 +437,7 @@ const career = [
     if ([...scope.querySelectorAll('button')].some(item => item.textContent.startsWith('DBE-08'))) throw new Error('公開を保留している DBE-08 が出ています');
     await save();
   }],
-  ...DBE.flatMap((id, index) => [[`${id}: 誤った計画が差し戻される`, async () => {
-    const [right, wrong] = plansOf(id);
-    await load('1');
-    // DBE-11 と 13 は枝分かれなので、次の業務を止めない。
-    const next = DBE.slice(index + 1).find(item => !['DBE-11', 'DBE-13'].includes(item));
-    if (next && !['DBE-11', 'DBE-13'].includes(id)) await openTask(next, '未解放');
-    await openTask(id, '未着手');
-    await press('開始', windowOf('業務管理'));
-    await app('SQL管理');
-    await press('選択したSQLを実行', await plan({ ...right, ...wrong }));
-    await says('SQL管理', /SQL 実行結果 /);
-    await submit('提出');
-    await says('提出・レビュー', /評価 要修正/);
-    await save();
-  }], [`${id}: ページを読み込み直し、正しい計画で合格する`, async () => {
-    await load('1');
-    await openTask(id, '要修正');
-    await plan(plansOf(id)[0]);
-    await approve(id);
-  }]]),
+  ...DBE.flatMap(id => queried(id)),
 ];
 
 // 自主練習。業務の記録と保存データには、何も残らない。
@@ -666,22 +667,17 @@ const STAGES = [
     await mentor(/いっしょに練習 3 \/ 3/);
     await choose('SELECT s.place, COUNT(b.book_id) AS book_count FROM shelves s LEFT JOIN books b ON s.shelf_id = b.shelf_id GROUP BY s.shelf_id, s.place');
     await mentor(/ここからは、自分の作業環境/);
-    await fill('SQL管理', '作業領域', () => JSON.stringify({ ...SQL, aggregate: SQL.aggregate.replace('LEFT JOIN', 'JOIN') }, null, 2));
-    // 今のゲームは、用意した形の検索だけを動かす。結果の誤りではなく、形の違いとして断られる。
-    // 差分案 integration/free-query.patch を当てたゲームは、結果で判定し、違う所を言葉で伝える。
-    await returned(/UNSUPPORTED_QUERY_FORM|社員のいない部署も、0 人/, /不合格の項目 .*aggregate/);
-    progress.freeQuery = !/UNSUPPORTED_QUERY_FORM/.test((await app('提出・レビュー')).innerText);
+    await writeSql('CT-06', answers.sql['CT-06'].wrong);
+    await returned(/絞り込みの日付/);
   }],
   ['CT-06: ページを読み込み直し、保存の続きから直して合格する', async () => {
     await load('1');
     await openTask('CT-06', '要修正');
-    const answer = aggregate => fill('SQL管理', '作業領域', text => JSON.stringify({ ...JSON.parse(text), aggregate }, null, 2));
-    if (progress.freeQuery) {
-      await answer('WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT x FROM n');
-      await press('提出の前に確かめる（公開テスト）', await app('提出・レビュー'));
-      await says('提出・レビュー', /使えない書き方|UNSUPPORTED/);
-    }
-    await answer(progress.freeQuery ? SQL.aggregate.replace('GROUP BY d.department_id, d.name', 'GROUP BY d.department_id') : SQL.aggregate);
+    // 終わらない SQL は、途中で止まる。
+    await writeSql('CT-06', { ...answers.sql['CT-06'].right, aggregate: 'WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT x FROM n' });
+    await press('実行（Ctrl+Enter）', windowOf('SQL管理'));
+    await says('SQL管理', /FORBIDDEN_SQL/);
+    await writeSql('CT-06', answers.sql['CT-06'].right);
     await approve('CT-06');
   }],
   ...edited('CT-07', 'ネットワーク管理', '仮想ネットワーク構成（JSON）', close('ALLOW-TELNET-23'), [/不合格の項目/, /DBポートが開放/], close('ALLOW-DB-5432'), { apply: '構成を適用' }),

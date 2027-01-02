@@ -67,6 +67,7 @@ export function createCodePractice(lesson) {
 // 手順の研修。実演は { say, run?, set?, show? }。run は写しの環境で本当に動かす。
 //   guided は { prompt, hint, options: [[文, 正しいか, 返事]] } か { prompt, hint, done: 正規表現, praise }（コマンドを打つ練習）。
 //   env は { start, set(状態, 変更), command(状態, 行) }。なければ、文と選択だけの研修になる。
+//   env.sql（DB の研修）があれば、guided に { prompt, hint, start, expect, … } も書ける。結果が expect と同じなら正解（env.check）。
 export function createStepPractice({ demo, guided }, env = null) {
   const core = base(demo, guided, { kind: 'steps' });
   const prepared = demo.reduce((state, item) => item.set ? env.set(state, item.set) : state, env?.start);
@@ -76,11 +77,13 @@ export function createStepPractice({ demo, guided }, env = null) {
       let state = env?.start;
       return demo.map(item => {
         if (item.set) state = env.set(state, item.set);
+        if (item.sql) { const { state: next, output } = env.sql(state, item.sql); state = next; return { text: item.say, command: null, sql: item.sql, output }; }
         const output = item.run ? env.command(state, item.run) : item.show ?? null;
         return { text: item.say, command: item.run ?? null, output };
       });
     },
     commands: state => state.stage === 'guided' && Boolean(guided[state.step].done),
+    sqlStart: state => state.stage === 'guided' && guided[state.step].expect ? guided[state.step].start : null,
     async act(state, action) {
       if (action.type !== 'operate') return core.common(state, action);
       if (state.stage !== 'guided') return { code: 'INVALID_ACTION', state, events: [] };
@@ -95,6 +98,10 @@ export function createStepPractice({ demo, guided }, env = null) {
         const stdout = env.command(step.from === 'start' ? env.start : prepared, line);
         const done = step.done.test(line);
         return { code: 'OK', state: done ? core.finish(state) : state, data: { stdout }, events: [say(done ? step.praise : 'そのコマンドの結果はこうなるよ。今は、頼まれた確認もしてみよう。分からなければ「ヒント」を押してね。')] };
+      }
+      if (action.name === 'sql' && step.expect && typeof action.args[0] === 'string' && action.args[0].length <= MAX_CODE) {
+        const { output, passed, message } = env.check(action.args[0], step);
+        return { code: 'OK', state: passed ? core.finish(state) : state, data: { output }, events: [say(passed ? step.praise : message)] };
       }
       return { code: 'INVALID_ACTION', state, events: [] };
     },

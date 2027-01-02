@@ -15,5 +15,5 @@ export async function buildCatalog() {
   }])));
   const [base, lessons, network, variants, trial, programmer] = await Promise.all(['foundation-pack', 'terminal-lessons', 'network-lessons', 'dbe-variants', 'trial-lessons', 'programmer-curriculum'].map(name => read(`fixtures/${name}.json`)));
   const integrated = addNetworkCareer(createIntegratedPack(base, lessons, network, records, wasmEngine, { dbeEngine: wasmEngine, variants }));
-  return addPracticalCurriculum(addProgrammerRevision(addAdvancedDbe(addTrialCurriculum(integrated, trial, wasmEngine), records, wasmEngine), programmer));
+  return addPracticalCurriculum(addProgrammerRevision(addAdvancedDbe(addTrialCurriculum(integrated, trial, wasmEngine), records, wasmEngine), programmer), { records, engine: wasmEngine });
 }
