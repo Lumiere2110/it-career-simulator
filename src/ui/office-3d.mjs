@@ -40,6 +40,7 @@ export {
 };
 
 export function createProductionOffice3D(canvas, { onRoomChange, onInteract, getStatus, onSettingsChange } = {}) {
+  const initStart = performance.now();
   let settings = loadSavedOfficeSettings();
   const context = canvas.getContext('webgl2', {
     antialias: settings.antialias,
@@ -115,6 +116,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
 
   const keys = new Set();
   let active = false;
+  let waitingForFirstPaint = true;
   let pointerLocked = false;
   let dragLooking = false;
   let lastMouseX = 0;
@@ -181,6 +183,8 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
 
   function clearInputs() {
     keys.clear();
+    player.vx = 0;
+    player.vz = 0;
     dragLooking = false;
   }
 
@@ -198,6 +202,10 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
 
   function updateLockBanner() {
     if (!lockHintEl) return;
+    if (frameStats.framesRendered === 0) {
+      lockHintEl.textContent = '3Dオフィスを準備中。PC画面は先に開けます。';
+      return;
+    }
     if (settings.cameraMode === 'fixed') {
       lockHintEl.textContent = '固定視点モード（補助）— 下の施設ボタンで移動 / 対象をクリックまたは E キーで操作';
       lockHintEl.classList.remove('locked');
@@ -495,15 +503,15 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
   };
 
   const onCanvasMouseDown = e => {
-    if (!active || settingsModal?.isOpen()) return;
+    if (e.button !== 0 || !active || settingsModal?.isOpen()) return;
     audio.unlock();
     if (settings.cameraMode === 'fixed') {
-      if (!e.repeat && aimedTarget) triggerInteraction(aimedTarget);
+      if (aimedTarget) triggerInteraction(aimedTarget);
       return;
     }
     if (pointerLocked) {
       // Pointer Lock 中の左クリックでも照準対象を操作可能
-      if (e.button === 0 && aimedTarget) triggerInteraction(aimedTarget);
+      if (aimedTarget) triggerInteraction(aimedTarget);
       return;
     }
     // クリックで自然な Pointer Lock を要求（未対応ブラウザー時はドラッグ見回しフォールバック）
@@ -609,12 +617,20 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
   syncCameraPose();
   resize();
   updateLockBanner();
+  performance.measure('office-setup', { start: initStart, end: performance.now() });
+
 
   let prevNow = performance.now();
   function loop(now) {
     if (disposed) return;
     rafId = requestAnimationFrame(loop);
     if (!active || !renderer) return;
+    // Give the office controls one paint before the cold WebGL draw.
+    if (waitingForFirstPaint) {
+      waitingForFirstPaint = false;
+      prevNow = now;
+      return;
+    }
 
     // フレームレート上限（30 / 60 / 無制限）
     if (settings.maxFps > 0) {
@@ -638,10 +654,15 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
     updateAimedTarget();
     audio.updateSpatial(player.x, player.z);
 
+    const renderStart = performance.now();
     renderer.render(scene, camera);
+    if (frameStats.framesRendered === 0) {
+      performance.measure('office-first-render', { start: renderStart, end: performance.now() });
+    }
 
     const frameMs = performance.now() - t0;
     frameStats.framesRendered += 1;
+    if (frameStats.framesRendered === 1) updateLockBanner();
     frameStats.lastFrameMs = +frameMs.toFixed(2);
     frameStats.avgFrameMs = frameStats.framesRendered === 1
       ? frameStats.lastFrameMs

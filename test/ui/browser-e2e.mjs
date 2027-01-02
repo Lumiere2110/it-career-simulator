@@ -23,7 +23,7 @@ function launchBrowser(bin, userDataDir) {
     const proc = spawn(
       bin,
       [
-        '--headless=new',
+        ...(process.env.OFFICE_HEADED ? [] : ['--headless=new']),
         '--remote-debugging-port=0',
         `--user-data-dir=${userDataDir}`,
         '--no-first-run',
@@ -304,6 +304,24 @@ async function main() {
       navigate: url => cdp.send('Page.navigate', { url }),
       evaluate: cdp.evalJs,
       preload: source => cdp.send('Page.addScriptToEvaluateOnNewDocument', { source }),
+      input: process.env.OFFICE_HEADED ? {
+        async click(point) {
+          await cdp.send('Page.bringToFront');
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point });
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point });
+        },
+        move: point => cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point }),
+        async hold(key, ms) {
+          const params = { key, code: 'Key' + key.toUpperCase() };
+          await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...params });
+          await new Promise(resolve => setTimeout(resolve, ms));
+          await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...params });
+        },
+        async key(key) {
+          await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key });
+          await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key });
+        },
+      } : null,
     });
     console.log('CHROME_BROWSER_E2E_PASS:', JSON.stringify({
       browser: path.basename(bin),

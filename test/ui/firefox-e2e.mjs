@@ -32,11 +32,10 @@ function launchFirefoxBiDi(bin, port, profileDir) {
     const proc = spawn(
       bin,
       [
-        '--headless',
+        ...(process.env.OFFICE_HEADED ? ['--wait-for-browser', '--no-remote'] : ['--headless']),
         `--remote-debugging-port=${port}`,
         '--profile',
         profileDir,
-        '--no-remote',
         'about:blank',
       ],
       { stdio: ['ignore', 'pipe', 'pipe'] },
@@ -128,7 +127,7 @@ async function main() {
     await bidi.send('session.new', { capabilities: {} });
     await bidi.send('session.subscribe', { events: ['log.entryAdded'] });
     const tree = await bidi.send('browsingContext.getTree', {});
-    const ctx = tree.contexts[0].context;
+    const ctx = tree.contexts.find(item => item.url === "about:blank")?.context ?? (await bidi.send("browsingContext.create", { type: "tab" })).context;
 
     await bidi.send('browsingContext.setViewport', { context: ctx, viewport: { width: 1280, height: 820 } });
     await bidi.send('browsingContext.navigate', { context: ctx, url, wait: 'complete' });
@@ -159,6 +158,7 @@ async function main() {
         frames: s.framesRendered,
         fps: s.fps,
         avgFrameMs: s.avgFrameMs,
+        startup: performance.getEntriesByType("measure").filter(entry => entry.name.startsWith("office-")).map(entry => [entry.name, Math.round(entry.duration)]),
         drawCalls: s.drawCalls,
         triangles: s.triangles,
         gpu: s.gpu.renderer,
@@ -252,9 +252,25 @@ async function main() {
     assert.deepEqual(ffErrors, [], `Firefox console errors: ${ffErrors.join('; ')}`);
 
     await runProductionOfficeContract({
-      navigate: url => bidi.send('browsingContext.navigate', { context: ctx, url, wait: 'complete' }),
+      navigate: async url => { await bidi.send('browsingContext.activate', { context: ctx }); await bidi.send('browsingContext.navigate', { context: ctx, url, wait: 'complete' }); },
       evaluate: expr => bidi.evalJs(ctx, expr),
       preload: source => bidi.send('script.addPreloadScript', { functionDeclaration: '() => { ' + source + ' }' }),
+      input: process.env.OFFICE_HEADED ? {
+        click: point => bidi.send('input.performActions', { context: ctx, actions: [{
+          type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
+            { type: 'pointerMove', ...point }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 },
+          ],
+        }] }),
+        move: point => bidi.send('input.performActions', { context: ctx, actions: [{
+          type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', ...point }],
+        }] }),
+        hold: (value, duration) => bidi.send('input.performActions', { context: ctx, actions: [{
+          type: 'key', id: 'keyboard', actions: [{ type: 'keyDown', value }, { type: 'pause', duration }, { type: 'keyUp', value }],
+        }] }),
+        key: () => bidi.send('input.performActions', { context: ctx, actions: [{
+          type: 'key', id: 'keyboard', actions: [{ type: 'keyDown', value: '\uE00C' }, { type: 'keyUp', value: '\uE00C' }],
+        }] }),
+      } : null,
     });
     console.log('FIREFOX_BROWSER_E2E_PASS:', JSON.stringify({
       browser: 'firefox.exe',
