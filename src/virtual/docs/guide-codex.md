@@ -48,6 +48,12 @@ const report = adapter.evaluate(attempt.terminal);                              
 git apply src/virtual/integration/terminal.patch
 ```
 
+`serve.mjs` の `modules` にも、次の1行が要る（このファイルは改行が CRLF なので、差分には入れていない）。
+
+```js
+  'src/virtual/completion.mjs', 'src/virtual/os/manual.mjs',
+```
+
 ほかは、次の形でつなぐ。
 
 | 機能 | 変える場所 |
