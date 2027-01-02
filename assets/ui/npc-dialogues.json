@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "source": "default-office-dialogues",
+  "description": "Gemini教材・会話データ読み込み対応の3DオフィスNPC会話カタログ。各ノードは短文1〜2文で表示する。",
+  "npcs": {
+    "npc_mentor": {
+      "name": "佐藤（上司）",
+      "roleLabel": "開発・インフラ担当リーダー",
+      "greetingWithTask": "「{taskTitle}」を進めているところだね。どこから確認しようか？",
+      "greetingNoTask": "お疲れさま。自席PCの業務管理から担当業務を確認できるよ。何か聞いておきたいことはある？",
+      "choices": [
+        { "id": "work", "label": "現在の業務の進め方を聞く" },
+        { "id": "tech", "label": "技術的な切り分けを相談する" },
+        { "id": "review", "label": "提出・レビューの見方を確認する" }
+      ],
+      "nodes": {
+        "work": {
+          "textWithTask": "「{taskTitle}」は、まず仕様と完了条件を確認してから手を動かそう。変更後は公開テストや疎通確認で確かめてね。",
+          "textNoTask": "まずは自席PCの業務管理を開いて、現在の段階（{phase}）の業務を1つ開始してみよう。",
+          "choices": [
+            { "id": "tech", "label": "詰まったときの確認手順を聞く" },
+            { "id": "root", "label": "別の相談をする" }
+          ]
+        },
+        "tech": {
+          "text": "原因を切り分ける分野を選んでね。要点を短くまとめるよ。",
+          "choices": [
+            { "id": "tech_nw", "label": "ネットワーク疎通・ACL" },
+            { "id": "tech_db", "label": "SQL・データベース" },
+            { "id": "tech_git", "label": "コード・Git操作" },
+            { "id": "root", "label": "戻る" }
+          ]
+        },
+        "tech_nw": {
+          "text": "通信できないときは L1（ケーブル）→ L2（VLAN/MAC）→ L3（IP/GW/経路）→ L4（ACL/往路・復路）の順に確認すると迷わないよ。",
+          "choices": [
+            { "id": "tech", "label": "他の分野も聞く" },
+            { "id": "root", "label": "最初の選択肢へ" }
+          ]
+        },
+        "tech_db": {
+          "text": "SQLは実行前にスキーマと対象テーブルを確認しよう。更新系はWHERE条件の絞り込みミスに特に注意してね。",
+          "choices": [
+            { "id": "tech", "label": "他の分野も聞く" },
+            { "id": "root", "label": "最初の選択肢へ" }
+          ]
+        },
+        "tech_git": {
+          "text": "ファイルを編集したらまず git status と差分で変更範囲を確認しよう。焦らず1つずつ確認するのが近道だよ。",
+          "choices": [
+            { "id": "tech", "label": "他の分野も聞く" },
+            { "id": "root", "label": "最初の選択肢へ" }
+          ]
+        },
+        "review": {
+          "text": "レビューでは『必須要件』と『推奨事項』を分けて伝えているよ。要修正になっても何度でも直して再提出できるから安心して。",
+          "choices": [
+            { "id": "root", "label": "最初の選択肢へ" }
+          ]
+        }
+      }
+    },
+    "npc_colleague": {
+      "name": "高橋（PG担当）",
+      "roleLabel": "プログラマー",
+      "greetingWithTask": "お疲れさま！「{taskTitle}」を進めているんだね。ちょっとした相談でも気軽に声かけて。",
+      "greetingNoTask": "お疲れさま！ 今日も画面とにらめっこだね。何か話したいことある？",
+      "choices": [
+        { "id": "casual", "label": "最近どう？（日常会話）" },
+        { "id": "tip", "label": "コード・Git作業のコツを聞く" },
+        { "id": "collab", "label": "今の業務やチーム連携について" }
+      ],
+      "nodes": {
+        "casual": {
+          "text": "さっきコーヒー淹れてきたところだよ。煮詰まったら一回席を立ってオフィスを歩くだけでも頭が切り替わるよね。",
+          "choices": [
+            { "id": "casual_2", "label": "おすすめの息抜きは？" },
+            { "id": "root", "label": "別の話をする" }
+          ]
+        },
+        "casual_2": {
+          "text": "研修室のホワイトボードで全体像を見直したり、自席の書棚で用語をさっと確認すると意外とすっきりするよ。",
+          "choices": [
+            { "id": "root", "label": "最初の選択肢へ" }
+          ]
+        },
+        "tip": {
+          "text": "変更前に元の状態を確認しておくと安心だよ。エラーが出たら慌てずメッセージを1行ずつ読むのが一番早いね。",
+          "choices": [
+            { "id": "root", "label": "最初の選択肢へ" }
+          ]
+        },
+        "collab": {
+          "textWithTask": "「{taskTitle}」だね。実務フェーズでは職種をまたいだ成果物連携もあるから、仕様の前提を揃えておくとスムーズだよ。",
+          "textNoTask": "実務の連携案件では、PG・DB・NWそれぞれの担当成果物を受け渡して進めるよ。困ったらまた聞いてね。",
+          "choices": [
+            { "id": "root", "label": "最初の選択肢へ" }
+          ]
+        }
+      }
+    },
+    "npc_colleague_db": {
+      "name": "鈴木（DB・運用担当）",
+      "roleLabel": "DB / インフラ運用",
+      "greetingWithTask": "お疲れさまです。「{taskTitle}」の進み具合はいかがですか？ DBや設備のことであれば相談に乗れますよ。",
+      "greetingNoTask": "お疲れさまです。フロアとサーバールームの様子を見回っていました。何か確認したいことはありますか？",
+      "choices": [
+        { "id": "casual", "label": "見回りお疲れさまです（日常会話）" },
+        { "id": "db_tip", "label": "DB・SQL作業の注意点を聞く" },
+        { "id": "infra_tip", "label": "サーバー・機器確認のポイント" }
+      ],
+      "nodes": {
+        "casual": {
+          "text": "サーバールームは空調が効いていて少し涼しいんですよね。物理ラックと設定画面の両方を意識すると構成が頭に入りやすいです。",
+          "choices": [
+            { "id": "root", "label": "別の話をする" }
+          ]
+        },
+        "db_tip": {
+          "text": "データ更新の前に対象件数とバックアップ時点を必ず確認しましょう。手順をメモしながら進めるとミスが減りますよ。",
+          "choices": [
+            { "id": "root", "label": "最初の選択肢へ" }
+          ]
+        },
+        "infra_tip": {
+          "text": "本番ラックや検証台を見る際は、リンクのUP/DOWNとインターフェースIPの対応をセットで確認するのが基本です。",
+          "choices": [
+            { "id": "root", "label": "最初の選択肢へ" }
+          ]
+        }
+      }
+    }
+  }
+}

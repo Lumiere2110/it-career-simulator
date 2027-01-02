@@ -172,11 +172,11 @@ export const OFFICE_FURNITURE_AND_ACTORS = [
   { id: 'player_chair', roomId: 'player_desk', kind: 'prop', solid: false, label: 'オフィスチェア', x: -7.55, y: 0.48, z: -3.8, w: 0.62, h: 0.98, d: 0.62, color: '#2b3440' },
   { id: 'player_pc', roomId: 'player_desk', kind: 'pc', solid: false, label: 'PCを使用する', promptAction: 'PCを使用する', x: -8.75, y: 1.08, z: -3.8, w: 0.55, h: 0.58, d: 1.25, color: '#1f5fd6' },
   { id: 'player_cabinet', roomId: 'player_desk', kind: 'prop', solid: true, label: '袖キャビネット', x: -8.6, y: 0.36, z: -5.3, w: 0.52, h: 0.72, d: 0.65, color: '#475569' },
-  { id: 'player_shelf', roomId: 'player_desk', kind: 'prop', solid: true, label: '技術書棚', x: -10.3, y: 1.0, z: -6.4, w: 0.55, h: 2.0, d: 1.8, color: '#6b5340' },
+  { id: 'player_shelf', roomId: 'player_desk', kind: 'bookshelf', solid: true, label: '社内技術書棚', promptAction: '社内技術資料を見る', x: -10.3, y: 1.0, z: -6.4, w: 0.55, h: 2.0, d: 1.8, color: '#6b5340' },
 
   // 上司の席
   { id: 'mentor_desk_table', roomId: 'mentor_desk', kind: 'prop', solid: true, label: '上司デスク', x: -8.4, y: 0.38, z: 3.2, w: 1.4, h: 0.76, d: 2.2, color: '#9a7652' },
-  { id: 'mentor_shelf', roomId: 'mentor_desk', kind: 'prop', solid: true, label: '上司キャビネット', x: -10.3, y: 1.0, z: 6.0, w: 0.55, h: 2.0, d: 2.0, color: '#475569' },
+  { id: 'mentor_shelf', roomId: 'mentor_desk', kind: 'bookshelf', solid: true, label: '運用・設計書棚', promptAction: '社内技術資料を見る', x: -10.3, y: 1.0, z: 6.0, w: 0.55, h: 2.0, d: 2.0, color: '#475569' },
   { id: 'npc_mentor', roomId: 'mentor_desk', kind: 'mentor', solid: true, label: '上司（佐藤）と話す', promptAction: '上司と話す', x: -9.35, y: 0.9, z: 3.2, w: 0.68, h: 1.75, d: 0.68, color: '#2b4c7e' },
 
   // 他の従業員の席（4席チームアイランド）
@@ -348,3 +348,225 @@ export function keyCodeToShortLabel(code) {
   if (code === 'Space') return 'Space';
   return code;
 }
+
+// Task 3: Gemini教材・会話データ読み込み対応の3DオフィスNPC会話データとバリデーター
+export const DEFAULT_NPC_DIALOGUES = Object.freeze({
+  schemaVersion: 1,
+  source: 'builtin-default',
+  npcs: {
+    npc_mentor: {
+      name: '佐藤（上司）',
+      roleLabel: '開発・インフラ担当リーダー',
+      greetingWithTask: '「{taskTitle}」を進めているところだね。どこから確認しようか？',
+      greetingNoTask: 'お疲れさま。自席PCの業務管理から担当業務を確認できるよ。何か聞いておきたいことはある？',
+      choices: [
+        { id: 'work', label: '現在の業務の進め方を聞く' },
+        { id: 'tech', label: '技術的な切り分けを相談する' },
+        { id: 'review', label: '提出・レビューの見方を確認する' },
+      ],
+      nodes: {
+        work: {
+          textWithTask: '「{taskTitle}」は、まず仕様と完了条件を確認してから手を動かそう。変更後は公開テストや疎通確認で確かめてね。',
+          textNoTask: 'まずは自席PCの業務管理を開いて、現在の段階（{phase}）の業務を1つ開始してみよう。',
+          choices: [
+            { id: 'tech', label: '詰まったときの確認手順を聞く' },
+            { id: 'root', label: '別の相談をする' },
+          ],
+        },
+        tech: {
+          text: '原因を切り分ける分野を選んでね。要点を短くまとめるよ。',
+          choices: [
+            { id: 'tech_nw', label: 'ネットワーク疎通・ACL' },
+            { id: 'tech_db', label: 'SQL・データベース' },
+            { id: 'tech_git', label: 'コード・Git操作' },
+            { id: 'root', label: '戻る' },
+          ],
+        },
+        tech_nw: {
+          text: '通信できないときは L1（ケーブル）→ L2（VLAN/MAC）→ L3（IP/GW/経路）→ L4（ACL/往路・復路）の順に確認すると迷わないよ。',
+          choices: [
+            { id: 'tech', label: '他の分野も聞く' },
+            { id: 'root', label: '最初の選択肢へ' },
+          ],
+        },
+        tech_db: {
+          text: 'SQLは実行前にスキーマと対象テーブルを確認しよう。更新系はWHERE条件の絞り込みミスに特に注意してね。',
+          choices: [
+            { id: 'tech', label: '他の分野も聞く' },
+            { id: 'root', label: '最初の選択肢へ' },
+          ],
+        },
+        tech_git: {
+          text: 'ファイルを編集したらまず git status と差分で変更範囲を確認しよう。焦らず1つずつ確認するのが近道だよ。',
+          choices: [
+            { id: 'tech', label: '他の分野も聞く' },
+            { id: 'root', label: '最初の選択肢へ' },
+          ],
+        },
+        review: {
+          text: 'レビューでは「必須要件」と「推奨事項」を分けて伝えているよ。要修正になっても何度でも直して再提出できるから安心して。',
+          choices: [{ id: 'root', label: '最初の選択肢へ' }],
+        },
+      },
+    },
+    npc_colleague: {
+      name: '高橋（PG担当）',
+      roleLabel: 'プログラマー',
+      greetingWithTask: 'お疲れさま！「{taskTitle}」を進めているんだね。ちょっとした相談でも気軽に声かけて。',
+      greetingNoTask: 'お疲れさま！ 今日も画面とにらめっこだね。何か話したいことある？',
+      choices: [
+        { id: 'casual', label: '最近どう？（日常会話）' },
+        { id: 'tip', label: 'コード・Git作業のコツを聞く' },
+        { id: 'collab', label: '今の業務やチーム連携について' },
+      ],
+      nodes: {
+        casual: {
+          text: 'さっきコーヒー淹れてきたところだよ。煮詰まったら一回席を立ってオフィスを歩くだけでも頭が切り替わるよね。',
+          choices: [
+            { id: 'casual_2', label: 'おすすめの息抜きは？' },
+            { id: 'root', label: '別の話をする' },
+          ],
+        },
+        casual_2: {
+          text: '研修室のホワイトボードで全体像を見直したり、自席の書棚で用語をさっと確認すると意外とすっきりするよ。',
+          choices: [{ id: 'root', label: '最初の選択肢へ' }],
+        },
+        tip: {
+          text: '変更前に元の状態を確認しておくと安心だよ。エラーが出たら慌てずメッセージを1行ずつ読むのが一番早いね。',
+          choices: [{ id: 'root', label: '最初の選択肢へ' }],
+        },
+        collab: {
+          textWithTask: '「{taskTitle}」だね。実務フェーズでは職種をまたいだ成果物連携もあるから、仕様の前提を揃えておくとスムーズだよ。',
+          textNoTask: '実務の連携案件では、PG・DB・NWそれぞれの担当成果物を受け渡して進めるよ。困ったらまた聞いてね。',
+          choices: [{ id: 'root', label: '最初の選択肢へ' }],
+        },
+      },
+    },
+    npc_colleague_db: {
+      name: '鈴木（DB・運用担当）',
+      roleLabel: 'DB / インフラ運用',
+      greetingWithTask: 'お疲れさまです。「{taskTitle}」の進み具合はいかがですか？ DBや設備のことであれば相談に乗れますよ。',
+      greetingNoTask: 'お疲れさまです。フロアとサーバールームの様子を見回っていました。何か確認したいことはありますか？',
+      choices: [
+        { id: 'casual', label: '見回りお疲れさまです（日常会話）' },
+        { id: 'db_tip', label: 'DB・SQL作業の注意点を聞く' },
+        { id: 'infra_tip', label: 'サーバー・機器確認のポイント' },
+      ],
+      nodes: {
+        casual: {
+          text: 'サーバールームは空調が効いていて少し涼しいんですよね。物理ラックと設定画面の両方を意識すると構成が頭に入りやすいです。',
+          choices: [{ id: 'root', label: '別の話をする' }],
+        },
+        db_tip: {
+          text: 'データ更新の前に対象件数とバックアップ時点を必ず確認しましょう。手順をメモしながら進めるとミスが減りますよ。',
+          choices: [{ id: 'root', label: '最初の選択肢へ' }],
+        },
+        infra_tip: {
+          text: '本番ラックや検証台を見る際は、リンクのUP/DOWNとインターフェースIPの対応をセットで確認するのが基本です。',
+          choices: [{ id: 'root', label: '最初の選択肢へ' }],
+        },
+      },
+    },
+  },
+});
+
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export function validateNpcDialogueCatalog(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  if (raw.schemaVersion !== 1 || !raw.npcs || typeof raw.npcs !== 'object' || Array.isArray(raw.npcs)) return false;
+  const entries = Object.entries(raw.npcs);
+  if (!entries.length || entries.length > 24) return false;
+  for (const [npcId, npc] of entries) {
+    if (FORBIDDEN_KEYS.has(npcId) || !npc || typeof npc !== 'object' || Array.isArray(npc)) return false;
+    if (typeof npc.name !== 'string' || !npc.name.trim()) return false;
+    if (typeof npc.greetingNoTask !== 'string' && typeof npc.greeting !== 'string') return false;
+    if (npc.choices && (!Array.isArray(npc.choices) || npc.choices.some(c => !c || typeof c.id !== 'string' || typeof c.label !== 'string'))) {
+      return false;
+    }
+    if (npc.nodes && (typeof npc.nodes !== 'object' || Array.isArray(npc.nodes))) return false;
+    for (const [nodeId, node] of Object.entries(npc.nodes || {})) {
+      if (FORBIDDEN_KEYS.has(nodeId) || !node || typeof node !== 'object' || Array.isArray(node)) return false;
+      if (typeof node.text !== 'string' && typeof node.textWithTask !== 'string' && typeof node.textNoTask !== 'string') return false;
+      if (node.choices && (!Array.isArray(node.choices) || node.choices.some(c => !c || typeof c.id !== 'string' || typeof c.label !== 'string'))) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+export async function loadNpcDialogueCatalog({ url = '/assets/ui/npc-dialogues.json', request = typeof fetch === 'function' ? fetch : null } = {}) {
+  if (!request) return DEFAULT_NPC_DIALOGUES;
+  try {
+    const res = await request(url);
+    if (!res?.ok) return DEFAULT_NPC_DIALOGUES;
+    const text = await res.text();
+    if (text.length > 200_000) return DEFAULT_NPC_DIALOGUES;
+    const parsed = JSON.parse(text);
+    return validateNpcDialogueCatalog(parsed) ? parsed : DEFAULT_NPC_DIALOGUES;
+  } catch {
+    return DEFAULT_NPC_DIALOGUES;
+  }
+}
+
+export function resolveDialogueText(template = '', { taskTitle = '', phase = '' } = {}) {
+  return String(template || '')
+    .replaceAll('{taskTitle}', taskTitle || '現在の業務')
+    .replaceAll('{phase}', phase || '研修');
+}
+
+// Task 4: 3Dオフィス内のホワイトボード図解・本棚リファレンスデータ
+export const OFFICE_WHITEBOARD_TOPICS = Object.freeze([
+  {
+    id: 'workflow',
+    label: '業務の流れ',
+    heading: '基本の業務サイクル',
+    nodes: ['1. 仕様確認', '2. 作業・設定', '3. 動作確認', '4. 提出・レビュー'],
+    note: '要修正の指摘は何度でも直して再提出できます。まず必須要件から確実に満たしましょう。',
+  },
+  {
+    id: 'troubleshoot',
+    label: '障害切り分け (L1→L4)',
+    heading: 'ネットワーク疎通の確認順序',
+    nodes: ['L1: ケーブル・リンクUP', 'L2: MAC学習・VLAN', 'L3: IP・GW・経路', 'L4: ACL・往路/復路'],
+    note: '下位層から順に確認すると原因を絞り込めます。ステートレスACLは復路ルールも確認します。',
+  },
+  {
+    id: 'architecture',
+    label: '社内3層構成',
+    heading: 'Web / App / DB と境界FW',
+    nodes: ['Client PC', 'L2/L3 Switch', 'FW / Router (ACL)', 'Web / DB Server'],
+    note: 'DMZのWebサーバーと社内DBの通信は最小権限のポートのみ許可するのが原則です。',
+  },
+]);
+
+export const OFFICE_TECH_SHELF_DOCS = Object.freeze([
+  {
+    id: 'net',
+    category: 'ネットワーク',
+    items: [
+      { title: 'CIDR / サブネット', body: '/24=254台、/26=62台、/27=30台、/28=14台。ネットワークとブロードキャストの2個を除く。' },
+      { title: 'デフォルトゲートウェイ', body: '別サブネット宛てパケットの最初の出口。PCと同一サブネット内のルーターIFを指定する。' },
+      { title: 'ACLの順序と暗黙拒否', body: 'ルールは上から最初に一致した1件が適用され、一致しない通信は末尾の暗黙拒否で破棄される。' },
+    ],
+  },
+  {
+    id: 'cli',
+    category: 'Linux / Git',
+    items: [
+      { title: 'pwd / ls / cat', body: '現在ディレクトリ確認、一覧表示、ファイル内容確認の基本コマンド。' },
+      { title: 'git status / diff', body: '作業ツリーの変更ファイルと差分をコミット前に確認する。' },
+      { title: 'git add / commit', body: '変更をステージングしてから意図が分かるメッセージで履歴に記録する。' },
+    ],
+  },
+  {
+    id: 'db',
+    category: 'SQL / DB',
+    items: [
+      { title: 'SELECT と WHERE', body: '更新・削除前に同じWHERE条件でSELECTを実行し、対象行を事前確認する。' },
+      { title: 'JOIN とインデックス', body: '結合キーと絞り込み列の型・インデックスを確認すると検索性能を保てる。' },
+      { title: 'トランザクション', body: '複数更新はまとめて確定（COMMIT）し、異常時は取り消す（ROLLBACK）。' },
+    ],
+  },
+]);
