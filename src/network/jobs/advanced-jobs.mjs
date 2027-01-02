@@ -471,7 +471,7 @@ export const ADVANCED_NETWORK_JOBS = [
     initialTopology: {
       id: 'topo-ne14', name: 'NE-14 DMZ構築',
       devices: {
-        'EXT-PC': { id: 'EXT-PC', name: '外部顧客PC', type: 'pc', x: 95, y: 175, gateway: '203.0.113.1', interfaces: [{ name: 'eth0', ip: '203.0.113.100', cidr: 24 }] },
+        'EXT-PC': { id: 'EXT-PC', name: '外部顧客PC', type: 'pc', x: 95, y: 175, gateway: '203.0.113.10', interfaces: [{ name: 'eth0', ip: '203.0.113.100', cidr: 24 }] },
         'DMZ-FW': {
           id: 'DMZ-FW', name: 'DMZ FW', type: 'firewall', x: 380, y: 175,
           nat: { dnatRules: [{ id: 'DNAT-WEB', enabled: false, protocol: 'TCP', publicIp: '203.0.113.10', publicPort: 80, insideIp: '172.16.20.10', insidePort: 80 }] },
@@ -524,9 +524,9 @@ export const ADVANCED_NETWORK_JOBS = [
     initialTopology: {
       id: 'topo-ne15', name: 'NE-15 複合障害対応',
       devices: {
-        'EXT-CLIENT': { id: 'EXT-CLIENT', name: '外部顧客PC', type: 'pc', x: 85, y: 175, gateway: '203.0.113.1', dnsServer: '203.0.113.53', interfaces: [{ name: 'eth0', ip: '203.0.113.100', cidr: 24 }] },
+        'EXT-CLIENT': { id: 'EXT-CLIENT', name: '外部顧客PC', type: 'pc', x: 85, y: 175, gateway: '203.0.113.10', dnsServer: '203.0.113.53', interfaces: [{ name: 'eth0', ip: '203.0.113.100', cidr: 24 }] },
         'SW-EXT': { id: 'SW-EXT', name: 'WAN SW', type: 'l2-switch', x: 240, y: 175, interfaces: [{ name: 'fa0/1', accessVlan: 1 }, { name: 'fa0/2', accessVlan: 1 }, { name: 'fa0/3', accessVlan: 1 }] },
-        'EXT-DNS': { id: 'EXT-DNS', name: '公開DNS', type: 'server', x: 240, y: 55, gateway: '203.0.113.1', listeningPorts: [{ protocol: 'UDP', port: 53 }], dnsRecords: { 'shop.example.jp': '203.0.113.99' }, interfaces: [{ name: 'eth0', ip: '203.0.113.53', cidr: 24 }] },
+        'EXT-DNS': { id: 'EXT-DNS', name: '公開DNS', type: 'server', x: 240, y: 55, gateway: '203.0.113.10', listeningPorts: [{ protocol: 'UDP', port: 53 }], dnsRecords: { 'shop.example.jp': '203.0.113.99' }, interfaces: [{ name: 'eth0', ip: '203.0.113.53', cidr: 24 }] },
         'DMZ-FW': {
           id: 'DMZ-FW', name: 'DMZ FW', type: 'firewall', x: 445, y: 175,
           nat: { dnatRules: [{ id: 'DNAT-SHOP', enabled: false, protocol: 'TCP', publicIp: '203.0.113.10', publicPort: 80, insideIp: '172.16.20.10', insidePort: 80 }] },
