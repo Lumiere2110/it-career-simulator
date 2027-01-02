@@ -351,23 +351,34 @@ function renderWorkspace() {
       output.textContent = result.stdout ?? (result.data ? JSON.stringify(result.data, null, 2) : result.code);
     };
     button(networkPanel, '構成を適用', () => display(update('edit', { taskId: task.id, text: config.value }, false)));
-    if (networkJob.probe) {
+    {
       const playback = node(networkPanel, 'div');
-      button(networkPanel, '仮想パケットを追跡', () => {
-        const trace = networkJob.trace(state.attempts[task.id].workspace);
+      const playbackFor = trace => {
         display(trace);
         playback.replaceChildren();
         if (trace.code !== 'OK') return;
-        const hops = [...trace.data.forwardHops, ...trace.data.returnHops];
+        const hops = [...(trace.data.forwardHops ?? []), ...(trace.data.returnHops ?? [])];
         const caption = node(playback, 'p');
+        const details = node(playback, 'pre');
         let index = 0;
         const show = () => {
           const hop = hops[index];
           caption.textContent = hop ? (index + 1) + '/' + hops.length + ' ' + hop.deviceId + '・' + hop.action + '・' + hop.detail : '経路なし';
+          details.textContent = hop ? JSON.stringify(hop, null, 2) : '';
         };
         button(playback, '前のホップ', () => { index = Math.max(0, index - 1); show(); });
         button(playback, '次のホップ', () => { index = Math.min(hops.length - 1, index + 1); show(); });
         show();
+      };
+      const current = () => state.attempts[task.id].workspace;
+      if (networkJob.probe) button(networkPanel, '仮想パケットを追跡', () => playbackFor(networkJob.trace(current())));
+      const host = node(node(networkPanel, 'label', 'DNS の名前 '), 'input');
+      host.maxLength = 253;
+      button(networkPanel, '仮想 DNS を追跡', () => playbackFor(networkJob.diagnostic(current(), 'dns', host.value.trim())));
+      button(networkPanel, '仮想 DHCP を追跡', () => playbackFor(networkJob.diagnostic(current(), 'dhcp')));
+      button(review, '構成の変更差分を表示', () => {
+        const changes = networkJob.diff(current());
+        display({ code: 'OK', stdout: changes.map(change => change.summary).join('\n') || '構成変更はありません。' });
       });
     }
     const form = node(networkPanel, 'form');

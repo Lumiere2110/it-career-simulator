@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "id": "vl-algo-bsearch",
+  "domain": "algorithms",
+  "title": "アルゴリズム：二分探索（Binary Search）の範囲縮小",
+  "summary": "ソート済み配列で探索範囲が毎回半分になる仕組みと、線形探索との比較回数の違いを視覚的に理解します。",
+  "initialState": {
+    "nodes": [
+      { "id": "idx0", "label": "[0]", "value": "10", "x": 80, "y": 100 },
+      { "id": "idx1", "label": "[1]", "value": "24", "x": 190, "y": 100 },
+      { "id": "idx2", "label": "[2]", "value": "37", "x": 300, "y": 100 },
+      { "id": "idx3", "label": "[3]", "value": "52", "x": 410, "y": 100 },
+      { "id": "idx4", "label": "[4]", "value": "68", "x": 520, "y": 100 }
+    ],
+    "edges": [],
+    "variables": { "target": 52, "low": 0, "high": 4, "mid": "-", "comparisons": 0 }
+  },
+  "interactiveTargets": [
+    { "id": "idx2", "label": "中央要素 [2] = 37", "description": "最初の比較対象 (low+high)/2 です。37 < 52 なので左半分を一気に除外できます。" },
+    { "id": "idx3", "label": "探索対象 [3] = 52", "description": "2回目の比較で一致し、全件走査せずに見つかります。" }
+  ],
+  "parameters": [
+    { "key": "arraySize", "label": "データ件数 N", "type": "select", "default": "1000", "options": ["16", "1000", "1000000"] }
+  ],
+  "experimentRules": [
+    { "paramKey": "arraySize", "equals": "16", "statePatch": { "variables": { "データ件数 N": 16, "線形探索 最悪": "16回", "二分探索 最悪": "4回" } }, "outcomeNote": "16件では最大4回の比較で必ず見つかります。" },
+    { "paramKey": "arraySize", "equals": "1000", "statePatch": { "variables": { "データ件数 N": 1000, "線形探索 最悪": "1,000回", "二分探索 最悪": "10回" } }, "outcomeNote": "1,000件でも二分探索なら最大10回で完了します (O(log N))。" },
+    { "paramKey": "arraySize", "equals": "1000000", "statePatch": { "variables": { "データ件数 N": "1,000,000", "線形探索 最悪": "1,000,000回", "二分探索 最悪": "20回" } }, "outcomeNote": "100万件でも最大20回！件数が増えるほどソート済み二分探索の差が劇的になります。" }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "title": "1回目：中央 [2] = 37 を確認",
+      "caption": "low=0, high=4 の中央 mid=2 の値 37 と 52 を比較します。37 < 52 なので [0..2] は探索不要です。",
+      "focusTargetId": "idx2",
+      "statePatch": {
+        "variables": { "target": 52, "low": 0, "high": 4, "mid": 2, "comparisons": 1 }
+      }
+    },
+    {
+      "id": "s2",
+      "title": "範囲を右半分 [3..4] へ縮小",
+      "caption": "low = mid + 1 = 3 に更新し、次の範囲 [3..4] の中央 mid=3 を調べます。",
+      "focusTargetId": "idx3",
+      "statePatch": {
+        "nodes": [
+          { "id": "idx0", "label": "[0] 除外", "value": "10", "x": 80, "y": 100 },
+          { "id": "idx1", "label": "[1] 除外", "value": "24", "x": 190, "y": 100 },
+          { "id": "idx2", "label": "[2] 除外", "value": "37", "x": 300, "y": 100 },
+          { "id": "idx3", "label": "[3] 一致!", "value": "52", "x": 410, "y": 100, "tone": "ok" },
+          { "id": "idx4", "label": "[4]", "value": "68", "x": 520, "y": 100 }
+        ],
+        "variables": { "target": 52, "low": 3, "high": 4, "mid": 3, "comparisons": 2 }
+      }
+    }
+  ],
+  "prediction": {
+    "prompt": "要素数 1,000 件のソート済み配列に対して二分探索を行う場合、最悪の比較回数はおおよそ何回ですか？",
+    "options": [
+      { "id": "about-10", "label": "約10回" },
+      { "id": "about-500", "label": "約500回" }
+    ],
+    "correctOptionId": "about-10",
+    "explanation": "2の10乗 = 1,024 なので、毎回半分に絞れば最大10回で1件まで絞り込めます。"
+  },
+  "checkQuestions": [
+    {
+      "id": "q1",
+      "prompt": "二分探索を正しく動作させるために必須の前提条件は何ですか？",
+      "options": [
+        { "id": "sorted", "label": "配列があらかじめ昇順または降順に整列（ソート）されていること" },
+        { "id": "even", "label": "配列の要素数が必ず偶数であること" }
+      ],
+      "correctOptionId": "sorted",
+      "explanation": "中央値との大小比較で半分を捨てるため、整列済みであることが必須条件です。"
+    }
+  ]
+}

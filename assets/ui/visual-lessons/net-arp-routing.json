@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "id": "vl-net-l2l3",
+  "domain": "network",
+  "title": "ネットワーク：ルーター越え時のMAC書換とIP維持",
+  "summary": "パケットがルーターを越えるとき、送信元・宛先IPは変わらずにEthernetのMACアドレスだけがホップごとに書き換わる仕組みを理解します。",
+  "initialState": {
+    "nodes": [
+      { "id": "pc", "label": "PC (10.0.1.10)", "value": "MAC AA:01", "x": 100, "y": 100, "active": true },
+      { "id": "rtr", "label": "ルーター", "value": "GW 10.0.1.1 / .2.1", "x": 320, "y": 100 },
+      { "id": "srv", "label": "SRV (10.0.2.10)", "value": "MAC CC:99", "x": 540, "y": 100 }
+    ],
+    "edges": [
+      { "from": "pc", "to": "rtr", "label": "LAN1 (10.0.1.0/24)" },
+      { "from": "rtr", "to": "srv", "label": "LAN2 (10.0.2.0/24)" }
+    ],
+    "variables": { "srcIP→dstIP": "10.0.1.10 → 10.0.2.10", "srcMAC→dstMAC": "待機中", "TTL": 16 }
+  },
+  "interactiveTargets": [
+    { "id": "pc", "label": "送信元PC", "description": "宛先10.0.2.10は別サブネットのため、デフォルトGW (10.0.1.1) をARP解決します。" },
+    { "id": "rtr", "label": "ルーター", "description": "L2ヘッダーを付け替え、TTLを1減算して次セグメントへ転送します。" }
+  ],
+  "parameters": [
+    { "key": "ttlStart", "label": "初期TTL", "type": "select", "default": "16", "options": ["1", "16"] }
+  ],
+  "experimentRules": [
+    {
+      "paramKey": "ttlStart",
+      "equals": "1",
+      "statePatch": {
+        "nodes": [
+          { "id": "pc", "label": "PC", "value": "TTL=1送出", "x": 100, "y": 100 },
+          { "id": "rtr", "label": "ルーターで破棄", "value": "TTL 1→0", "x": 320, "y": 100, "tone": "err" },
+          { "id": "srv", "label": "SRV (未到達)", "value": "10.0.2.10", "x": 540, "y": 100 }
+        ],
+        "variables": { "結果": "TTL超過により破棄 (ループ防止)", "TTL": 0 }
+      },
+      "outcomeNote": "TTL=1 で送信すると最初のルーターで TTL が 0 になりパケットが破棄されます（traceroute の原理）。"
+    },
+    {
+      "paramKey": "ttlStart",
+      "equals": "16",
+      "statePatch": {
+        "nodes": [
+          { "id": "pc", "label": "PC", "value": "TTL=16送出", "x": 100, "y": 100 },
+          { "id": "rtr", "label": "ルーター転送", "value": "TTL 16→15", "x": 320, "y": 100, "active": true },
+          { "id": "srv", "label": "SRV 到達OK", "value": "10.0.2.10", "x": 540, "y": 100, "tone": "ok" }
+        ],
+        "variables": { "結果": "到達成功", "到着TTL": 15 }
+      },
+      "outcomeNote": "十分なTTLがあればルーターがTTLを1減算しつつ宛先サーバーまで転送します。"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "title": "PC → ルーター（宛先MACはGWのMAC）",
+      "caption": "宛先IPはサーバー(10.0.2.10)ですが、Ethernetの宛先MACはデフォルトゲートウェイ(BB:01)になります。",
+      "focusTargetId": "pc",
+      "statePatch": {
+        "edges": [
+          { "from": "pc", "to": "rtr", "label": "dstMAC=BB:01", "active": true },
+          { "from": "rtr", "to": "srv", "label": "LAN2" }
+        ],
+        "variables": { "srcIP→dstIP": "10.0.1.10 → 10.0.2.10", "srcMAC→dstMAC": "AA:01 → BB:01", "TTL": 16 }
+      }
+    },
+    {
+      "id": "s2",
+      "title": "ルーター → SRV（MAC書き換え＋TTL減算）",
+      "caption": "ルーターはIPアドレスを変えずにTTLを15へ減らし、LAN2側のMAC (BB:02 → CC:99) へ張り替えて送出します。",
+      "focusTargetId": "srv",
+      "statePatch": {
+        "nodes": [
+          { "id": "pc", "label": "PC (10.0.1.10)", "value": "MAC AA:01", "x": 100, "y": 100 },
+          { "id": "rtr", "label": "ルーター", "value": "TTL 16→15", "x": 320, "y": 100 },
+          { "id": "srv", "label": "SRV (10.0.2.10)", "value": "到達OK", "x": 540, "y": 100, "tone": "ok" }
+        ],
+        "edges": [
+          { "from": "pc", "to": "rtr", "label": "通過済" },
+          { "from": "rtr", "to": "srv", "label": "dstMAC=CC:99", "active": true }
+        ],
+        "variables": { "srcIP→dstIP": "10.0.1.10 → 10.0.2.10 (不変)", "srcMAC→dstMAC": "BB:02 → CC:99 (書換)", "TTL": 15 }
+      }
+    }
+  ],
+  "prediction": {
+    "prompt": "NATを行わない通常のルーター転送で、パケットがルーターを越えた後に書き換わるヘッダーはどれですか？",
+    "options": [
+      { "id": "mac-ttl", "label": "送信元/宛先MACアドレスとTTL（IPアドレスは変わらない）" },
+      { "id": "ip-only", "label": "送信元/宛先IPアドレスだけが変わる" }
+    ],
+    "correctOptionId": "mac-ttl",
+    "explanation": "L3転送ではエンドツーエンドのIPは維持され、ホップごとのEthernet MACアドレスとTTLが更新されます。"
+  },
+  "checkQuestions": [
+    {
+      "id": "q1",
+      "prompt": "PCのデフォルトゲートウェイが誤っている場合、別サブネットのサーバーへ通信できない直接の原因は何ですか？",
+      "options": [
+        { "id": "arp-gw", "label": "次ホップ（誤ったGW IP）をARP解決できずルーターへフレームを送れないため" },
+        { "id": "cable", "label": "LANケーブルが物理的に抜けるため" }
+      ],
+      "correctOptionId": "arp-gw",
+      "explanation": "別ネットワーク宛てはGWへ渡す必要があるため、存在しないGW IPを指定するとARP解決失敗で停止します。"
+    }
+  ]
+}

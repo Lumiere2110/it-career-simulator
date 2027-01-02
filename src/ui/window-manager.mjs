@@ -1,4 +1,5 @@
-// Task 6: 本番向け仮想デスクトップ ウィンドウマネージャー（移動・リサイズ・最小化/最大化・2画面分割・状態保存）
+// Task 6 & Task 4（仮想デスクトップ改善）:
+// 11アプリ対応ウィンドウマネージャー（移動・リサイズ・最小化/最大化・2画面分割・フォーカス/ARIA管理・キーボード操作・小画面対応・状態保存）
 
 export const PRODUCTION_APPS = [
   { id: 'tasks', title: '業務管理', icon: '📋', w: 780, h: 520 },
@@ -10,7 +11,7 @@ export const PRODUCTION_APPS = [
   { id: 'git', title: 'Git管理', icon: '🔀', w: 640, h: 450 },
   { id: 'chat', title: '社内チャット', icon: '💬', w: 580, h: 430 },
   { id: 'mail', title: '社内メール', icon: '✉', w: 600, h: 430 },
-  { id: 'docs', title: '社内技術資料', icon: '📘', w: 680, h: 470 },
+  { id: 'docs', title: '社内技術資料', icon: '📘', w: 740, h: 500 },
   { id: 'review', title: '提出・レビュー', icon: '✅', w: 700, h: 500 },
 ];
 
@@ -36,7 +37,7 @@ export function createDesktopWindowManager({ areaEl, iconsEl, taskbarEl, launche
 
   function renderIconsAndLauncher() {
     iconsEl.innerHTML = PRODUCTION_APPS.map(
-      a => `<button type="button" class="desktop-icon" data-open-app="${a.id}"><span>${a.icon}</span><span>${a.title}</span></button>`,
+      a => `<button type="button" class="desktop-icon" data-open-app="${a.id}" aria-label="${a.title}を開く"><span aria-hidden="true">${a.icon}</span><span>${a.title}</span></button>`,
     ).join('');
     iconsEl.querySelectorAll('[data-open-app]').forEach(btn => btn.addEventListener('click', () => openApp(btn.dataset.openApp)));
 
@@ -46,7 +47,7 @@ export function createDesktopWindowManager({ areaEl, iconsEl, taskbarEl, launche
         <span class="badge badge-info">WorkOS</span>
       </div>
       <div class="launcher-grid">
-        ${PRODUCTION_APPS.map(a => `<button type="button" class="launcher-item" data-launch="${a.id}"><span>${a.icon}</span><span>${a.title}</span></button>`).join('')}
+        ${PRODUCTION_APPS.map(a => `<button type="button" class="launcher-item" data-launch="${a.id}"><span aria-hidden="true">${a.icon}</span><span>${a.title}</span></button>`).join('')}
       </div>
     `;
     launcherEl.querySelectorAll('[data-launch]').forEach(btn => {
@@ -64,50 +65,60 @@ export function createDesktopWindowManager({ areaEl, iconsEl, taskbarEl, launche
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'tb-item';
+      btn.setAttribute('aria-pressed', String(focusedId === id && !win.minimized));
       if (focusedId === id && !win.minimized) btn.classList.add('active');
       if (win.minimized) btn.classList.add('minimized');
-      btn.innerHTML = `<span>${meta.icon}</span><span>${meta.title}</span>`;
+      btn.innerHTML = `<span aria-hidden="true">${meta.icon}</span><span>${meta.title}</span>`;
       btn.addEventListener('click', () => {
         if (win.minimized) {
           win.minimized = false;
           win.el.classList.remove('minimized');
-          focus(id);
+          focus(id, true);
         } else if (focusedId === id) {
           minimize(id);
         } else {
-          focus(id);
+          focus(id, true);
         }
       });
       taskbarEl.appendChild(btn);
     }
   }
 
-  function fitViewport(win) {
-    const width = areaEl.clientWidth;
-    const height = areaEl.clientHeight;
-    if (!width || !height || win.maximized) return;
-    win.w = Math.min(win.w, width);
-    win.h = Math.min(win.h, height);
-    win.x = Math.max(0, Math.min(win.x, width - win.w));
-    win.y = Math.max(0, Math.min(win.y, height - win.h));
-  }
-
   function applyGeo(win) {
-    fitViewport(win);
     win.el.style.left = `${win.x}px`;
     win.el.style.top = `${win.y}px`;
     win.el.style.width = `${win.w}px`;
     win.el.style.height = `${win.h}px`;
   }
 
-  function focus(id) {
+  function clampToViewport(win) {
+    const cw = areaEl.clientWidth || 1000;
+    const ch = areaEl.clientHeight || 600;
+    if (win.maximized) return;
+    const minW = Math.min(320, cw - 12);
+    const minH = Math.min(200, ch - 12);
+    win.w = Math.max(minW, Math.min(win.w, cw - 8));
+    win.h = Math.max(minH, Math.min(win.h, ch - 8));
+    win.x = Math.max(0, Math.min(win.x, Math.max(0, cw - win.w)));
+    win.y = Math.max(0, Math.min(win.y, Math.max(0, ch - win.h)));
+    applyGeo(win);
+  }
+
+  function focus(id, moveKeyboardFocus = false) {
     const win = windows.get(id);
     if (!win) return;
     topZ += 1;
     win.z = topZ;
     win.el.style.zIndex = String(topZ);
     focusedId = id;
-    for (const [k, w] of windows) w.el.classList.toggle('focused', k === id);
+    for (const [k, w] of windows) {
+      const isF = k === id;
+      w.el.classList.toggle('focused', isF);
+      w.el.setAttribute('aria-current', isF ? 'true' : 'false');
+    }
+    if (moveKeyboardFocus && !win.el.contains(document.activeElement)) {
+      win.el.focus({ preventScroll: true });
+    }
     renderTaskbar();
     emitLayout();
   }
@@ -117,7 +128,11 @@ export function createDesktopWindowManager({ areaEl, iconsEl, taskbarEl, launche
     if (!win) return;
     win.minimized = true;
     win.el.classList.add('minimized');
-    if (focusedId === id) focusedId = null;
+    if (focusedId === id) {
+      const visible = [...windows.values()].filter(w => !w.minimized).sort((a, b) => b.z - a.z);
+      focusedId = visible[0]?.id || null;
+      if (focusedId) focus(focusedId);
+    }
     renderTaskbar();
     emitLayout();
   }
@@ -137,10 +152,18 @@ export function createDesktopWindowManager({ areaEl, iconsEl, taskbarEl, launche
     const ch = areaEl.clientHeight || 600;
     win.maximized = false;
     win.el.classList.remove('maximized');
-    win.x = side === 'left' ? 0 : Math.floor(cw / 2);
-    win.y = 0;
-    win.w = Math.floor(cw / 2);
-    win.h = ch;
+    if (cw < 720) {
+      // 小画面では縦半分分割で可読性を確保
+      win.x = 0;
+      win.y = side === 'left' ? 0 : Math.floor(ch / 2);
+      win.w = cw;
+      win.h = Math.floor(ch / 2);
+    } else {
+      win.x = side === 'left' ? 0 : Math.floor(cw / 2);
+      win.y = 0;
+      win.w = Math.floor(cw / 2);
+      win.h = ch;
+    }
     applyGeo(win);
     focus(id);
   }
@@ -151,9 +174,9 @@ export function createDesktopWindowManager({ areaEl, iconsEl, taskbarEl, launche
     win.el.remove();
     windows.delete(id);
     if (focusedId === id) {
-      const rem = [...windows.keys()];
-      focusedId = rem.at(-1) || null;
-      if (focusedId) focus(focusedId);
+      const rem = [...windows.values()].filter(w => !w.minimized).sort((a, b) => b.z - a.z);
+      focusedId = rem[0]?.id || null;
+      if (focusedId) focus(focusedId, true);
     }
     renderTaskbar();
     emitLayout();
@@ -177,6 +200,9 @@ export function createDesktopWindowManager({ areaEl, iconsEl, taskbarEl, launche
       window.addEventListener('mousemove', onMove);
       window.addEventListener('mouseup', onUp);
     });
+    head.addEventListener('dblclick', e => {
+      if (!e.target.closest('button')) toggleMaximize(win.id);
+    });
     handle.addEventListener('mousedown', e => {
       e.stopPropagation();
       focus(win.id);
@@ -184,8 +210,8 @@ export function createDesktopWindowManager({ areaEl, iconsEl, taskbarEl, launche
       const sx = e.clientX; const sy = e.clientY;
       const ow = win.w; const oh = win.h;
       const onMove = ev => {
-        win.w = Math.max(340, Math.min((areaEl.clientWidth || 1000) - win.x, ow + (ev.clientX - sx)));
-        win.h = Math.max(220, Math.min((areaEl.clientHeight || 600) - win.y, oh + (ev.clientY - sy)));
+        win.w = Math.max(320, Math.min((areaEl.clientWidth || 1000) - win.x, ow + (ev.clientX - sx)));
+        win.h = Math.max(200, Math.min((areaEl.clientHeight || 600) - win.y, oh + (ev.clientY - sy)));
         applyGeo(win);
       };
       const onUp = () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); emitLayout(); };
@@ -201,26 +227,30 @@ export function createDesktopWindowManager({ areaEl, iconsEl, taskbarEl, launche
       const el = document.createElement('section');
       el.className = 'os-window';
       el.dataset.winApp = id;
+      el.setAttribute('role', 'dialog');
+      el.setAttribute('aria-label', meta.title);
+      el.tabIndex = -1;
       el.innerHTML = `
         <div class="os-win-head">
           <strong>${meta.icon} ${meta.title}</strong>
           <div class="window-actions">
-            <button type="button" class="win-btn" data-act="left" title="左半分">◧</button>
-            <button type="button" class="win-btn" data-act="right" title="右半分">◨</button>
-            <button type="button" class="win-btn" data-act="min" title="最小化">_</button>
-            <button type="button" class="win-btn" data-act="max" title="最大化">□</button>
-            <button type="button" class="win-btn close" data-act="close" title="閉じる">✕</button>
+            <button type="button" class="win-btn" data-act="left" title="左半分へ分割" aria-label="左半分へ分割">◧</button>
+            <button type="button" class="win-btn" data-act="right" title="右半分へ分割" aria-label="右半分へ分割">◨</button>
+            <button type="button" class="win-btn" data-act="min" title="最小化" aria-label="最小化">_</button>
+            <button type="button" class="win-btn" data-act="max" title="最大化" aria-label="最大化">□</button>
+            <button type="button" class="win-btn close" data-act="close" title="閉じる" aria-label="閉じる">✕</button>
           </div>
         </div>
         <div class="os-win-body"></div>
         <div class="os-win-resize"></div>
       `;
-      const cw = areaEl.clientWidth || 1000;
-      const ch = areaEl.clientHeight || 600;
-      const w = Math.min(meta.w, Math.max(1, cw - 36));
-      const h = Math.min(meta.h, Math.max(1, ch - 28));
-      const x = Math.min(cw - w - 8, 110 + (cascade % 5) * 24);
-      const y = Math.min(ch - h - 8, 14 + (cascade % 5) * 20);
+      const cw = Math.max(360, areaEl.clientWidth || 1000);
+      const ch = Math.max(260, areaEl.clientHeight || 600);
+      const compact = cw < 860;
+      const w = compact ? cw - 16 : Math.min(meta.w, cw - 36);
+      const h = compact ? ch - 16 : Math.min(meta.h, ch - 28);
+      const x = compact ? 8 : Math.min(cw - w - 8, 108 + (cascade % 5) * 24);
+      const y = compact ? 8 : Math.min(ch - h - 8, 12 + (cascade % 5) * 20);
       cascade += 1;
 
       win = { id, el, bodyEl: el.querySelector('.os-win-body'), x, y, w, h, z: topZ, minimized: false, maximized: false };
@@ -237,7 +267,8 @@ export function createDesktopWindowManager({ areaEl, iconsEl, taskbarEl, launche
     }
     win.minimized = false;
     win.el.classList.remove('minimized');
-    focus(id);
+    clampToViewport(win);
+    focus(id, true);
     if (renderers[id]) renderers[id](win.bodyEl, opts);
     return win;
   }
@@ -250,9 +281,9 @@ export function createDesktopWindowManager({ areaEl, iconsEl, taskbarEl, launche
       const g = layout.geometry?.[id];
       if (g) {
         Object.assign(win, { x: g.x, y: g.y, w: g.w, h: g.h, minimized: Boolean(g.minimized), maximized: Boolean(g.maximized) });
-        applyGeo(win);
         win.el.classList.toggle('minimized', win.minimized);
         win.el.classList.toggle('maximized', win.maximized);
+        clampToViewport(win);
       }
     }
     if (layout.focusedId && windows.has(layout.focusedId)) focus(layout.focusedId);
@@ -272,17 +303,12 @@ export function createDesktopWindowManager({ areaEl, iconsEl, taskbarEl, launche
     if (win) {
       win.minimized = false;
       win.el.classList.remove('minimized');
-      focus(next);
+      focus(next, true);
     }
   }
 
   window.addEventListener('resize', () => {
-    const cw = areaEl.clientWidth;
-    const ch = areaEl.clientHeight;
-    if (!cw || !ch) return;
-    for (const win of windows.values()) {
-      if (!win.maximized) applyGeo(win);
-    }
+    for (const win of windows.values()) clampToViewport(win);
   });
 
   renderIconsAndLauncher();

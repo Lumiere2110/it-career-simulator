@@ -69,14 +69,52 @@ export const PILOT_NETWORK_JOBS = [
 
       const rtr = sim.getDevice('RTR-CORE');
       const rIfs = (rtr?.interfaces || []).filter(i => i.ip && i.cidr);
+      const deptSpecs = [
+        { pcId: 'PC-SALES', rtrIf: 'gi0/0', requiredHosts: 50, label: '営業部' },
+        { pcId: 'PC-DEV', rtrIf: 'gi0/1', requiredHosts: 25, label: '開発部' },
+        { pcId: 'PC-ADMIN', rtrIf: 'gi0/2', requiredHosts: 10, label: '管理部' },
+      ];
       let rtrValid = rIfs.length === 3;
+      let hostSubnetValid = true;
+      let hostSubnetDetail = '各PC・ルーターIF整合OK';
       if (rtrValid) {
-        const cidrs = rIfs.map(i => IPv4.parseCidr(`${i.ip}/${i.cidr}`).canonical);
-        rtrValid =
-          cidrs.every(c => IPv4.isSubnetWithin(c, '192.168.10.0/24')) &&
-          !IPv4.subnetsOverlap(cidrs[0], cidrs[1]) &&
-          !IPv4.subnetsOverlap(cidrs[0], cidrs[2]) &&
-          !IPv4.subnetsOverlap(cidrs[1], cidrs[2]);
+        const cidrs = [];
+        for (const spec of deptSpecs) {
+          const rif = sim.getInterface('RTR-CORE', spec.rtrIf);
+          const pc = sim.getDevice(spec.pcId);
+          const pcIf = sim.getInterface(spec.pcId, 'eth0');
+          if (!rif?.ip || !rif?.cidr || !pcIf?.ip || !pcIf?.cidr) {
+            rtrValid = false;
+            hostSubnetValid = false;
+            hostSubnetDetail = `${spec.label}のIP/CIDRが未設定です`;
+            break;
+          }
+          const rInfo = IPv4.parseCidr(`${rif.ip}/${rif.cidr}`);
+          cidrs.push(rInfo.canonical);
+          if (!IPv4.isSubnetWithin(rInfo.canonical, '192.168.10.0/24')) {
+            rtrValid = false;
+            hostSubnetDetail = `${spec.label} (${rInfo.canonical}) が親ネットワーク範囲外です`;
+          } else if (rInfo.usableHosts < spec.requiredHosts) {
+            rtrValid = false;
+            hostSubnetDetail = `${spec.label} の実機CIDR /${rif.cidr} は必要ホスト数 ${spec.requiredHosts} を満たしていません`;
+          } else if (!IPv4.isValidUsableHostInCidr(rif.ip, rInfo.canonical) || !IPv4.isValidUsableHostInCidr(pcIf.ip, rInfo.canonical)) {
+            hostSubnetValid = false;
+            hostSubnetDetail = `${spec.label} にネットワーク/ブロードキャストアドレスが設定されています`;
+          } else if (!IPv4.isSameSubnet(rif.ip, rif.cidr, pcIf.ip, pcIf.cidr) || rif.ip === pcIf.ip || pc?.gateway !== rif.ip) {
+            hostSubnetValid = false;
+            hostSubnetDetail = `${spec.label} PC (${pcIf.ip}/${pcIf.cidr}, GW:${pc?.gateway}) と RTR ${spec.rtrIf} (${rif.ip}/${rif.cidr}) が不整合です`;
+          }
+        }
+        if (cidrs.length === 3) {
+          const overlap =
+            IPv4.subnetsOverlap(cidrs[0], cidrs[1]) ||
+            IPv4.subnetsOverlap(cidrs[0], cidrs[2]) ||
+            IPv4.subnetsOverlap(cidrs[1], cidrs[2]);
+          if (overlap) {
+            rtrValid = false;
+            hostSubnetDetail = 'RTR-CORE の複数IFでサブネット範囲が重複しています';
+          }
+        }
       }
 
       const ipDev = sim.getInterface('PC-DEV', 'eth0')?.ip || '';
@@ -87,7 +125,7 @@ export const PILOT_NETWORK_JOBS = [
 
       const requiredChecks = [
         { id: 'vlsm', required: true, label: 'VLSM設計（192.168.10.0/24内・必要ホスト数充足・重複なし）', ok: vlsm.valid, detail: vlsm.valid ? '設計妥当' : vlsm.errors[0] },
-        { id: 'rtr-if', required: true, label: 'RTR-CORE の3IFに重複しないサブネットとゲートウェイを設定', ok: rtrValid, detail: rtrValid ? '整合OK' : 'RTR-COREのIF設定を確認してください' },
+        { id: 'rtr-if', required: true, label: 'RTR-CORE・各部門PCの実機設定が容量・重複・GW制約と整合', ok: rtrValid && hostSubnetValid, detail: rtrValid && hostSubnetValid ? '整合OK' : hostSubnetDetail },
         { id: 'reach-1', required: true, label: '営業部PC ⇔ 開発部PC のICMP疎通', ok: t1.delivered, detail: t1.delivered ? '到達OK' : t1.stoppedReason },
         { id: 'reach-2', required: true, label: '営業部PC ⇔ 管理部PC ＆ 開発部PC ⇔ 管理部PC のICMP疎通', ok: t2.delivered && t3.delivered, detail: t2.delivered && t3.delivered ? '到達OK' : (t2.stoppedReason || t3.stoppedReason) },
       ];
@@ -180,11 +218,14 @@ export const PILOT_NETWORK_JOBS = [
     evaluate(sim, reportText = '') {
       const icmp = sim.tracePacket({ srcDeviceId: 'PC-OPS', dstIp: '10.20.2.10', protocol: 'ICMP' });
       const http = sim.tracePacket({ srcDeviceId: 'PC-OPS', dstIp: '10.20.2.10', protocol: 'TCP', dstPort: 80 });
-      const local = sim.tracePacket({ srcDeviceId: 'PC-OPS', dstIp: '10.20.1.1', protocol: 'ICMP' });
       const gwOk = sim.getDevice('PC-OPS')?.gateway === '10.20.1.1';
+      const local = sim.tracePacket({ srcDeviceId: 'PC-OPS', dstIp: '10.20.1.1', protocol: 'ICMP' });
+      const infraIntact =
+        sim.getInterface('RTR-EDGE', 'gi0/0')?.ip === '10.20.1.1' &&
+        sim.getInterface('APP-SRV', 'eth0')?.ip === '10.20.2.10';
       const requiredChecks = [
         { id: 'local', required: true, label: '同一サブネット内の疎通を維持', ok: local.delivered, detail: local.delivered ? '到達OK' : local.stoppedReason },
-        { id: 'gw', required: true, label: 'PC-OPS のデフォルトゲートウェイが RTR-EDGE (10.20.1.1) を向いている', ok: gwOk, detail: gwOk ? '10.20.1.1' : `現在: ${sim.getDevice('PC-OPS')?.gateway || '未設定'}` },
+        { id: 'gw', required: true, label: 'PC-OPS のデフォルトゲートウェイが RTR-EDGE (10.20.1.1) を向いている', ok: gwOk && infraIntact, detail: gwOk && infraIntact ? '10.20.1.1（ルーター・サーバー変更なし）' : !infraIntact ? 'RTR-EDGE/APP-SRVのIPは変更せずPC-OPSのGWを修正してください' : `現在: ${sim.getDevice('PC-OPS')?.gateway || '未設定'}` },
         { id: 'icmp', required: true, label: 'PC-OPS → APP-SRV (10.20.2.10) のICMP疎通復旧', ok: icmp.delivered, detail: icmp.delivered ? '到達OK' : icmp.stoppedReason },
         { id: 'http', required: true, label: 'PC-OPS → APP-SRV のTCP/80疎通復旧', ok: http.delivered, detail: http.delivered ? '到達OK' : http.stoppedReason },
       ];
@@ -331,13 +372,20 @@ export const PILOT_NETWORK_JOBS = [
       const denySsh = sim.tracePacket({ srcDeviceId: 'PC-USER', dstIp: '10.0.20.10', protocol: 'TCP', dstPort: 22 });
       const denyExtraPort = sim.tracePacket({ srcDeviceId: 'PC-USER', dstIp: '10.0.20.10', protocol: 'TCP', dstPort: 8080 });
 
-      // 不要な全許可（permit any any 等）を検出
+      // 不要な全許可（permit any any 等）およびACL回避（ACL削除・ステートレス解除・既定許可・待受改ざん）を検出
       const fw = sim.getDevice('EDGE-FW-01');
+      const rtr = sim.getDevice('RTR-INTERNAL');
+      const dmzWeb = sim.getDevice('DMZ-WEB');
+      const fwAclIntact = Boolean(fw?.acl && Array.isArray(fw.acl.rules) && fw.acl.defaultAction !== 'permit');
+      const rtrStatelessIntact = Boolean(rtr?.acl && rtr.acl.mode === 'stateless' && rtr.acl.defaultAction !== 'permit');
+      const portsIntact = (dmzWeb?.listeningPorts || []).some(p => p.port === 22) && (dmzWeb?.listeningPorts || []).some(p => p.port === 8080);
       const overPermissive =
-        fw?.acl?.defaultAction === 'permit' ||
+        !fwAclIntact ||
+        !rtrStatelessIntact ||
+        !portsIntact ||
         (fw?.acl?.rules || []).some(
           r => r.enabled !== false && (r.action === 'permit' || r.action === 'allow') &&
-            (!r.protocol || r.protocol === 'any') && (!r.dstPort || r.dstPort === 'any') && (!r.dstCidr || r.dstCidr === 'any'),
+            (!r.dstPort || r.dstPort === 'any') && (!r.dstCidr || r.dstCidr === 'any'),
         );
 
       const checks = [
@@ -346,8 +394,8 @@ export const PILOT_NETWORK_JOBS = [
         { id: 'dns', required: true, label: '許可: PC-USER → DMZ-DNS (UDP/53 名前解決)', ok: allowDns.ok, detail: allowDns.ok ? `解決OK (${allowDns.ip})` : allowDns.error },
         { id: 'web-db', required: true, label: '許可: DMZ Web → DB (TCP/5432) 往路・復路', ok: webDb.delivered, detail: webDb.delivered ? '到達OK' : webDb.stoppedReason },
         { id: 'deny-db', required: true, label: '拒否: PC-USER → DB-SRV (TCP/5432) 遮断維持', ok: !denyDb.delivered, detail: !denyDb.delivered ? '遮断維持OK' : 'DB通信が許可されています' },
-        { id: 'deny-ssh', required: true, label: '拒否: PC-USER → DMZ-WEB (TCP/22 SSH) 遮断維持', ok: !denySsh.delivered, detail: !denySsh.delivered ? '遮断維持OK' : '不要なSSHが許可されています' },
-        { id: 'no-overpermit', required: true, label: '最小権限: 不要ポート(8080)や permit any any が許可されていない', ok: !overPermissive && !denyExtraPort.delivered, detail: !overPermissive && !denyExtraPort.delivered ? '最小権限OK' : '過剰な許可ルール（any許可または不要ポート許可）が検出されました' },
+        { id: 'deny-ssh', required: true, label: '拒否: PC-USER → DMZ-WEB (TCP/22 SSH) 遮断維持', ok: !denySsh.delivered && portsIntact, detail: !denySsh.delivered && portsIntact ? '遮断維持OK' : '不要なSSHが許可されているかサーバー待受が改ざんされています' },
+        { id: 'no-overpermit', required: true, label: '最小権限: 暗黙拒否・ステートレス制約・不要ポート(8080)遮断を維持', ok: !overPermissive && !denyExtraPort.delivered, detail: !overPermissive && !denyExtraPort.delivered ? '最小権限OK' : !rtrStatelessIntact ? 'RTR-INTERNALのステートレスACL・暗黙拒否制約は維持してください' : '過剰な許可ルール（any許可・default permit・不要ポート開放）が検出されました' },
       ];
       const passed = checks.every(c => c.ok);
       return {

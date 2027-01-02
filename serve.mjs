@@ -17,7 +17,14 @@ const routes = new Map([
 routes.set('/assets/ui/desktop-ui.css', ['assets/ui/desktop-ui.css', 'text/css; charset=utf-8']);
 routes.set('/assets/ui/career-office.css', ['assets/ui/career-office.css', 'text/css; charset=utf-8']);
 
+routes.set('/assets/ui/visual-learning.css', ['assets/ui/visual-learning.css', 'text/css; charset=utf-8']);
+for (const name of ['index', 'prog-variables-ref', 'algo-binary-search', 'git-branch-merge', 'os-process-memory', 'net-arp-routing', 'db-index-join']) {
+  const path = 'assets/ui/visual-lessons/' + name + '.json';
+  routes.set('/' + path, [path, 'application/json; charset=utf-8']);
+}
 const modules = [
+  'src/ui/visual-learning/catalog.mjs', 'src/ui/visual-learning/schema.mjs',
+  'src/ui/visual-learning/engine.mjs', 'src/ui/visual-learning/renderer.mjs',
   'src/ui/career-shell.mjs', 'src/ui/office-3d.mjs', 'src/ui/window-manager.mjs', 'src/ui/mentor-demo.mjs',
   'src/core/advanced-dbe.mjs', 'src/core/trial-curriculum.mjs', 'src/programmer/career-rules.mjs', 'src/network/generator.mjs', 'src/core/network-career.mjs', 'src/network/cli-adapter.mjs', 'src/network/ipv4.mjs',
   'src/network/model.mjs', 'src/network/simulator.mjs', 'src/network/jobs/index.mjs',

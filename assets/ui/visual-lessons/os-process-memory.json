@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 1,
+  "id": "vl-os-process",
+  "domain": "os",
+  "title": "OS：プロセス状態遷移と仮想メモリ（ページング）",
+  "summary": "プロセスが Ready / Running / Waiting をどう行き来し、I/O待ち中に別プロセスへCPUを譲るかを確認します。",
+  "initialState": {
+    "nodes": [
+      { "id": "ready", "label": "Ready (実行可能)", "value": "P1, P2", "x": 110, "y": 100, "active": true },
+      { "id": "running", "label": "Running (CPU実行)", "value": "(空き)", "x": 320, "y": 60 },
+      { "id": "waiting", "label": "Waiting (I/O待ち)", "value": "(なし)", "x": 520, "y": 140 }
+    ],
+    "edges": [
+      { "from": "ready", "to": "running", "label": "ディスパッチ" },
+      { "from": "running", "to": "waiting", "label": "ディスク/通信待ち" },
+      { "from": "waiting", "to": "ready", "label": "I/O完了割込", "dashed": true }
+    ],
+    "variables": { "CPU": "Idle", "P1": "Ready", "P2": "Ready" }
+  },
+  "interactiveTargets": [
+    { "id": "running", "label": "Running (CPU実行中)", "description": "1コアあたり同時に実行できるプロセスは1つです。" },
+    { "id": "waiting", "label": "Waiting (I/O待ち)", "description": "ディスク読込や通信応答を待つ間、CPUを解放します。" }
+  ],
+  "parameters": [
+    { "key": "ioBlocking", "label": "P1がディスクI/O待機に入る", "type": "boolean", "default": true }
+  ],
+  "experimentRules": [
+    {
+      "paramKey": "ioBlocking",
+      "equals": "true",
+      "statePatch": {
+        "nodes": [
+          { "id": "ready", "label": "Ready", "value": "(空き)", "x": 110, "y": 100 },
+          { "id": "running", "label": "Running (CPU)", "value": "P2 実行中", "x": 320, "y": 60, "tone": "ok" },
+          { "id": "waiting", "label": "Waiting (I/O)", "value": "P1 待機中", "x": 520, "y": 140, "active": true }
+        ],
+        "variables": { "CPU使用効率": "高 (P2を実行)", "P1": "Waiting", "P2": "Running" }
+      },
+      "outcomeNote": "P1がI/O待ちへ移ると、OSスケジューラが即座にP2へCPUを割り当てるためCPUを遊ばせません。"
+    },
+    {
+      "paramKey": "ioBlocking",
+      "equals": "false",
+      "statePatch": {
+        "nodes": [
+          { "id": "ready", "label": "Ready", "value": "P2 待機", "x": 110, "y": 100 },
+          { "id": "running", "label": "Running (CPU)", "value": "P1 計算中", "x": 320, "y": 60, "active": true },
+          { "id": "waiting", "label": "Waiting (I/O)", "value": "(なし)", "x": 520, "y": 140 }
+        ],
+        "variables": { "P1": "Running (タイムスライス消費)", "P2": "Ready" }
+      },
+      "outcomeNote": "I/O待ちがなくてもタイムスライス満了でOSが強制切替（プリエンプション）を行います。"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "title": "スケジューラが P1 を CPU へ割り当て",
+      "caption": "Ready キューの先頭にいる P1 が Running 状態へ遷移し命令を実行します。",
+      "focusTargetId": "running",
+      "statePatch": {
+        "nodes": [
+          { "id": "ready", "label": "Ready", "value": "P2", "x": 110, "y": 100 },
+          { "id": "running", "label": "Running (CPU)", "value": "P1 実行中", "x": 320, "y": 60, "active": true },
+          { "id": "waiting", "label": "Waiting", "value": "(なし)", "x": 520, "y": 140 }
+        ],
+        "variables": { "CPU": "P1", "P1": "Running", "P2": "Ready" }
+      }
+    },
+    {
+      "id": "s2",
+      "title": "P1 のディスク読込待ち → P2 へコンテキストスイッチ",
+      "caption": "P1 がファイル読込を要求すると Waiting へ移り、空いた CPU へ P2 が即座に割り当てられます。",
+      "focusTargetId": "waiting",
+      "statePatch": {
+        "nodes": [
+          { "id": "ready", "label": "Ready", "value": "(空き)", "x": 110, "y": 100 },
+          { "id": "running", "label": "Running (CPU)", "value": "P2 実行中", "x": 320, "y": 60, "tone": "ok" },
+          { "id": "waiting", "label": "Waiting (I/O)", "value": "P1 待機中", "x": 520, "y": 140, "active": true }
+        ],
+        "variables": { "CPU": "P2", "P1": "Waiting", "P2": "Running" }
+      }
+    }
+  ],
+  "prediction": {
+    "prompt": "P1 のディスクI/Oが完了した直後、P1 はどの状態へ遷移しますか？",
+    "options": [
+      { "id": "ready", "label": "Ready（実行可能キュー）へ戻る" },
+      { "id": "terminated", "label": "自動的に終了 (Terminated) する" }
+    ],
+    "correctOptionId": "ready",
+    "explanation": "I/O完了割込を受けると Waiting から Ready に戻り、スケジューラの順番を待って再び Running になります。"
+  },
+  "checkQuestions": [
+    {
+      "id": "q1",
+      "prompt": "複数プロセスを安全に同時実行するため、OSが各プロセスへ独立した仮想アドレス空間を与える仕組みはどれですか？",
+      "options": [
+        { "id": "vm", "label": "仮想メモリ（ページテーブルによるアドレス変換・メモリ保護）" },
+        { "id": "raw", "label": "全プロセスで物理アドレス0番地を直接共有する仕組み" }
+      ],
+      "correctOptionId": "vm",
+      "explanation": "仮想メモリとMMUにより他プロセスのメモリ破壊を防ぎ、物理RAM以上のアドレス空間も扱えます。"
+    }
+  ]
+}

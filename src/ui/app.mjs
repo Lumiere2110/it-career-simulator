@@ -1,12 +1,16 @@
+// Production UI Entry Module — connects directly to Codex v7 (src/core) + Claude Code (src/virtual) + Antigravity (src/network & src/ui)
+import { addNetworkCareer } from '../core/network-career.mjs';
 import { dbeIds } from '../core/dbe-plans.mjs';
-// Production UI Entry Module — connects directly to Codex (src/core) + Claude Code (src/virtual) + Antigravity (src/network & src/ui)
 import { createIntegratedPack, integratedIds } from '../core/virtual-pack.mjs';
 import { createSqlJsEngine } from '../virtual/db/engine-sqljs.mjs';
+import { createWasmEngine } from '../virtual/db/engine-wasm.mjs';
 import { createCoreBridge, createIndexedDbStorage } from './core-bridge.mjs';
 import { createProductionOffice3D, OFFICE_FACILITIES } from './office-3d.mjs';
 import { createDesktopWindowManager } from './window-manager.mjs';
 import { createMentorDemoController } from './mentor-demo.mjs';
 import { createNetworkVisualizer } from './network-visualizer.mjs';
+import { createVisualLearningRenderer } from './visual-learning/renderer.mjs';
+import { validateVisualLesson } from './visual-learning/schema.mjs';
 import { createProductionApps, GLOSSARY_DB } from './production-apps.mjs';
 
 function showToast(msg, tone = '') {
@@ -20,15 +24,22 @@ function showToast(msg, tone = '') {
 }
 
 async function loadCodexIntegratedPack() {
-  const [baseRes, termRes, netRes] = await Promise.all([
+  const [baseRes, termRes, netRes, variantsRes] = await Promise.all([
     fetch('/fixtures/foundation-pack.json'),
     fetch('/fixtures/terminal-lessons.json'),
     fetch('/fixtures/network-lessons.json'),
+    fetch('/fixtures/dbe-variants.json'),
   ]);
-  const [base, termLessons, netLessons] = await Promise.all([baseRes.json(), termRes.json(), netRes.json()]);
+  const [base, termLessons, netLessons, variants] = await Promise.all([
+    baseRes.json(),
+    termRes.json(),
+    netRes.json(),
+    variantsRes.ok ? variantsRes.json() : null,
+  ]);
+  const allIds = [...integratedIds, ...dbeIds];
   const records = new Map(
     await Promise.all(
-      [...integratedIds, ...dbeIds].map(async id => {
+      allIds.map(async id => {
         const [t, c] = await Promise.all([
           fetch(`/src/virtual/training/tasks/${id}.json`).then(r => r.json()),
           fetch(`/src/virtual/training/cases/${id}.json`).then(r => r.json()),
@@ -42,13 +53,72 @@ async function loadCodexIntegratedPack() {
     const sql = await globalThis.initSqlJs({ locateFile: () => '/sqlite/sql-wasm.wasm' });
     sqlEngine = createSqlJsEngine(sql);
   }
-  return createIntegratedPack(base, termLessons, netLessons, records, sqlEngine);
+  let dbeEngine = null;
+  try {
+    const wasmRes = await fetch('/src/virtual/db/vendor/sqlite3.wasm');
+    if (wasmRes.ok) {
+      dbeEngine = await createWasmEngine({
+        wasm: await wasmRes.arrayBuffer(),
+        now: () => performance.now(),
+      });
+    }
+  } catch {
+    dbeEngine = null;
+  }
+  const integrated = createIntegratedPack(
+    base,
+    termLessons,
+    netLessons,
+    records,
+    sqlEngine,
+    dbeEngine && variants ? { dbeEngine, variants } : {},
+  );
+  return addNetworkCareer(integrated);
+}
+
+async function loadExternalVisualLessons() {
+  try {
+    const res = await fetch('/assets/ui/visual-lessons/index.json');
+    if (!res.ok) return [];
+    const manifest = await res.json();
+    const loaded = await Promise.all(
+      (manifest.lessons || []).map(async file => {
+        const r = await fetch(`/assets/ui/visual-lessons/${file}`);
+        if (!r.ok) return null;
+        const json = await r.json();
+        return validateVisualLesson(json).valid ? json : null;
+      }),
+    );
+    return loaded.filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function parseHashDeepLink() {
+  const raw = (window.location.hash || '').replace(/^#/, '');
+  if (!raw) return null;
+  const params = new URLSearchParams(raw);
+  const app = params.get('app');
+  if (!app) return null;
+  return {
+    app,
+    job: params.get('job') || null,
+    tab: params.get('tab') || null,
+    device: params.get('device') || null,
+    docsTab: params.get('docsTab') || null,
+    lesson: params.get('lesson') || null,
+  };
 }
 
 async function bootstrap() {
-  const pack = await loadCodexIntegratedPack();
+  const [pack, visualLessons] = await Promise.all([
+    loadCodexIntegratedPack(),
+    loadExternalVisualLessons(),
+  ]);
   const storage = typeof indexedDB !== 'undefined' ? createIndexedDbStorage() : null;
   const bridge = createCoreBridge({ pack, storageAdapter: storage });
+  const visualLearning = createVisualLearningRenderer({ lessons: visualLessons, onToast: showToast });
 
   let viewMode = 'title'; // 'title' | 'office' | 'desktop'
   let selectedSlot = '1';
@@ -80,14 +150,32 @@ async function bootstrap() {
     onChange: () => wm.refreshAll(),
   });
 
+  function openDeepLink({ app, job, tab, device, docsTab, lesson } = {}) {
+    if (!bridge.getGameState()) bridge.startCodexGame('technical');
+    if (job) {
+      bridge.selectNetworkJob(job);
+      networkVisualizer.resetForJob();
+    }
+    setViewMode('desktop');
+    const opts = {};
+    if (tab) opts.subTab = tab;
+    if (device) opts.deviceId = device;
+    if (docsTab) opts.docsTab = docsTab;
+    if (lesson) opts.lesson = lesson;
+    wm.openApp(app || 'tasks', opts);
+    syncHeaderState();
+  }
+
   const apps = createProductionApps({
     bridge,
     networkVisualizer,
     mentorDemo,
+    visualLearning,
     openApp: (id, opts) => {
       if (viewMode !== 'desktop') setViewMode('desktop');
       wm.openApp(id, opts);
     },
+    openDeepLink,
     onToast: showToast,
     onRefresh: () => {
       wm.refreshAll();
@@ -136,10 +224,11 @@ async function bootstrap() {
       actions.querySelector('#oi-demo').addEventListener('click', () => { card.classList.add('hidden'); setViewMode('desktop'); mentorDemo.start(job.demoSteps || []); });
       actions.querySelector('#oi-pc').addEventListener('click', () => { card.classList.add('hidden'); setViewMode('desktop'); wm.openApp('network'); });
     } else if (obj.kind === 'whiteboard') {
-      body.textContent = '研修室ホワイトボード：共通研修 CT-05（ネットワーク基礎）または CT-07（セキュリティ基礎）を開始できます。';
-      actions.innerHTML = '<button type="button" class="btn btn-primary btn-xs" id="oi-ct05">CT-05 ネットワーク基礎</button><button type="button" class="btn btn-secondary btn-xs" id="oi-ct07">CT-07 セキュリティ基礎</button>';
-      actions.querySelector('#oi-ct05').addEventListener('click', () => { card.classList.add('hidden'); bridge.selectNetworkJob('CT-05'); networkVisualizer.resetForJob(); setViewMode('desktop'); wm.openApp('network'); });
-      actions.querySelector('#oi-ct07').addEventListener('click', () => { card.classList.add('hidden'); bridge.selectNetworkJob('CT-07'); networkVisualizer.resetForJob(); setViewMode('desktop'); wm.openApp('network'); });
+      body.textContent = '研修室ホワイトボード：共通研修 CT-05/CT-07 または 6分野の視覚教材ラボを開始できます。';
+      actions.innerHTML = '<button type="button" class="btn btn-primary btn-xs" id="oi-ct05">CT-05 ネットワーク基礎</button><button type="button" class="btn btn-secondary btn-xs" id="oi-ct07">CT-07 セキュリティ基礎</button><button type="button" class="btn btn-secondary btn-xs" id="oi-vl">視覚教材ラボ</button>';
+      actions.querySelector('#oi-ct05').addEventListener('click', () => { card.classList.add('hidden'); openDeepLink({ app: 'network', job: 'CT-05', tab: 'topology' }); });
+      actions.querySelector('#oi-ct07').addEventListener('click', () => { card.classList.add('hidden'); openDeepLink({ app: 'network', job: 'CT-07', tab: 'config' }); });
+      actions.querySelector('#oi-vl').addEventListener('click', () => { card.classList.add('hidden'); openDeepLink({ app: 'docs', docsTab: 'visual' }); });
     } else if (obj.kind === 'rack' || obj.kind === 'netlab') {
       const linkSummary = bridge.networkSimulator.state.links.map(l => `${l.id}: ${l.a.deviceId}⇔${l.b.deviceId} (${l.up ? 'UP' : 'DOWN'})`).join(' / ');
       body.textContent = `物理機器状態（${job.id}）: ${linkSummary}`;
@@ -176,6 +265,15 @@ async function bootstrap() {
   bridge.subscribe(() => {
     syncHeaderState();
     wm.refreshAll();
+  });
+
+  // 3Dオフィス快適設定（カメラ切替・酔い軽減）
+  document.getElementById('office-cam-mode')?.addEventListener('change', e => {
+    office3D.updateSettings({ cameraMode: e.target.value });
+    showToast(e.target.value === 'fixed' ? '固定視点モードへ切り替えました（画面酔い軽減）。' : '自由移動モードへ切り替えました。', 'ok');
+  });
+  document.getElementById('office-reduced-motion')?.addEventListener('change', e => {
+    office3D.updateSettings({ reducedMotion: e.target.checked });
   });
 
   // タイトル・ナビ・保存復元・用語ポップオーバー配線
@@ -255,10 +353,25 @@ async function bootstrap() {
     } else if (e.altKey && e.key === 'Tab' && viewMode === 'desktop') {
       e.preventDefault();
       wm.cycleWindow();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && viewMode !== 'title') {
+      e.preventDefault();
+      doSave();
+    } else if (e.key === 'Escape') {
+      glossaryPop.classList.add('hidden');
+      document.getElementById('app-launcher').classList.add('hidden');
+      document.getElementById('office-interact-card').classList.add('hidden');
     }
   });
 
-  globalThis.__ITCS_PROD__ = { bridge, wm, office3D, mentorDemo, networkVisualizer, setViewMode };
+  window.addEventListener('hashchange', () => {
+    const dl = parseHashDeepLink();
+    if (dl) openDeepLink(dl);
+  });
+
+  const initialDeepLink = parseHashDeepLink();
+  if (initialDeepLink) openDeepLink(initialDeepLink);
+
+  globalThis.__ITCS_PROD__ = { bridge, wm, office3D, mentorDemo, networkVisualizer, visualLearning, setViewMode, openDeepLink };
 }
 
 bootstrap().catch(err => {

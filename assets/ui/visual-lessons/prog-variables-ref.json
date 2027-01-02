@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 1,
+  "id": "vl-prog-ref",
+  "domain": "programming",
+  "title": "プログラミング：値コピーとオブジェクト参照の違い",
+  "summary": "変数代入がプリミティブ（値コピー）とオブジェクト（参照共有）でメモリ上どう異なるかを視覚確認します。",
+  "initialState": {
+    "nodes": [
+      { "id": "var-a", "label": "変数 a", "value": "ref -> #101", "x": 120, "y": 65 },
+      { "id": "var-b", "label": "変数 b", "value": "未代入", "x": 120, "y": 145 },
+      { "id": "heap-101", "label": "ヒープ #101", "value": "{ count: 1 }", "x": 460, "y": 105 }
+    ],
+    "edges": [
+      { "from": "var-a", "to": "heap-101", "label": "参照", "active": true }
+    ],
+    "variables": { "a.count": 1, "b": "undefined", "copyMode": "reference" }
+  },
+  "interactiveTargets": [
+    { "id": "var-a", "label": "変数 a", "description": "オブジェクト #101 のアドレスを保持する変数です。" },
+    { "id": "var-b", "label": "変数 b", "description": "a を代入すると同じアドレスを指すのか複製されるのかに注目します。" },
+    { "id": "heap-101", "label": "ヒープ #101", "description": "実際のオブジェクト本体が格納されるメモリ領域です。" }
+  ],
+  "parameters": [
+    { "key": "copyMode", "label": "代入方法", "type": "select", "default": "reference", "options": ["reference", "shallowCopy"] },
+    { "key": "delta", "label": "b.count に加算する値", "type": "number", "default": 5, "min": 1, "max": 20 }
+  ],
+  "experimentRules": [
+    {
+      "paramKey": "copyMode",
+      "equals": "reference",
+      "statePatch": {
+        "nodes": [
+          { "id": "var-a", "label": "変数 a", "value": "ref -> #101", "x": 120, "y": 65, "active": true },
+          { "id": "var-b", "label": "変数 b", "value": "ref -> #101", "x": 120, "y": 145, "active": true },
+          { "id": "heap-101", "label": "ヒープ #101", "value": "{ count: 更新済 }", "x": 460, "y": 105, "tone": "err" }
+        ],
+        "edges": [
+          { "from": "var-a", "to": "heap-101", "label": "同一参照", "active": true },
+          { "from": "var-b", "to": "heap-101", "label": "同一参照", "active": true }
+        ],
+        "variables": { "a.count": "bと連動変化", "b.count": "変更済", "copyMode": "reference" }
+      },
+      "outcomeNote": "参照代入 (`b = a`) では同じヒープ #101 を共有するため、b の変更が a にも波及します。"
+    },
+    {
+      "paramKey": "copyMode",
+      "equals": "shallowCopy",
+      "statePatch": {
+        "nodes": [
+          { "id": "var-a", "label": "変数 a", "value": "ref -> #101", "x": 120, "y": 55 },
+          { "id": "var-b", "label": "変数 b", "value": "ref -> #202", "x": 120, "y": 150, "active": true },
+          { "id": "heap-101", "label": "ヒープ #101", "value": "{ count: 1 }", "x": 460, "y": 55, "tone": "ok" },
+          { "id": "heap-202", "label": "ヒープ #202", "value": "{ count: 変更済 }", "x": 460, "y": 150, "tone": "ok" }
+        ],
+        "edges": [
+          { "from": "var-a", "to": "heap-101", "label": "独立", "active": false },
+          { "from": "var-b", "to": "heap-202", "label": "複製先", "active": true }
+        ],
+        "variables": { "a.count": 1, "b.count": "独立変更", "copyMode": "shallowCopy" }
+      },
+      "outcomeNote": "複製 (`b = { ...a }`) では別ヒープ #202 が作られるため、a.count は元の値のまま安全に保たれます。"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "title": "初期状態：a がオブジェクト #101 を参照",
+      "caption": "`const a = { count: 1 };` によりヒープ領域 #101 が確保され、変数 a がその参照を持ちます。",
+      "focusTargetId": "var-a",
+      "statePatch": {}
+    },
+    {
+      "id": "s2",
+      "title": "参照の代入：const b = a",
+      "caption": "`b = a` はオブジェクト本体をコピーせず、同じヒープ #101 への参照をコピーします。",
+      "focusTargetId": "var-b",
+      "statePatch": {
+        "nodes": [
+          { "id": "var-a", "label": "変数 a", "value": "ref -> #101", "x": 120, "y": 65 },
+          { "id": "var-b", "label": "変数 b", "value": "ref -> #101", "x": 120, "y": 145, "active": true },
+          { "id": "heap-101", "label": "ヒープ #101", "value": "{ count: 1 }", "x": 460, "y": 105 }
+        ],
+        "edges": [
+          { "from": "var-a", "to": "heap-101", "label": "参照", "active": true },
+          { "from": "var-b", "to": "heap-101", "label": "同一参照", "active": true }
+        ],
+        "variables": { "a.count": 1, "b.count": 1 }
+      }
+    },
+    {
+      "id": "s3",
+      "title": "b.count = 10 による副作用",
+      "caption": "b 経由で count を 10 に書き換えると、同じ #101 を指す a.count も 10 に変化します。",
+      "focusTargetId": "heap-101",
+      "statePatch": {
+        "nodes": [
+          { "id": "var-a", "label": "変数 a", "value": "ref -> #101", "x": 120, "y": 65 },
+          { "id": "var-b", "label": "変数 b", "value": "ref -> #101", "x": 120, "y": 145 },
+          { "id": "heap-101", "label": "ヒープ #101", "value": "{ count: 10 }", "x": 460, "y": 105, "tone": "err" }
+        ],
+        "variables": { "a.count": 10, "b.count": 10 }
+      }
+    }
+  ],
+  "prediction": {
+    "prompt": "`const a = { count: 1 }; const b = a; b.count = 10;` を実行した後、`a.count` の値はどうなりますか？",
+    "options": [
+      { "id": "stay-1", "label": "1 のまま変わらない" },
+      { "id": "become-10", "label": "10 に変化する" }
+    ],
+    "correctOptionId": "become-10",
+    "explanation": "オブジェクト代入は参照の共有になるため、b のプロパティ変更が a にも反映されます。"
+  },
+  "checkQuestions": [
+    {
+      "id": "q1",
+      "prompt": "元のオブジェクトを変更せずにコピーを作成して編集したい場合、適切な方法はどれですか？",
+      "options": [
+        { "id": "assign", "label": "const b = a; で直接代入する" },
+        { "id": "clone", "label": "const b = structuredClone(a); やスプレッド構文で複製する" }
+      ],
+      "correctOptionId": "clone",
+      "explanation": "複製によって独立したメモリ領域を確保することで、元のデータへの意図しない副作用を防げます。"
+    }
+  ]
+}

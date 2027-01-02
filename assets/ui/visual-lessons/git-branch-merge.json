@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "id": "vl-git-branch",
+  "domain": "git",
+  "title": "Git：ブランチ分岐とマージ時のポインタ移動",
+  "summary": "ブランチはコミットのコピーではなく「特定のコミットを指すポインタ」であることを視覚的に確認します。",
+  "initialState": {
+    "nodes": [
+      { "id": "c1", "label": "C1 (main)", "value": "init", "x": 120, "y": 100 },
+      { "id": "c2", "label": "C2", "value": "main / HEAD", "x": 280, "y": 100, "active": true }
+    ],
+    "edges": [
+      { "from": "c1", "to": "c2", "label": "parent", "active": true }
+    ],
+    "variables": { "HEAD": "main -> C2", "feature": "(未作成)" }
+  },
+  "interactiveTargets": [
+    { "id": "c2", "label": "共通祖先コミット C2", "description": "main と feature ブランチの分岐点です。" }
+  ],
+  "parameters": [
+    { "key": "mergeType", "label": "統合方式", "type": "select", "default": "fast-forward", "options": ["fast-forward", "merge-commit"] }
+  ],
+  "experimentRules": [
+    {
+      "paramKey": "mergeType",
+      "equals": "fast-forward",
+      "statePatch": {
+        "nodes": [
+          { "id": "c1", "label": "C1", "value": "init", "x": 100, "y": 100 },
+          { "id": "c2", "label": "C2", "value": "base", "x": 260, "y": 100 },
+          { "id": "c3", "label": "C3 (main/feat)", "value": "FF完了", "x": 450, "y": 100, "tone": "ok" }
+        ],
+        "edges": [
+          { "from": "c1", "to": "c2", "active": false },
+          { "from": "c2", "to": "c3", "label": "ポインタ前進", "active": true }
+        ],
+        "variables": { "方式": "Fast-Forward", "新規マージコミット": "なし（mainポインタをC3へ前進）" }
+      },
+      "outcomeNote": "main側に別コミットが進んでいない場合、ポインタを前に進めるだけで統合できます。"
+    },
+    {
+      "paramKey": "mergeType",
+      "equals": "merge-commit",
+      "statePatch": {
+        "nodes": [
+          { "id": "c2", "label": "C2 (共通祖先)", "value": "base", "x": 110, "y": 100 },
+          { "id": "c3", "label": "C3 (feature)", "value": "機能追加", "x": 290, "y": 55 },
+          { "id": "c4", "label": "C4 (main)", "value": "別修正", "x": 290, "y": 145 },
+          { "id": "m1", "label": "M1 (Merge)", "value": "2親を統合", "x": 490, "y": 100, "tone": "ok" }
+        ],
+        "edges": [
+          { "from": "c2", "to": "c3", "active": true },
+          { "from": "c2", "to": "c4", "active": true },
+          { "from": "c3", "to": "m1", "active": true },
+          { "from": "c4", "to": "m1", "active": true }
+        ],
+        "variables": { "方式": "3-way Merge Commit", "親コミット数": 2 }
+      },
+      "outcomeNote": "双方のブランチが独立して進んだ場合、2つの親を持つマージコミット M1 が作成されます。"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "title": "作業ブランチの作成",
+      "caption": "`git switch -c feature` により、C2 を指す新しいポインタ `feature` が作られ HEAD が切り替わります。",
+      "focusTargetId": "c2",
+      "statePatch": {
+        "variables": { "HEAD": "feature -> C2", "main": "C2" }
+      }
+    },
+    {
+      "id": "s2",
+      "title": "feature ブランチでコミット C3 を作成",
+      "caption": "コミットすると `feature` ポインタだけが C3 へ進み、`main` は安全な C2 に留まります。",
+      "focusTargetId": "c3",
+      "statePatch": {
+        "nodes": [
+          { "id": "c1", "label": "C1", "value": "init", "x": 110, "y": 100 },
+          { "id": "c2", "label": "C2 (main)", "value": "安定版", "x": 280, "y": 100 },
+          { "id": "c3", "label": "C3 (feature)", "value": "変更済", "x": 470, "y": 60, "active": true }
+        ],
+        "edges": [
+          { "from": "c1", "to": "c2", "active": false },
+          { "from": "c2", "to": "c3", "label": "feature前進", "active": true }
+        ],
+        "variables": { "HEAD": "feature -> C3", "main": "C2" }
+      }
+    }
+  ],
+  "prediction": {
+    "prompt": "`feature` ブランチ上で新しいコミットを作成したとき、`main` ブランチのポインタはどうなりますか？",
+    "options": [
+      { "id": "stays", "label": "分岐元のコミット (C2) のまま動かない" },
+      { "id": "moves", "label": "自動的に C3 へ移動する" }
+    ],
+    "correctOptionId": "stays",
+    "explanation": "現在チェックアウト中のブランチ (HEADが指すブランチ) だけが進むため、main は安全に保護されます。"
+  },
+  "checkQuestions": [
+    {
+      "id": "q1",
+      "prompt": "チーム開発で main へ直接プッシュせず作業ブランチとPRを使う主な理由は何ですか？",
+      "options": [
+        { "id": "review", "label": "mainの安定性を保ちつつレビュー・テスト確認後に統合するため" },
+        { "id": "speed", "label": "ファイルサイズを半分に圧縮するため" }
+      ],
+      "correctOptionId": "review",
+      "explanation": "作業ブランチで変更を隔離し、テストとレビューを通過した変更だけを main へ統合します。"
+    }
+  ]
+}

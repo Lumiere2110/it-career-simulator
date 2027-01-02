@@ -1,6 +1,27 @@
-// Task 8: 上司による実演・同期解説UI
-// 【厳守】実演用環境（sandboxPreview）とプレイヤーの作業環境を完全に分離し、
+// Task 8 & Task 5（上司実演・同期解説・誤操作説明UI）
+// 【厳守】実演用環境とプレイヤーの作業環境を完全に分離し、
 // 実演操作によってプレイヤーの作業状態・Codex状態・ネットワーク設定を無断変更しない。
+
+const MISTAKE_EXPLANATIONS = [
+  { match: /ゲートウェイ|gateway|ARP解決失敗/i, title: 'デフォルトゲートウェイ / ARP の確認ポイント', guide: '別サブネット宛ての通信は、まず同一サブネット内のルーターIF（ゲートウェイ）へ送られます。PCのGWアドレスとルーター側IFのIPが一致しているか確認しましょう。' },
+  { match: /重複|overlap|容量|不足|VLSM/i, title: 'サブネット範囲・ホスト数の確認ポイント', guide: 'サブネット境界（/26=64, /27=32, /28=16刻み）を確認し、ネットワークアドレス・ブロードキャストアドレスを除いた利用可能ホスト数が要件を満たしているか見直しましょう。' },
+  { match: /ステートレス|復路|戻り通信/i, title: 'ステートレスACLの戻り通信ポイント', guide: 'ステートレスACLは往路を許可しても復路を自動許可しません。サーバー側（送信元ポート 80/443/53）からクライアント側へ戻る通信ルールも確認してください。' },
+  { match: /過剰|permit any|default permit|最小権限/i, title: '最小権限（Least Privilege）のポイント', guide: '不要なポートや `any` 許可・既定許可 (`default permit`) は業務外通信やDBへの不正アクセスを許してしまいます。必要な宛先・ポートだけを個別に許可してください。' },
+  { match: /DHCP|固定IP/i, title: 'DHCP自動取得のポイント', guide: 'クライアントを手動固定IPにするのではなく、DHCPサーバーの有効化と配布GW・プール設定を正しく整えて自動取得（DORA）を成立させましょう。' },
+  { match: /DNS|NXDOMAIN/i, title: 'DNS名前解決のポイント', guide: '1) クライアントのDNSサーバー指定IPが正しいか、2) UDP/53 が到達可能か、3) DNSサーバーに正しいAレコードが登録されているかを順に切り分けます。' },
+  { match: /VLAN|トランク|trunk/i, title: 'VLANとトランクのポイント', guide: 'アクセスポートの所属VLAN番号と、スイッチ間トランクの許可VLAN (allowedVlans) の両方が揃っているか確認してください。' },
+  { match: /NAPT|NAT|DNAT/i, title: 'NAT / NAPT のポイント', guide: 'プライベートIPは外部へそのまま出られないため、境界機器のSNAT/NAPTまたは公開用DNATが有効になっているか確認してください。' },
+];
+
+export function explainMistake(message = '') {
+  const txt = String(message || '');
+  const found = MISTAKE_EXPLANATIONS.find(m => m.match.test(txt));
+  if (found) return found;
+  return {
+    title: '切り分けの基本手順（L1 → L2 → L3 → L4）',
+    guide: 'パケット可視化または診断CLIで「どの機器・どの層で停止したか」を特定し、ケーブル・VLAN・IP/GW・ルート・ACLの順に1つずつ確認しましょう。',
+  };
+}
 
 export function createMentorDemoController({
   spotlightEl,
@@ -16,6 +37,7 @@ export function createMentorDemoController({
     playing: false,
     autoMode: true,
     sandboxLog: [],
+    lastTargetFound: false,
   };
   let timer = null;
 
@@ -32,29 +54,46 @@ export function createMentorDemoController({
   }
 
   function positionTarget(selector) {
-    if (!selector || typeof document === 'undefined') {
+    if (!selector || typeof document === 'undefined' || !spotlightEl || !cursorEl) {
+      state.lastTargetFound = false;
       hideVisuals();
-      return;
+      return false;
     }
     const target = document.querySelector(selector);
     if (!target) {
+      state.lastTargetFound = false;
       hideVisuals();
-      return;
+      return false;
     }
+    target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     const rect = target.getBoundingClientRect();
     if (!rect.width || !rect.height) {
+      state.lastTargetFound = false;
       hideVisuals();
-      return;
+      return false;
     }
+    state.lastTargetFound = true;
     spotlightEl.classList.remove('hidden');
-    spotlightEl.style.left = `${rect.left - 5}px`;
-    spotlightEl.style.top = `${rect.top - 5}px`;
+    spotlightEl.style.left = `${Math.max(2, rect.left - 5)}px`;
+    spotlightEl.style.top = `${Math.max(2, rect.top - 5)}px`;
     spotlightEl.style.width = `${rect.width + 10}px`;
     spotlightEl.style.height = `${rect.height + 10}px`;
 
     cursorEl.classList.remove('hidden');
-    cursorEl.style.left = `${rect.left + rect.width * 0.65}px`;
-    cursorEl.style.top = `${rect.top + rect.height * 0.6}px`;
+    cursorEl.style.left = `${Math.min(window.innerWidth - 110, rect.left + rect.width * 0.65)}px`;
+    cursorEl.style.top = `${Math.min(window.innerHeight - 30, rect.top + rect.height * 0.6)}px`;
+    return true;
+  }
+
+  function reposition() {
+    if (!state.active) return false;
+    const step = steps[state.stepIndex];
+    return positionTarget(step?.selector);
+  }
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', () => { if (state.active) reposition(); });
+    window.addEventListener('scroll', () => { if (state.active) reposition(); }, true);
   }
 
   function buildDemoPreview(step) {
@@ -85,7 +124,11 @@ export function createMentorDemoController({
     }
     render();
     if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => positionTarget(step.selector));
+      requestAnimationFrame(() => {
+        positionTarget(step.selector);
+        // DOM描画直後の位置ずれを確実に追従
+        setTimeout(() => { if (state.active && state.stepIndex === clamped) positionTarget(step.selector); }, 60);
+      });
     }
     if (state.playing && state.autoMode && clamped < steps.length - 1) {
       timer = setTimeout(() => {
@@ -101,6 +144,12 @@ export function createMentorDemoController({
     state.autoMode = autoMode;
     state.sandboxLog = [];
     applyStep(0, autoMode);
+  }
+
+  function pause() {
+    clearTimer();
+    state.playing = false;
+    render();
   }
 
   function stop(handoff = false) {
@@ -123,12 +172,12 @@ export function createMentorDemoController({
     const preview = buildDemoPreview(step);
 
     captionBarEl.innerHTML = `
-      <div class="demo-row demo-row-wide">
-        <div class="demo-row">
-          <span class="badge badge-info">上司実演（隔離環境・作業内容は変更されません）</span>
+      <div>
+        <div>
+          <span class="badge badge-info">上司実演（隔離環境・作業状態は未変更）</span>
           <strong>Step ${state.stepIndex + 1} / ${steps.length}</strong>
         </div>
-        <div class="demo-row">
+        <div>
           <label><input type="checkbox" data-demo-auto ${state.autoMode ? 'checked' : ''} /> 自動進行</label>
           <button type="button" class="btn btn-subtle btn-xs" data-demo-restart>最初から</button>
           <button type="button" class="btn btn-subtle btn-xs" data-demo-close>閉じる</button>
@@ -137,10 +186,10 @@ export function createMentorDemoController({
       <div class="demo-step-title"></div>
       <p data-demo-caption></p>
       ${preview ? `<pre class="demo-preview"></pre>` : ''}
-      <div class="demo-row demo-row-wide">
-        <div class="demo-row">
+      <div>
+        <div>
           <button type="button" class="btn btn-secondary btn-xs" data-demo-prev ${state.stepIndex <= 0 ? 'disabled' : ''}>◀ 前へ</button>
-          <button type="button" class="btn btn-secondary btn-xs" data-demo-play>${state.playing ? '一時停止' : '再生'}</button>
+          <button type="button" class="btn btn-secondary btn-xs" data-demo-play>${state.playing ? '⏸ 一時停止' : '▶ 再生'}</button>
           <button type="button" class="btn btn-secondary btn-xs" data-demo-next>${state.stepIndex >= steps.length - 1 ? '実演終了' : '次へ ▶'}</button>
         </div>
         <button type="button" class="btn btn-primary btn-xs" data-demo-handoff>自主作業へ切り替える</button>
@@ -149,7 +198,7 @@ export function createMentorDemoController({
 
     captionBarEl.querySelector('[data-demo-auto]')?.addEventListener('change', e => {
       state.autoMode = e.target.checked;
-      if (!state.autoMode) { clearTimer(); state.playing = false; render(); }
+      if (!state.autoMode) pause();
     });
     captionBarEl.querySelector('[data-demo-restart]')?.addEventListener('click', () => applyStep(0, state.autoMode));
     const title = captionBarEl.querySelector('.demo-step-title');
@@ -161,7 +210,7 @@ export function createMentorDemoController({
     captionBarEl.querySelector('[data-demo-close]')?.addEventListener('click', () => stop(false));
     captionBarEl.querySelector('[data-demo-prev]')?.addEventListener('click', () => applyStep(state.stepIndex - 1, false));
     captionBarEl.querySelector('[data-demo-play]')?.addEventListener('click', () => {
-      if (state.playing) { clearTimer(); state.playing = false; render(); }
+      if (state.playing) pause();
       else applyStep(state.stepIndex >= steps.length - 1 ? 0 : state.stepIndex, true);
     });
     captionBarEl.querySelector('[data-demo-next]')?.addEventListener('click', () => {
@@ -173,7 +222,9 @@ export function createMentorDemoController({
 
   return {
     start,
+    pause,
     stop,
+    reposition,
     next: () => applyStep(state.stepIndex + 1, false),
     prev: () => applyStep(state.stepIndex - 1, false),
     restart: () => applyStep(0, state.autoMode),
