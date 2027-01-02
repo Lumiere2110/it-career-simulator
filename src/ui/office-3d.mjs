@@ -525,7 +525,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
     const kb = settings.keyBindings;
     if (e.code === kb.interact || e.code === 'KeyF') {
       e.preventDefault();
-      if (e.repeat || e.target?.tagName === 'BUTTON') return;
+      if (e.repeat) return;
       if (aimedTarget) triggerInteraction(aimedTarget);
       return;
     }
