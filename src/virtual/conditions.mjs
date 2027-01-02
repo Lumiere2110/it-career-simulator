@@ -1,6 +1,6 @@
 // 課題の判定。状態と観測だけを見る。入力した文字列や回数は使わない。
 // v1 で確定した型に、研修用の型を加えている（docs は README.md）。
-import { ancestorsOf, headId, headTree, status, treeOf } from './git.mjs';
+import { ancestorsOf, headId, headTree, ignoredPaths, status, treeOf } from './git.mjs';
 import { formatMode } from './fs.mjs';
 
 const MAX_DEPTH = 16;
@@ -8,9 +8,10 @@ const sameTree = (a, b) => a.size === b.size && [...a].every(([path, text]) => b
 const fileText = (state, path) => state.nodes.get(path)?.type === 'file' ? state.nodes.get(path).text : undefined;
 const sortedLines = text => text?.split('\n').filter(Boolean).sort().join('\n');
 
-function refTree(state, { branch, remote }) {
+const refId = ({ git }, { branch, remote }) => (remote ? git?.remote?.branches.get(branch) : git?.branches.get(branch)) ?? null;
+function refTree(state, condition) {
   const { git } = state;
-  const id = remote ? git?.remote?.branches.get(branch) : git?.branches.get(branch);
+  const id = refId(state, condition);
   return id ? treeOf(git, id) : null;
 }
 
@@ -44,6 +45,30 @@ const checks = {
     const id = state.git?.remote?.branches.get(branch);
     return Boolean(id) && ancestorsOf(state.git, headId(state.git)).has(id);
   },
+  // 履歴の内容。includes と excludes は件名の一部、author は includes の作成者、linear は統合コミットがないこと。
+  // onTopOf は、そのブランチの先頭を含むこと。
+  history_is: (state, condition) => {
+    const { git } = state;
+    const id = refId(state, condition);
+    if (!id) return false;
+    const known = ancestorsOf(git, id);
+    const commits = [...known].map(item => git.commits.get(item));
+    const has = text => commits.some(commit => commit.message.includes(text) && (!condition.author || commit.author === condition.author));
+    return (condition.includes ?? []).every(has) && !(condition.excludes ?? []).some(text => commits.some(commit => commit.message.includes(text)))
+      && (!condition.linear || commits.every(({ parents }) => parents.length < 2))
+      && (!condition.onTopOf || known.has(refId(state, condition.onTopOf)))
+      && (condition.maxCommits === undefined || commits.length <= condition.maxCommits);
+  },
+  tag_on: (state, { tag, remote, branch }) => {
+    const { git } = state;
+    const id = (remote ? git?.extra?.remoteTags : git?.extra?.tags)?.get(tag)?.id;
+    return Boolean(id) && (!branch || id === refId(state, { branch, remote }));
+  },
+  // 統合・取り込み・付け替えの途中でないこと。
+  git_settled: ({ git }) => git !== null && !git.merge && !git.conflicts.size && !git.extra?.picking,
+  stash_empty: ({ git }) => git !== null && !git.extra?.stash.length,
+  tracked: ({ git }, { path, tracked = true }) => git !== null && git.index.has(path) === tracked,
+  ignored: (state, { path }) => state.git !== null && ignoredPaths(state).has(path),
   pull_status: (state, { source, target, status: wanted }) => state.git?.remote?.pulls.some(pull =>
     pull.source === source && pull.target === target && pull.status === wanted) ?? false,
 };

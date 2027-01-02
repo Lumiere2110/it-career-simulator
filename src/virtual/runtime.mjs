@@ -2,7 +2,7 @@
 import { commands } from './commands.mjs';
 import { assertCondition, unmetConditions } from './conditions.mjs';
 import { ok, fail, parentOf, readFile, removePath, resolvePath, writeFile } from './fs.mjs';
-import { createCommit, mergePull, openPull, reviewPull, runGit } from './git.mjs';
+import { buildGit, mergePull, openPull, reviewPull, runGit } from './git.mjs';
 import { hasGlob, parseLine, splitV1, wordText } from './lexer.mjs';
 import { basicNetwork } from './network.mjs';
 import { matchGlob } from './pattern.mjs';
@@ -26,6 +26,10 @@ const cloneState = state => ({
       ...state.git.remote, branches: new Map(state.git.remote.branches), tracking: new Map(state.git.remote.tracking),
       pulls: structuredClone(state.git.remote.pulls),
     },
+    ...(state.git.extra && { extra: {
+      ...state.git.extra, stash: [...state.git.extra.stash], tags: new Map(state.git.extra.tags), remoteTags: new Map(state.git.extra.remoteTags),
+      reflog: [...state.git.extra.reflog], picking: state.git.extra.picking && { ...state.git.extra.picking }, fired: [...state.git.extra.fired],
+    } }),
   },
 });
 
@@ -46,33 +50,6 @@ function buildNodes(scenario) {
     nodes.set(path, { ...nodes.get(path), mode: parseInt(mode, 8) });
   }
   return nodes;
-}
-
-// 教材では commits の key でコミットを指す。files はその時点の全ファイル。
-function buildGit(definition) {
-  const git = {
-    root: definition.root, commits: new Map(), branches: new Map(), head: { branch: definition.head ?? 'main' },
-    index: new Map(), merge: null, conflicts: new Set(), commitNumber: 0, remote: null,
-  };
-  const ids = new Map();
-  for (const { key, parents = [], author, message, files } of definition.commits ?? []) {
-    ids.set(key, createCommit(git, {
-      parents: parents.map(parent => ids.get(parent)), author, message, tree: new Map(Object.entries(files)),
-    }));
-  }
-  const refs = object => new Map(Object.entries(object ?? {}).map(([name, key]) => {
-    if (!ids.has(key)) throw new Error('unknown commit key: ' + key);
-    return [name, ids.get(key)];
-  }));
-  git.branches = refs(definition.branches);
-  git.index = new Map(git.commits.get(git.branches.get(git.head.branch))?.tree);
-  if (definition.remote) {
-    git.remote = {
-      branches: refs(definition.remote), tracking: refs(definition.tracking ?? definition.remote), pulls: [],
-      protected: definition.protected ?? [],
-    };
-  }
-  return git;
 }
 
 function buildState(scenario, network, system) {
@@ -137,7 +114,7 @@ function runLine(session, state, line, network) {
       const opened = writeFile(state, wordText(command.output), '');
       if (opened.code !== 'OK') return opened;
     }
-    if (name === 'git') result = runGit(state, args);
+    if (name === 'git') result = runGit(state, args, gitSetting(session.scenario));
     else if (Object.hasOwn(commands, name)) {
       result = commands[name]({ state, stdin, network, history: session.history }, args);
     } else if (Object.hasOwn(network.commands, name)) {
@@ -189,7 +166,9 @@ function runV1(session, state, line, network) {
   return ok({ data });
 }
 
-const servicesFor = (scenario, network) => ({ git: runGit, network, callNetwork: callNetwork(network, scenario.network) });
+// 教材が用意する、つなげるリモートと、同僚の操作。
+const gitSetting = scenario => ({ remotes: scenario.remotes, events: scenario.git?.events ?? scenario.gitEvents });
+const servicesFor = (scenario, network) => ({ git: (state, args) => runGit(state, args, gitSetting(scenario)), network, callNetwork: callNetwork(network, scenario.network) });
 
 // system: 仮想 Linux（os/kernel.mjs の linux）。scenario.system のある教材にだけ必要。
 // profile: 'training' は全機能。'v1' は共通インターフェース v1 の文法・コマンド・data だけに絞る。
@@ -291,6 +270,7 @@ export function createRuntime({ scenarios, network = basicNetwork, profile = 'tr
           git: git && {
             root: git.root, head: git.head, branches: Object.fromEntries(git.branches), merging: git.merge !== null,
             conflicts: [...git.conflicts],
+            ...(git.extra && { tags: Object.fromEntries([...git.extra.tags].map(([name, { id }]) => [name, id])), stash: git.extra.stash.map(({ message }) => message), picking: git.extra.picking?.kind ?? null }),
             remote: git.remote && { branches: Object.fromEntries(git.remote.branches), pulls: git.remote.pulls },
           },
         }),

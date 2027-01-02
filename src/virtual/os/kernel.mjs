@@ -44,9 +44,24 @@ export const tools = { ...fileTools, ...textTools, ...systemTools, sed, awk, hel
 const clone = system => structuredClone(system);
 
 // Git はプログラム側のエラーを code で返すので、端末の表示に直す。
+// 模擬 Git の結果コードを、端末に出す文にする。
+const GIT_MESSAGES = {
+  NOT_IN_REPOSITORY: 'not a git repository (or any of the parent directories): .git', REVISION_NOT_FOUND: "'%' が見つかりません（枝・タグ・コミットの名前を確かめてください）",
+  UNSUPPORTED_COMMAND: '% は、この研修環境では使えません。git help で使えるものを確認できます', INVALID_ARGUMENT: '% の使い方が違うか、この研修環境では対応していません',
+  NOTHING_STAGED: 'コミットする変更がありません。先に git add してください', NO_COMMITS: 'まだコミットがありません', NOT_FOUND: "pathspec '%' に当たるファイルがありません",
+  WOULD_OVERWRITE: '% の手元の変更が失われるため中止しました。コミットするか、git stash でしまってください', DIRTY_INDEX: '追加済みの変更があります。先にコミットするか、しまってください', DIRTY_WORK_TREE: 'コミットしていない変更があります。先にコミットするか、しまってください',
+  MERGE_IN_PROGRESS: '統合の途中です。git merge --continue か --abort で終えてください', PICK_IN_PROGRESS: '取り込み・打ち消し・付け替えの途中です。--continue か --abort で終えてください', UNMERGED_PATHS: '% に解消していない競合があります。直して git add してください',
+  NO_MERGE: '統合の途中ではありません', NO_PICK: '% の途中ではありません', MERGE_COMMIT: '% は統合コミットです。この研修環境では、統合前のコミットを1件ずつ指定してください', NOT_FAST_FORWARD: '早送りできません',
+  UNRELATED_HISTORIES: 'refusing to merge unrelated histories', NON_FAST_FORWARD: '% を送れません。リモートに手元にない変更があります。先に git pull してください', STALE_INFO: '% は、最後に受け取ったあとで誰かが更新しています。git fetch して確かめてください',
+  PROTECTED_BRANCH: '% は保護されています。プルリクエストで変更してください', NO_REMOTE: "'origin' がありません。git remote add で登録してください", REMOTE_NOT_FOUND: "'%' というリポジトリは、この仮想環境にありません",
+  ALREADY_EXISTS: "'%' はすでにあります", ALREADY_INITIALIZED: 'すでに Git リポジトリです', ONE_REPOSITORY: 'この研修環境で使えるリポジトリは1つです（%）', IGNORED: '% は .gitignore の対象です', LOCAL_CHANGES: '% に変更があります。本当に消すなら -f を付けてください',
+  FORCE_REQUIRED: '消すファイルを -n で確かめてから -f を付けてください', IS_DIRECTORY: '% はディレクトリです。-r を付けてください', NOT_TRACKED: '% は Git の管理外です', BRANCH_EXPECTED: '枝の上にいません（detached HEAD）',
+};
+const gitMessage = ({ code, subject = '' }) => GIT_MESSAGES[code]?.replace('%', subject) ?? `${code}${subject ? ': ' + subject : ''}`;
+
 const gitTool = runGit => (ctx, args, io) => {
   const result = runGit(ctx.state, args);
-  if (result.code !== 'OK') { io.err.write(`fatal: ${result.message ?? `${result.code}${result.subject ? `: ${result.subject}` : ''}`}\n`); return result.exitCode ?? 128; }
+  if (result.code !== 'OK') { io.err.write(`fatal: ${result.message ?? gitMessage(result)}\n`); return result.exitCode ?? 128; }
   io.out.write(result.stdout ?? '');
   io.err.write(result.stderr ?? '');
   return result.exitCode ?? 0;
