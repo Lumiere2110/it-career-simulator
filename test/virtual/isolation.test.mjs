@@ -17,7 +17,9 @@ test('src/virtual は、ホストの機能を読み込まず、参照もしな�
     for (const [, target] of code.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
       assert.ok(target.startsWith('.') && resolve(dirname(file), target).startsWith(root + sep), `${name}: ${target}`);
     }
-    const plain = code.replace(/^\s*\/\/.*$/gm, '').replace('globalThis.sqlite3ApiConfig =', '');
+    const plain = code.replace(/^\s*\/\/.*$/gm, '').replace('globalThis.sqlite3ApiConfig =', '')
+      // 仮想のサービスやコマンドが表示する英文。
+      .replace(/(Main|Killed|by|be) process\b/g, '');
     // git.mjs の fetch(state, …) は、模擬 Git のサブコマンドの定義。
     const host = /\b(process|require|globalThis|window|document|XMLHttpRequest|WebSocket|Worker|eval|Function|localStorage|indexedDB|setTimeout|Date|Math\.random|import\s*\()\b|(?<![.\w])fetch\((?!state)/;
     assert.equal(host.exec(plain)?.[0], undefined, name);

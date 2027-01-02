@@ -87,7 +87,7 @@ test('壊れた保存データは拒否し、既存のセッションを変え�
       edit((d, s) => { s.git.conflicts = ['/lab/note.txt']; }), edit((d, s) => { s.observations.push(s.observations[0]); }),
       edit((d, s) => { s.observations[0].port = 1; }), edit((d, s) => { s.network.provider = 'other'; }),
     ],
-    UNSUPPORTED_SAVE_VERSION: [edit(d => { d.schemaVersion = 0; }), edit(d => { d.schemaVersion = 3; })],
+    UNSUPPORTED_SAVE_VERSION: [edit(d => { d.schemaVersion = 0; }), edit(d => { d.schemaVersion = 4; })],
     SCENARIO_MISMATCH: [edit(d => { d.scenarioVersion = 2; }), edit(d => { d.scenarioId = '__proto__'; })],
   };
   for (const [code, list] of Object.entries(cases)) {

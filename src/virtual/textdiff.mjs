@@ -34,6 +34,9 @@ function pairLines(a, b) {
   return pairs;
 }
 
+// 一致した行の組 [a の番号, b の番号]。小さい順。
+export const matchLines = (a, b) => [...pairLines(a, b)];
+
 export function unifiedDiff(name, before, after) {
   const a = toLines(before ?? '');
   const b = toLines(after ?? '');
@@ -54,7 +57,7 @@ export function unifiedDiff(name, before, after) {
     let end = at;
     while (end < rows.length && keep.has(end)) end += 1;
     const hunk = rows.slice(at, end);
-    const range = (start, count) => `${count ? start + 1 : start},${count}`;
+    const range = (start, count) => `${count ? start + 1 : start}${count === 1 ? '' : ',' + count}`;
     const oldCount = hunk.filter(row => row.sign !== '+').length;
     const newCount = hunk.filter(row => row.sign !== '-').length;
     output += `@@ -${range(hunk[0].i, oldCount)} +${range(hunk[0].j, newCount)} @@\n`;
