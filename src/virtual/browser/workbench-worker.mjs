@@ -7,7 +7,7 @@ import { createWorkbench } from '../db/workbench.mjs';
 
 let engine;
 let bench;
-const READ_ONLY = ['list', 'history', 'transaction', 'plan', 'catalog', 'er', 'records', 'exportCsv', 'backups', 'compare', 'verify', 'save'];
+const READ_ONLY = ['list', 'history', 'transaction', 'plan', 'preview', 'catalog', 'er', 'diagram', 'definitions', 'indexes', 'records', 'exportCsv', 'backups', 'compare', 'verify', 'save'];
 
 self.onmessage = async ({ data: { id, method, args } }) => {
   let result;

@@ -31,7 +31,7 @@ test('SQL の業務は、非公開ケースの失敗を件数だけで返す', (
   const cases = load('cases', 'DBE-01');
   const fixed = "SELECT '2026-10' AS month, 2 AS order_count, 6200 AS total_sales UNION ALL SELECT '2026-11', 1, 1500 UNION ALL SELECT '2026-12', 1, 4000 ORDER BY 1";
   const report = evaluateSqlTask(cases, fixed, wasmEngine);
-  assert.deepEqual([report.passed, report.cases, report.hiddenFailures], [false, [{ id: 'sample', public: true, passed: true }], 3]);
+  assert.deepEqual([report.passed, report.cases, report.hiddenFailures], [false, [{ id: 'sample', public: true, passed: true }], cases.cases.length - 1]);
   assert.equal(evaluateSqlTask(cases, fixed, wasmEngine, true).passed, true);
 });
 

@@ -3,6 +3,10 @@ import { createWorkspaceAdapter } from '../../adapter.mjs';
 import { createSqlClient } from '../../browser/sql-client.mjs';
 import { createRecordsAdapter } from '../../projects/kit.mjs';
 import { operationOf } from '../../jobs/workspace.mjs';
+import { createArtifacts, actArtifact, readArtifacts } from '../../business/artifacts.mjs';
+import { createRecoveryLab } from '../../db/recovery.mjs';
+import { runSchedule } from '../../db/sessions.mjs';
+import { createWasmEngine } from '../../db/engine-wasm.mjs';
 import { linux } from '../../os/kernel.mjs';
 import { createRuntime } from '../../runtime.mjs';
 
@@ -59,7 +63,46 @@ export async function checkJobs({ check, expect, data, wasmUrl }) {
       }
     });
   }
+  await check('継続業務: Worker で作った業務が Node.js と同じ', async () => {
+    for (const [number, wanted] of data.work.entries()) {
+      const { code, data: job } = await practice.call('work', 'browser', number);
+      expect([code, digest(JSON.stringify(job))], ['OK', wanted], job?.key);
+    }
+  });
+  await check('共通の評価の入口: DBE-08 の正解と誤答', async () => {
+    const { task, cases, right, wrong } = data.roles;
+    for (const [submission, passed] of [...right.map(item => [item, true]), ...wrong.map(item => [item[0], false])]) {
+      const report = await practice.call('assess', { task, cases, submission });
+      expect([report.code, report.passed, report.engine], ['EVALUATED', passed, 'model'], submission.slice(0, 80));
+    }
+    expect((await practice.call('assess', { task: { id: 'x', evaluator: { id: 'x' } } })).code, 'UNKNOWN_EVALUATOR');
+  });
   practice.close();
+
+  await check('SQL の中止: 実行中の処理を止め、確定した状態から続けられる', async () => {
+    const client = createSqlClient({ workerUrl: workerUrl('sql-worker'), wasmUrl, timeout: 20000 });
+    await client.reset('CREATE TABLE t (a INTEGER); INSERT INTO t VALUES (1)');
+    await client.execute('INSERT INTO t VALUES (2)');
+    const started = performance.now();
+    const running = client.execute("SELECT instr(printf('%0900000d', 0), printf('%0450000d', 1))");
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await client.cancel();
+    expect((await running).code, 'CANCELLED');
+    expect((await client.execute('SELECT count(*) FROM t')).results[0].rows, [[2]]);
+    if (performance.now() - started > 5000) throw new Error('中止に時間がかかりすぎました');
+    client.close();
+  });
+  await check('教材用のモデル: 同時実行と復旧が、ブラウザーでも動く', async () => {
+    const engine = await createWasmEngine({ wasm: new Uint8Array(await (await fetch(wasmUrl)).arrayBuffer()), now: () => performance.now() });
+    const setup = 'CREATE TABLE a (id INTEGER PRIMARY KEY, v INTEGER); INSERT INTO a VALUES (1, 1), (2, 2)';
+    const scripts = { A: 'BEGIN; UPDATE a SET v = 5 WHERE id = 1; UPDATE a SET v = 5 WHERE id = 2; COMMIT', B: 'BEGIN; UPDATE a SET v = 6 WHERE id = 2; UPDATE a SET v = 6 WHERE id = 1; COMMIT' };
+    const { deadlock, lab } = runSchedule(engine, { setup, scripts, order: ['A', 'B', 'A', 'B'] });
+    expect(Boolean(deadlock), true);
+    lab?.close?.();
+    createRecoveryLab(engine, { setup, startAt: '2026-04-01 09:00:00', archiveMinutes: 5 }).close?.();
+    const { state } = actArtifact(createArtifacts('T', ['sql_file']), { type: 'save', kind: 'sql_file', content: { name: 'a.sql', text: 'SELECT 1' } });
+    expect(readArtifacts(JSON.stringify(state)), state);
+  });
 
   await check('データベース管理: 複数の DB、編集、CSV、控え、差分、強制停止からの復帰', async () => {
     const bench = createSqlClient({ workerUrl: workerUrl('workbench-worker'), wasmUrl, timeout: 4000 });
@@ -77,6 +120,9 @@ export async function checkJobs({ check, expect, data, wasmUrl }) {
     expect((await ok('records', 'items')).total, 3);
     expect((await bench.call('execute', 'SELECT * FROM staff')).code, 'UNKNOWN_TABLE');
     expect((await bench.call('load', '{"broken":1}')).code, 'INVALID_SAVE');
+    expect((await ok('preview', 'DELETE FROM items')).warnings.length > 0, true);
+    expect((await ok('records', 'items')).total, 3);
+    for (const name of ['diagram', 'definitions', 'indexes']) await ok(name);
     await ok('restoreBackup', id);
     expect((await ok('records', 'items')).total, 1);
     expect((await bench.call('constructor')).code, 'UNKNOWN_METHOD');

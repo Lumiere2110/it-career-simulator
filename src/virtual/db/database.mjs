@@ -12,6 +12,10 @@ const ERRORS = [
   [/UNIQUE constraint failed: (.+)/, 'UNIQUE_VIOLATION'],
   [/FOREIGN KEY constraint failed()/, 'FOREIGN_KEY_VIOLATION'],
   [/CHECK constraint failed: (.+)/, 'CHECK_VIOLATION'],
+  // 後から列を足すとき。今ある行が、新しい列の条件に反する。
+  [/CHECK constraint failed()$/, 'CHECK_VIOLATION'],
+  [/Cannot add a NOT NULL column()/, 'NOT_NULL_VIOLATION'],
+  [/Cannot add a (UNIQUE|PRIMARY KEY) column/, 'UNSUPPORTED_SQL'],
   [/NOT NULL constraint failed: (.+)/, 'NOT_NULL_VIOLATION'],
   [/datatype mismatch()/, 'TYPE_MISMATCH'],
   [/cannot store (.+)/, 'TYPE_MISMATCH'],

@@ -6,10 +6,10 @@ import { operationOf } from '../../src/virtual/jobs/workspace.mjs';
 import { linux } from '../../src/virtual/os/kernel.mjs';
 import { openWorkspace } from './support/workspace.mjs';
 
-test('追加実務は DB 30・OS 20・Git 15 の65種で、正式な ID を名乗らない', () => {
+test('追加実務は DB 33・OS 20・Git 15 の68種で、正式な ID を名乗らない', () => {
   const count = prefix => JOB_TEMPLATES.filter(item => item.key.startsWith(prefix)).length;
-  assert.deepEqual([count('X-DB-'), count('X-OS-'), count('X-GIT-'), JOB_TEMPLATES.length], [30, 20, 15, 65]);
-  assert.equal(new Set(standardJobs().map(job => job.task.id)).size, 65);
+  assert.deepEqual([count('X-DB-'), count('X-OS-'), count('X-GIT-'), JOB_TEMPLATES.length], [33, 20, 15, 68]);
+  assert.equal(new Set(standardJobs().map(job => job.task.id)).size, 68);
   for (const { task } of standardJobs()) {
     assert.equal(task.status, 'proposal');
     assert.ok(task.instructions.length && task.guidance.length >= 3 && task.dialogue.length, task.id);

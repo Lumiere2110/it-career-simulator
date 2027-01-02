@@ -24,10 +24,18 @@
 
 | 業務 | 扱い |
 | --- | --- |
-| DBE-08 最小権限 | 評価は本物の PostgreSQL（PGlite）用に書いてある。PGlite を同梱していないので、そのままではゲームで動かない |
-| DBE-11 デッドロック | `locks.mjs` の模擬。行ロックの待ち合いの順番だけを再現し、実際の同時実行はない |
-| DBE-13 時点指定の復旧 | 変更の記録を順に当てる練習。WAL も `pg_basebackup` も使わない |
+| DBE-08 最小権限 | `db/roles.mjs` の教材用モデル。ロール、`GRANT`、`REVOKE`、列の権限、所属、既定の権限をまねる。ロールの管理と権限の判定だけで、PostgreSQL の SQL 全体は動かない。同じ提出物は PGlite でも同じ結果になる |
+| DBE-11 デッドロック | `db/locks.mjs`（順番だけ）と `db/sessions.mjs`（接続を切り替えて1文ずつ進める）。READ COMMITTED と REPEATABLE READ、行ロック、`40P01`、`40001` をまねる。表のロック、述語ロック、SERIALIZABLE は扱わない |
+| DBE-13 時点指定の復旧 | `db/recovery.mjs`。控え、記録の保管、保管の失敗、時点の指定、時系列をまねる。実物の WAL も `pg_basebackup` も使わない。復旧の時間は目安 |
 | DBE-10、DBE-15 の性能 | SQLite の実行計画と命令数で測る。PostgreSQL の計画や時間とは違う |
+
+### モデルをどこまで確かめたか
+
+| モデル | 本物との比較 |
+| --- | --- |
+| 権限（`roles.mjs`） | `tools/compare-roles/run.mjs` で、無作為な操作の結果と SQLSTATE を PGlite と比べた。約 27 万操作で、違いは 0 件（2027-01-02）。比べたのは、モデルが受け付ける文だけ |
+| 同時実行（`sessions.mjs`） | 比べていない。PGlite は接続が1つで、待ち合いを作れない。資料の決まりと、`locks.mjs` との一致だけをテストで確かめた |
+| 復旧（`recovery.mjs`） | 比べていない。資料の決まりに沿ったテストだけ |
 
 PostgreSQL の権限管理、MVCC、行ロック、デッドロック、PITR は「実装完了」としない。
 
@@ -44,4 +52,4 @@ PGlite 0.6.4 はブラウザーで動く PostgreSQL。新しい依存なので�
 | メモリ | SQLite のような上限の設定がない |
 | ブラウザーでの隔離 | Codex が確認している（[再検証の記録](../../../docs/ui-network/dbe08-isolation-recheck.md)、`codex/dbe08-background-audit`） |
 
-提案: 使うなら DBE-08 だけに絞り、その業務を開いたときだけ読み込む。DBE-11 と DBE-13 には使えない。
+提案: 教材用のモデルで DBE-08 の評価ができるようになったので、PGlite がなくても業務は成り立つ。入れるなら DBE-08 だけに絞り、その業務を開いたときだけ読み込む。DBE-11 と DBE-13 には使えない。

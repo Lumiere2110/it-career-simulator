@@ -182,6 +182,33 @@
           "feedback": "注文が1件もないときは、0 行の結果にしてください。"
         }
       ]
+    },
+    {
+      "id": "many-orders",
+      "visible": false,
+      "errorHint": "注文が多いときも、時間の上限までに終わる書き方にしてください。",
+      "setup": [
+        "CREATE TABLE orders (\n  order_id INTEGER PRIMARY KEY,\n  ordered_on TEXT NOT NULL,\n  status TEXT NOT NULL CHECK (status IN ('paid', 'shipped', 'cancelled'))\n);",
+        "CREATE TABLE order_items (\n  order_id INTEGER NOT NULL REFERENCES orders (order_id),\n  line_no INTEGER NOT NULL,\n  quantity INTEGER NOT NULL CHECK (quantity > 0),\n  unit_price INTEGER NOT NULL CHECK (unit_price >= 0),\n  PRIMARY KEY (order_id, line_no)\n);",
+        "INSERT INTO orders WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 4000) SELECT x, date('2026-01-15', '+' || (x % 3) || ' months'), CASE x % 5 WHEN 0 THEN 'cancelled' WHEN 1 THEN 'shipped' ELSE 'paid' END FROM n;",
+        "INSERT INTO order_items SELECT order_id, 1, 1 + order_id % 4, 100 FROM orders WHERE order_id % 7 <> 0;",
+        "INSERT INTO order_items SELECT order_id, 2, 1, 50 FROM orders WHERE order_id % 3 = 0;"
+      ],
+      "checks": [
+        {
+          "type": "result",
+          "columns": ["month", "order_count", "total_sales"],
+          "rows": [
+            ["2026-01", 1067, 282050],
+            ["2026-02", 1067, 228700],
+            ["2026-03", 1066, 228400]
+          ],
+          "options": {
+            "rowOrder": true
+          },
+          "feedback": "注文が多いデータで結果が変わります。明細が2つ以上ある注文、明細のない注文、取り消しが混ざっていても、件数と金額を正しく数えてください。"
+        }
+      ]
     }
   ]
 }

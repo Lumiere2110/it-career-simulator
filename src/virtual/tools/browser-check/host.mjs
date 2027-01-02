@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname } from 'node:path';
 import { createWorkspaceAdapter, evaluateSqlTask } from '../../adapter.mjs';
+import { createContinuousWork } from '../../jobs/continuous.mjs';
 import { createJobChecks } from '../../jobs/sql-checks.mjs';
 import { DB_TEMPLATES } from '../../jobs/db/templates.mjs';
 import { GIT_TEMPLATES } from '../../jobs/git/templates.mjs';
@@ -39,7 +40,11 @@ const projectPlays = projects.list().map(({ key, steps }) => {
   }) };
 });
 
+const GRANTS = 'CREATE ROLE order_app; CREATE ROLE report_reader; GRANT SELECT, INSERT, UPDATE ON orders TO order_app; GRANT SELECT ON customers TO order_app; GRANT SELECT ON orders TO report_reader; GRANT SELECT (customer_id, city) ON customers TO report_reader;';
+const queue = createContinuousWork({ engine, seed: 'browser' });
 const expected = JSON.stringify({
+  work: [0, 1, 2, 3, 4, 5, 6].map(number => digest(JSON.stringify(queue.at(number)))),
+  roles: { task: load('tasks', 'DBE-08'), cases: load('cases', 'DBE-08'), right: [GRANTS], wrong: [[''], [GRANTS + 'GRANT ALL ON orders TO order_app;'], [GRANTS + 'GRANT SELECT ON customers TO report_reader;']] },
   terminal: { 'OS・運用': terminal(OS_TEMPLATES), Git: terminal(GIT_TEMPLATES) },
   sqlJobs: DB_TEMPLATES.map(template => { const { cases, solution } = template.generate(1); return { cases, submissions: [solution.answer, ...solution.mistakes].map(submission => ({ submission, report: evaluateSqlTask(cases, submission, engine, false, extension) })) }; }),
   projects: projectPlays,
@@ -47,6 +52,7 @@ const expected = JSON.stringify({
     const cases = load('cases', id);
     return { id, cases, submissions: [...right, ...wrong.map(item => item[0])].map(submission => ({ submission, report: evaluateSqlTask(cases, submission, engine, false, databaseExtension) })) };
   }),
+  training: ['CT-01', 'CT-02', 'CT-08'].map(id => ({ task: load('tasks', id), cases: load('cases', id) })),
   lesson: { task: load('tasks', 'CT-06'), cases: load('cases', 'CT-06'), answers: submissions['CT-06'].right[0] },
   workspace: { task: load('tasks', 'CT-02'), cases: load('cases', 'CT-02'), lines: ['grep ERROR /srv/app/logs/app.log > errors.txt', 'mkdir review',
     'cp /srv/app/conf/web.conf /srv/app/conf/batch/night.conf review', 'chmod u+x /srv/app/scripts/backup.sh'] },

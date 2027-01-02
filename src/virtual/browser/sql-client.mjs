@@ -13,6 +13,8 @@ export function createSqlClient({ workerUrl, wasmUrl, timeout = 5000, evaluateTi
   let number = 0;
   let queue = Promise.resolve();
   let closed = false;
+  let interrupt = null; // 実行中の呼び出しを止める関数
+  let generation = 0;   // 中止すると増える。中止より前に並んだ呼び出しは実行しない
 
   function send(method, args, milliseconds) {
     return new Promise(resolve => {
@@ -20,6 +22,7 @@ export function createSqlClient({ workerUrl, wasmUrl, timeout = 5000, evaluateTi
       const current = worker;
       const finish = result => {
         clearTimeout(timer);
+        interrupt = null;
         current.onmessage = current.onerror = null;
         resolve(result);
       };
@@ -33,6 +36,7 @@ export function createSqlClient({ workerUrl, wasmUrl, timeout = 5000, evaluateTi
         }, milliseconds);
       };
       wait(true);
+      interrupt = () => finish({ code: 'CANCELLED' });
       current.onmessage = ({ data }) => { if (data.id === id) finish(data.result); };
       current.onerror = () => finish({ code: 'WORKER_ERROR' });
       current.postMessage({ id, method, args });
@@ -43,6 +47,7 @@ export function createSqlClient({ workerUrl, wasmUrl, timeout = 5000, evaluateTi
     const response = await fetch(wasmUrl);
     if (!response.ok) return { code: 'ENGINE_UNAVAILABLE' };
     const wasm = await response.arrayBuffer();
+    if (closed) return { code: 'CLOSED' };
     worker = new Worker(workerUrl, { type: 'module' });
     const started = await send('start', [wasm], 20000);
     const ready = started.code === 'OK' && saved ? await send('restore', [saved], 20000) : started;
@@ -59,12 +64,13 @@ export function createSqlClient({ workerUrl, wasmUrl, timeout = 5000, evaluateTi
     }
     const { checkpoint, ...result } = await send(method, args, method === 'evaluate' ? evaluateTimeout : timeout);
     if (checkpoint) saved = checkpoint;
-    if (!['WORKER_TIMEOUT', 'WORKER_ERROR'].includes(result.code)) return result;
+    if (!['WORKER_TIMEOUT', 'WORKER_ERROR', 'CANCELLED'].includes(result.code)) return result;
     stop();
     return { ...result, restarted: true };
   }
   const enqueue = method => (...args) => {
-    const result = queue.then(() => call(method, args));
+    const mine = generation;
+    const result = queue.then(() => mine === generation ? call(method, args) : { code: 'CANCELLED' });
     queue = result.catch(() => {});
     return result;
   };
@@ -74,6 +80,14 @@ export function createSqlClient({ workerUrl, wasmUrl, timeout = 5000, evaluateTi
     // workbench-worker.mjs の操作など、上にない名前で呼ぶとき
     call: (method, ...args) => enqueue(method)(...args),
     dump: enqueue('dump'), restore: enqueue('restore'), evaluate: enqueue('evaluate'),
-    close() { closed = true; stop(); },
+    // 実行中の SQL と、順番を待っている SQL を止める。次の呼び出しは、最後に確定した状態から始まる。
+    // 開いていた取引は取り消される。止めるものがなければ false を返す。
+    cancel() {
+      if (!interrupt) return false;
+      generation += 1;
+      interrupt();
+      return true;
+    },
+    close() { closed = true; interrupt?.(); stop(); },
   };
 }

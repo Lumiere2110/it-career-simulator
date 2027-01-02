@@ -12,8 +12,8 @@ const judge = (job, submission) => evaluateSql({ cases: job.cases, submission, e
 const starterOf = ({ starter: { editor } }) => Array.isArray(editor) ? text(editor) : Object.fromEntries(Object.entries(editor).map(([step, sql]) => [step, text(sql)]));
 const brief = result => JSON.stringify(result.results.filter(item => !item.passed).map(({ caseId, reason, feedback }) => [caseId, reason, feedback]));
 
-test('DB の業務テンプレートは30種で、どれも3種類以上の題材がある', () => {
-  assert.equal(new Set(DB_TEMPLATES.map(item => item.key)).size, 30);
+test('DB の業務テンプレートは33種で、どれも3種類以上の題材がある', () => {
+  assert.equal(new Set(DB_TEMPLATES.map(item => item.key)).size, 33);
   for (const item of DB_TEMPLATES) {
     assert.ok(item.variants >= 3, item.key);
     assert.equal(new Set(Array.from({ length: 40 }, (_, seed) => item.generate(seed).task.variant)).size, item.variants, item.key);

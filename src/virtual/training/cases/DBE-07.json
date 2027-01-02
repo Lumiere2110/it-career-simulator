@@ -148,6 +148,33 @@
           "feedback": "直すべき注文が残っているか、対象外のデータが変わっています。期間・クーポン・状態の条件と、計算式を確かめてください。"
         }
       ]
+    },
+    {
+      "id": "many-orders",
+      "visible": false,
+      "setup": [
+        "CREATE TABLE orders (\n  order_id INTEGER PRIMARY KEY,\n  ordered_on TEXT NOT NULL,\n  status TEXT NOT NULL CHECK (status IN ('open', 'closed')),\n  coupon TEXT,\n  subtotal INTEGER NOT NULL,\n  discount INTEGER NOT NULL\n);",
+        "INSERT INTO orders WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 1000) SELECT x, date('2026-11-25', '+' || (x % 20) || ' days'), CASE x % 2 WHEN 0 THEN 'closed' ELSE 'open' END, CASE WHEN x % 97 = 0 THEN 'WINTER10' WHEN x % 5 = 0 THEN 'WINTER100' WHEN x % 7 = 0 THEN 'winter10' END, x * 10, x * 2 FROM n;"
+      ],
+      "checks": [
+        {
+          "type": "changes",
+          "allowNewTables": true,
+          "changes": [
+            {
+              "table": "orders",
+              "type": "updated",
+              "key": {
+                "order_id": 291
+              },
+              "set": {
+                "discount": 291
+              }
+            }
+          ],
+          "feedback": "注文が多いデータで、対象でない注文が変わったか、直し忘れがあります。似た名前のクーポン（WINTER100 や小文字）、状態、期間の両端を確かめてください。"
+        }
+      ]
     }
   ]
 }

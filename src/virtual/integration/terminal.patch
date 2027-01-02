@@ -1,0 +1,59 @@
+diff --git a/main.mjs b/main.mjs
+index 3e093e3..6528b27 100644
+--- a/main.mjs
++++ b/main.mjs
+@@ -1,3 +1,4 @@
++import { completeLine, createHistory } from './src/virtual/completion.mjs';
+ import { addAdvancedDbe, advancedDbeIds } from './src/core/advanced-dbe.mjs';
+ import { addTrialCurriculum } from './src/core/trial-curriculum.mjs';
+ import { createOfficeShell } from './src/ui/career-shell.mjs';
+@@ -63,6 +64,8 @@ const store = new Promise((resolve, reject) => {
+   request.onerror = () => reject(request.error);
+ });
+ 
++const histories = new Map();
++
+ async function slot(mode, value) {
+   const db = await store;
+   const key = selectedSlot;
+@@ -472,11 +475,38 @@ function renderWorkspace() {
+     node(form, 'button', '実行').type = 'submit';
+     const output = node(terminal, 'pre');
+     output.setAttribute('aria-live', 'polite');
++    if (workspace) {
++      // 履歴は画面を開いている間だけ持つ。保存データの形は変えない。
++      if (!histories.has(task.id)) histories.set(task.id, createHistory());
++      const history = histories.get(task.id);
++      input.maxLength = 1024;
++      input.title = 'Tab で補完、↑ と ↓ で履歴。Tab で次の欄へ移るときは、先に Esc を押します。';
++      let leave = false;
++      input.addEventListener('keydown', event => {
++        if (event.isComposing) return;
++        if (event.key === 'Escape') { leave = true; return; }
++        if (event.key === 'Tab' && !event.shiftKey && !leave && input.value) {
++          event.preventDefault();
++          const view = workspace.inspect(state.attempts[task.id].terminal ?? workspace.create());
++          const done = completeLine(input.value, view, input.selectionStart);
++          input.value = done.line;
++          input.setSelectionRange(done.cursor, done.cursor);
++          if (done.candidates.length > 1) output.textContent = done.candidates.map(item => item.text).join('  ');
++        } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
++          event.preventDefault();
++          input.value = event.key === 'ArrowUp' ? history.previous(input.value) : history.next(input.value);
++        }
++        if (event.key !== 'Shift') leave = false;
++      });
++    }
+     form.addEventListener('submit', event => {
+       event.preventDefault();
+       const result = update('command', { taskId: task.id, line: input.value }, false);
+-      output.textContent = result.data ? JSON.stringify(result.data, null, 2) : result.code;
+-      input.select();
++      if (workspace) histories.get(task.id).add(input.value);
++      output.textContent = workspace && result.data ? '$ ' + input.value + '\n' + [result.data.stdout, result.data.stderr].filter(Boolean).join('\n')
++        : result.data ? JSON.stringify(result.data, null, 2) : result.code;
++      if (workspace) input.value = '';
++      else input.select();
+     });
+   }
+   for (const choice of task.dialogue) {

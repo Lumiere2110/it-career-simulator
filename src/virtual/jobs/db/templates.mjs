@@ -2,6 +2,7 @@
 import { createRandom } from '../kit.mjs';
 import { CHANGES } from './changes.mjs';
 import { QUERIES } from './queries.mjs';
+import { REPAIRS } from './repairs.mjs';
 
 const lines = value => Array.isArray(value) ? value : value.split('\n');
 const editor = starter => typeof starter === 'string' ? lines(starter) : Object.fromEntries(Object.entries(starter).map(([step, sql]) => [step, lines(sql)]));
@@ -31,5 +32,5 @@ function generate(template, seed) {
   return sqlJob({ id: `${template.key}@${seed}`, template: template.key, seed: String(seed), variant: template.themes.indexOf(theme), title: template.title, topic: template.topic, simulated: template.simulated }, template.build({ r, theme }));
 }
 
-export const DB_TEMPLATES = [...QUERIES, ...CHANGES].sort((a, b) => a.key < b.key ? -1 : 1)
+export const DB_TEMPLATES = [...QUERIES, ...CHANGES, ...REPAIRS].sort((a, b) => a.key < b.key ? -1 : 1)
   .map(template => ({ key: template.key, kind: 'sql', title: template.title, topic: template.topic, variants: template.themes.length, generate: seed => generate(template, seed) }));

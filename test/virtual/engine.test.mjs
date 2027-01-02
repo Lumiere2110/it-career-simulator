@@ -92,3 +92,14 @@ test('時計は、止まっていた時間を数えない', () => {
   real += 60_000;
   assert.equal(now(), 700);
 });
+
+test('条件付きの列を後から足せる。今の行が条件に反するときだけ断る', async () => {
+  const { createDatabase } = await import('../../src/virtual/db/database.mjs');
+  const { wasmEngine } = await import('./support/wasm-engine.mjs');
+  const database = createDatabase(wasmEngine);
+  database.execute('CREATE TABLE t (id INTEGER PRIMARY KEY, v INTEGER); INSERT INTO t VALUES (1, 5)');
+  assert.equal(database.execute("ALTER TABLE t ADD COLUMN kind TEXT NOT NULL DEFAULT 'a' CHECK (kind IN ('a', 'b'))").code, 'OK');
+  assert.equal(database.execute('ALTER TABLE t ADD COLUMN w INTEGER DEFAULT 0 CHECK (w > 0)').code, 'CHECK_VIOLATION');
+  for (const sql of ['PRAGMA quick_check', "SELECT * FROM pragma_quick_check('t')"]) assert.equal(database.execute(sql).code, 'FORBIDDEN_SQL', sql);
+  database.close();
+});
