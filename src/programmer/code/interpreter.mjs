@@ -143,7 +143,7 @@ export function load(source, options = {}) {
   function invoke(fn, args, label) {
     if (!callable(fn)) typeError(`${label ? `「${label}」は関数ではなく、` : '呼び出そうとした物は関数ではなく、'}${typeName(fn)}です。`, label ? '名前のつづりと、かっこの位置を確かめてください。' : undefined);
     tick();
-    if (fn instanceof Native) { if (!fn.run) typeError(`${fn.name} は、new を付けて使います。`); return fn.run(args); }
+    if (fn instanceof Native) { if (!fn.run) typeError(`${fn.name} は、new を付けて使います。`); if (!fn.host) return fn.run(args); try { return fn.run(args); } catch (error) { throw new Thrown(makeError('Error', error.message), current); } }
     if (++depth > limits.depth) { depth = 0; stop('LimitError', '関数の呼び出しが深すぎます。', '自分を呼ぶ関数なら、終わる条件を確かめてください。'); }
     const at = current;
     const scope = new Scope(fn.scope);
@@ -803,6 +803,10 @@ export function load(source, options = {}) {
 // 教材が関数に渡す道具（模擬の DB など）。中身は教材側の普通の関数で、受け渡しは写しだけ。
 export function hostTool(members) {
   const rec = new Rec();
-  for (const [name, run] of Object.entries(members)) rec.map.set(name, new Native(name, args => toGuest(run(...args.map(item => toHost(item))))));
+  for (const [name, run] of Object.entries(members)) {
+    const native = new Native(name, args => toGuest(run(...args.map(item => toHost(item)))));
+    native.host = true; // 道具の中の失敗は、プレイヤーのコードから見えるエラーにする
+    rec.map.set(name, native);
+  }
   return rec;
 }
