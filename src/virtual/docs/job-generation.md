@@ -1,6 +1,6 @@
 # 業務の生成方法
 
-`jobs/`。65 種のテンプレートから業務を作る。一覧は [job-catalog.md](job-catalog.md)。
+`jobs/`。68 種のテンプレートから業務を作る。一覧は [job-catalog.md](job-catalog.md)。
 
 ```js
 import { createJob, listJobs, standardJobs } from './jobs/index.mjs';
@@ -8,7 +8,7 @@ const job = createJob('X-DB-07', 'run-42'); // { task, cases, solution }。知�
 ```
 
 - シードは英数字、`_`、`-` の 32 文字まで。同じ ID とシードからは、必ず同じ業務ができる。保存するのは ID とシードだけでよい。
-- `standardJobs()` は、シード 1 の 65 件。固定の追加実務として使う。追加実務 65 件とテンプレート 65 種は、別々に作ったものではなく、同じものの2つの使い方。
+- `standardJobs()` は、シード 1 の 68 件。固定の追加実務として使う。追加実務 68 件とテンプレート 68 種は、別々に作ったものではなく、同じものの2つの使い方。
 - 難しさをレベルや経験値で変える仕組みはない。変わるのは、題材、数値、データ、故障の場所。
 - `job.solution` は模範解答と誤答で、テスト用。画面に渡さない。
 

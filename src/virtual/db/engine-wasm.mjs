@@ -4,7 +4,8 @@ import { t as initSqlite } from './vendor/sqlite3.mjs';
 export const ENGINE_LIMITS = { memoryBytes: 64 * 1024 * 1024, milliseconds: 1000, valueBytes: 1_000_000, resultBytes: 1024 * 1024 };
 
 const PAGE = 65536;
-const READ_PRAGMAS = ['table_info', 'table_xinfo', 'index_list', 'index_info', 'foreign_key_list', 'foreign_key_check', 'integrity_check'];
+// quick_check は、CHECK や NOT NULL の付いた列を ALTER TABLE で足すとき、SQLite 自身が内部で使う。利用者が直接使うことは statements.mjs が断る。
+const READ_PRAGMAS = ['quick_check', 'table_info', 'table_xinfo', 'index_list', 'index_info', 'foreign_key_list', 'foreign_key_check', 'integrity_check'];
 const DENIED_FUNCTIONS = ['load_extension', 'readfile', 'writefile', 'edit', 'randomblob', 'zeroblob', 'fts3_tokenizer'];
 
 // 大きな整数は、値が変わらないように文字列で返す。
