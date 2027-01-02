@@ -217,11 +217,11 @@ export function runSchedule(engine, { setup, scripts, order, isolation }) {
   const queues = new Map(names.map(name => [name, splitStatements(scripts[name]).map(item => item.text)]));
   const trace = [];
   const turns = [...order];
-  for (let idle = 0; idle < names.length && [...queues.values()].some(list => list.length);) {
-    const name = turns.shift() ?? names[(trace.length + idle) % names.length];
-    const waiting = lab.view().sessions.find(item => item.name === name).waiting;
-    if (waiting || !queues.get(name).length) { if (!turns.length) idle += 1; continue; }
-    idle = 0;
+  const ready = name => queues.get(name).length > 0 && !lab.view().sessions.find(item => item.name === name).waiting;
+  for (;;) {
+    const name = turns.length ? turns.shift() : names.find(ready);
+    if (name === undefined) break;
+    if (!ready(name)) continue;
     const sql = queues.get(name).shift();
     trace.push({ session: name, sql, ...lab.step(name, sql) });
   }

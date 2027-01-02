@@ -1,5 +1,5 @@
 {
-  "status": "needs_postgres",
+  "status": "simulation",
   "role": "database-engineer",
   "phase": "work",
   "prerequisites": [
@@ -54,10 +54,10 @@
     }
   ],
   "fidelity": {
-    "level": "real",
+    "level": "simulated",
     "notes": [
-      "ブラウザーで動く PostgreSQL（PGlite）で確かめます。ゲームにはまだ含まれていません。",
-      "接続元の制限とパスワードの設定は再現しません。"
+      "PostgreSQL の GRANT・REVOKE の決まりをまねた、教材用のモデルで確かめます。本物の PostgreSQL は動きません。",
+      "接続元の制限、パスワード、行単位の権限（RLS）、既定の権限は再現しません。"
     ]
   },
   "review": {

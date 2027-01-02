@@ -182,6 +182,101 @@
           "feedback": "別の記録では、失われた注文の一覧が一致しません。"
         }
       ]
+    },
+    {
+      "id": "long-log",
+      "visible": false,
+      "sequence": [
+        {
+          "step": "restore"
+        },
+        {
+          "step": "lost"
+        }
+      ],
+      "errorHint": "記録が多いときも、時間の上限までに終わる書き方にしてください。",
+      "setup": [
+        "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL, status TEXT NOT NULL);",
+        "CREATE TABLE orders_backup (order_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL, status TEXT NOT NULL);",
+        "CREATE TABLE change_log (seq INTEGER PRIMARY KEY, changed_at TEXT NOT NULL, op TEXT NOT NULL, order_id INTEGER NOT NULL, amount INTEGER, status TEXT);",
+        "INSERT INTO orders_backup WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 200) SELECT x, x * 10, 'open' FROM n;",
+        "INSERT INTO change_log WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 1200) SELECT x, CASE WHEN x <= 900 THEN strftime('%Y-%m-%d %H:%M:%S', '2026-12-25 00:00:00', '+' || (x * 56) || ' seconds') ELSE '2026-12-25 15:00:00' END, CASE WHEN x % 13 = 0 THEN 'D' ELSE 'U' END, 1 + x * 7 % 250, CASE WHEN x % 13 <> 0 THEN x END, CASE WHEN x % 13 <> 0 THEN 'paid' END FROM n;",
+        "INSERT INTO change_log SELECT 2000 + order_id, '2026-12-25 14:05:00', 'D', order_id, NULL, NULL FROM orders_backup;",
+        "INSERT INTO orders SELECT order_id, amount, status FROM orders_backup WHERE order_id > 4;"
+      ],
+      "checks": [
+        {
+          "type": "state",
+          "sql": "SELECT count(*) AS orders, sum(amount) AS total, sum(status = 'paid') AS paid FROM orders_restored",
+          "columns": ["orders", "total", "paid"],
+          "rows": [
+            [231, 179055, 231]
+          ],
+          "options": {},
+          "feedback": "記録が多いデータで、復旧した件数か金額が合いません。同じ注文に何度も変更があるときは、14:05:00 より前の最後の1件だけを使います。"
+        },
+        {
+          "type": "result",
+          "columns": ["order_id", "amount", "status"],
+          "rows": [
+            [1, 750, "paid"],
+            [2, 893, "paid"],
+            [3, 786, "paid"],
+            [4, 679, "paid"],
+            [201, 850, "paid"],
+            [202, 743, "paid"],
+            [203, 886, "paid"],
+            [204, 779, "paid"],
+            [205, 672, "paid"],
+            [206, 815, "paid"],
+            [207, 708, "paid"],
+            [208, 851, "paid"],
+            [209, 744, "paid"],
+            [210, 887, "paid"],
+            [212, 673, "paid"],
+            [213, 816, "paid"],
+            [214, 709, "paid"],
+            [215, 852, "paid"],
+            [216, 745, "paid"],
+            [217, 888, "paid"],
+            [218, 781, "paid"],
+            [219, 674, "paid"],
+            [220, 817, "paid"],
+            [221, 710, "paid"],
+            [222, 853, "paid"],
+            [223, 746, "paid"],
+            [224, 889, "paid"],
+            [225, 782, "paid"],
+            [226, 675, "paid"],
+            [227, 818, "paid"],
+            [228, 711, "paid"],
+            [229, 854, "paid"],
+            [230, 747, "paid"],
+            [231, 890, "paid"],
+            [232, 783, "paid"],
+            [235, 712, "paid"],
+            [236, 855, "paid"],
+            [237, 748, "paid"],
+            [238, 891, "paid"],
+            [239, 784, "paid"],
+            [240, 677, "paid"],
+            [241, 820, "paid"],
+            [242, 713, "paid"],
+            [243, 856, "paid"],
+            [244, 749, "paid"],
+            [245, 892, "paid"],
+            [246, 785, "paid"],
+            [247, 678, "paid"],
+            [248, 821, "paid"],
+            [249, 714, "paid"],
+            [250, 857, "paid"]
+          ],
+          "options": {
+            "rowOrder": true
+          },
+          "feedback": "記録が多いデータで、失われた注文の一覧が合いません。"
+        }
+      ]
     }
   ]
 }

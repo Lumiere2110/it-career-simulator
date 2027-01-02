@@ -226,6 +226,30 @@
           "feedback": "境目の値を確かめてください。0 ポイント、作成日と同じ日、誕生日と同じ日の登録は正常です。"
         }
       ]
+    },
+    {
+      "id": "duplicate-many",
+      "visible": false,
+      "step": "duplicate",
+      "setup": [
+        "CREATE TABLE entries (row_no INTEGER PRIMARY KEY, email TEXT, name TEXT, birth_on TEXT, joined_on TEXT NOT NULL, points INTEGER NOT NULL);",
+        "INSERT INTO entries WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 1500) SELECT x, CASE WHEN x % 500 = 0 THEN '  Same@Example.test' WHEN x % 700 = 0 THEN NULL ELSE 'u' || x || '@example.test' END, 'N' || x, NULL, '2026-10-01', 0 FROM n;",
+        "INSERT INTO entries VALUES (1501, 'U3@example.test ', 'x', NULL, '2026-10-01', 0);"
+      ],
+      "checks": [
+        {
+          "type": "result",
+          "columns": ["email", "row_count"],
+          "rows": [
+            ["same@example.test", 3],
+            ["u3@example.test", 2]
+          ],
+          "options": {
+            "rowOrder": true
+          },
+          "feedback": "行が多いデータで、重複の見落としか余分があります。前後の空白と大文字・小文字をそろえ、空欄を除いてから数えてください。"
+        }
+      ]
     }
   ]
 }

@@ -107,6 +107,28 @@
           "feedback": "後から増えた顧客や、別の形の電話番号で結果が変わります。表にコピーせず、元の表を読む VIEW にしてください。"
         }
       ]
+    },
+    {
+      "id": "partly-empty",
+      "visible": false,
+      "setup": [
+        "CREATE TABLE customers (customer_id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT, phone TEXT, birth_on TEXT, city TEXT NOT NULL);",
+        "INSERT INTO customers VALUES (1, 'a', 'x@example.test', NULL, '2000-02-29', 'A'), (2, 'b', NULL, '0000', '1950-01-01', 'A'), (3, 'c', 'long.name+tag@sub.example.test', '090 0000 5555', NULL, 'B');"
+      ],
+      "checks": [
+        {
+          "type": "state",
+          "sql": "SELECT * FROM customers_masked",
+          "columns": ["customer_id", "email_masked", "phone_masked", "birth_year", "city"],
+          "rows": [
+            [1, "x***@example.test", null, "2000", "A"],
+            [2, null, "***0000", "1950", "A"],
+            [3, "l***@sub.example.test", "***5555", null, "B"]
+          ],
+          "options": {},
+          "feedback": "一部だけが空欄の顧客や、1文字だけのメールアドレスで結果が変わります。元が NULL の列だけを NULL にしてください。"
+        }
+      ]
     }
   ]
 }

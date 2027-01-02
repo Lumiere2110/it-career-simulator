@@ -351,6 +351,38 @@
           ]
         }
       ]
+    },
+    {
+      "id": "many-orders",
+      "visible": false,
+      "errorHint": "同じ注文に同じ商品が2行ある場合も確かめてください。",
+      "setup": [
+        "CREATE TABLE orders_flat (\n  order_id INTEGER NOT NULL, line_no INTEGER NOT NULL, ordered_on TEXT NOT NULL, customer_email TEXT NOT NULL, customer_name TEXT NOT NULL,\n  product_code TEXT NOT NULL, product_name TEXT NOT NULL, unit_price INTEGER NOT NULL, quantity INTEGER NOT NULL, PRIMARY KEY (order_id, line_no)\n);",
+        "INSERT INTO orders_flat WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 300) SELECT 1 + (x - 1) / 3, 1 + (x - 1) % 3, date('2026-12-01', '+' || ((x - 1) / 3 % 20) || ' days'), 'c' || ((x - 1) / 3 % 12) || '@example.test', 'N' || ((x - 1) / 3 % 12 % 5), 'P' || (x % 9), 'G' || (x % 9 % 4), 100 * (1 + x % 9), 1 + x % 3 FROM n;",
+        "INSERT INTO orders_flat VALUES (1, 4, '2026-12-01', 'c0@example.test', 'N0', 'P1', 'G1', 200, 1);"
+      ],
+      "checks": [
+        {
+          "type": "state",
+          "sql": "SELECT (SELECT count(*) FROM customers) AS customers, (SELECT count(*) FROM products) AS products, (SELECT count(*) FROM orders) AS orders, (SELECT count(*) FROM order_items) AS order_items",
+          "columns": ["customers", "products", "orders", "order_items"],
+          "rows": [
+            [12, 9, 100, 301]
+          ],
+          "options": {},
+          "feedback": "行が多いデータで、表の行数が合いません。名前が同じ別の顧客や、1つの注文に同じ商品が2行ある場合を確かめてください。"
+        },
+        {
+          "type": "state",
+          "sql": "SELECT sum(i.quantity * p.unit_price) AS total, count(DISTINCT c.email) AS buyers FROM order_items i JOIN orders o ON o.order_id = i.order_id JOIN customers c ON c.customer_id = o.customer_id JOIN products p ON p.product_code = i.product_code",
+          "columns": ["total", "buyers"],
+          "rows": [
+            [318700, 12]
+          ],
+          "options": {},
+          "feedback": "行が多いデータで、結合した金額が元の表と合いません。"
+        }
+      ]
     }
   ]
 }

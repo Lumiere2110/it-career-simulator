@@ -28,5 +28,5 @@ test('並び順を指定した、いろいろな書き方は合格する', () =>
     query('(PARTITION BY branch ORDER BY month DESC)', '', 'LEAD(amount)'), query('(PARTITION BY branch ORDER BY month ROWS BETWEEN 1 PRECEDING AND 1 PRECEDING)', '', 'FIRST_VALUE(amount)'),
     query('(PARTITION BY branch ORDER BY month ROWS BETWEEN 1 PRECEDING AND 1 PRECEDING)', '', 'MAX(amount)'),
     `WITH s AS (${query('(PARTITION BY branch ORDER BY month)')}) SELECT * FROM s`,
-  ]) assert.deepEqual(evaluate(sql).results.map(({ passed, reason, feedback }) => passed || [reason, feedback]), [true, true], sql);
+  ]) assert.deepEqual(evaluate(sql).results.filter(item => !item.passed), [], sql);
 });
