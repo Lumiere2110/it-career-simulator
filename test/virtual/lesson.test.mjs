@@ -46,7 +46,13 @@ const guided = {
   'CT-08': [command('git switch -c feature/dinner'), write('menu.txt', menu('カレー')), command('git add .'), command('git commit -m 昼を変更'), command('git pull origin main'), write('menu.txt', menu('カレーうどん')),
     command('git add .'), command('git commit'), command('git push'), { type: 'operate', name: 'openPull', args: [{ title: '昼を変更', source: 'feature/dinner', target: 'main' }] }],
 };
+const site = 'title=社内研修サイト\ncolor=green\nlang=ja\n';
+const operate = (name, ...args) => ({ type: 'operate', name, args });
 const solo = {
+  'CT-02': ['grep ERROR /srv/app/logs/app.log > errors.txt', 'grep -r debug=true /srv/app/conf', 'mkdir review', 'cp /srv/app/conf/web.conf /srv/app/conf/batch/night.conf review', 'chmod u+x /srv/app/scripts/backup.sh'].map(command),
+  'CT-08': [command('git switch -c feature/color'), write('config.txt', site.replace('社内', '')), command('echo "- color を green に変更" >> CHANGELOG.md'), command('git add -A'), command('git commit -m "色を green に変更"'),
+    command('git pull origin main'), write('config.txt', site), command('git add -A'), command('git commit'), command('git push'),
+    operate('openPull', { title: '色を変更', source: 'feature/color', target: 'main' }), operate('requestReview', 1), operate('mergePull', 1)],
   'CT-01': ['mkdir documents/2026', 'mv inbox/report.txt inbox/minutes.txt documents/2026', 'cp inbox/budget.csv backup', 'rm inbox/old.tmp'].map(command),
   'CT-06': Object.entries(submissions['CT-06'].right[0]).map(([step, sql]) => answer(step, sql)),
 };
@@ -66,13 +72,51 @@ for (const [id, title, options] of Object.keys(guided).flatMap(name => [[name, '
     assert.equal((await run.try(command('pwd'))).code, 'INVALID_TRANSITION');
     assert.ok(said(await run.act({ type: 'review' })).length > 0);
     assert.equal(run.state.stage, 'revision');
-    if (!solo[id]) return;
     for (const action of solo[id]) await run.act(action);
     await run.act({ type: 'submit' });
     assert.equal(said(await run.act({ type: 'review' })), load('tasks', id).review.approved);
     assert.equal(run.state.stage, 'approved');
     assert.equal(run.state.submissions, 2);
   });
+}
+
+// 確認項目を使い、誤ったまま出して、指摘された所だけを直す。
+for (const [id, { first, looks, comments, fix }] of Object.entries({
+  'CT-02': {
+    first: ['grep -v INFO /srv/app/logs/app.log > errors.txt', 'cp -r /srv/app/conf review', 'chmod 777 /srv/app/scripts/backup.sh'].map(command),
+    looks: ['cat errors.txt', 'ls review', 'ls -l /srv/app/scripts'],
+    comments: ['errors-collected', 'mail-not-copied', 'script-executable'],
+    fix: ['grep ERROR /srv/app/logs/app.log > errors.txt', 'rm review/mail.conf', 'chmod 744 /srv/app/scripts/backup.sh'].map(command),
+  },
+  'CT-08': {
+    // 競合を直すところまで終えたが、レビューと統合を忘れて提出する。
+    first: solo['CT-08'].slice(0, -2), looks: ['git diff', 'cat config.txt', 'git status', 'git log --oneline'], comments: null, fix: solo['CT-08'].slice(-2),
+  },
+})) {
+  for (const [name, options] of [['簡易ターミナル', () => ({})], ['仮想 Linux', () => ({ task: onLinux(load('tasks', id)), system: linux })]]) {
+    test(`${id}：確かめてから提出し、指摘された所だけを直して合格する（${name}）`, async () => {
+      const run = open(id, { ...options(), primer: PRIMERS[id], confirmed });
+      await run.demo();
+      for (const action of guided[id]) await run.act(action);
+      for (const action of first) await run.act(action);
+      assert.equal((await run.act({ type: 'check' })).data.ready, false);
+      for (const line of looks) await run.act(command(line));
+      // 見たかどうかだけを数える。内容が正しいとは言わない。
+      assert.equal((await run.act({ type: 'check' })).data.ready, true);
+      await run.act({ type: 'submit' });
+      assert.equal(run.state.report.passed, false);
+      const { feedback } = load('cases', id);
+      if (comments) assert.deepEqual([...run.state.report.comments].sort(), comments.map(key => feedback[key]).sort());
+      assert.ok(said(await run.act({ type: 'review' })).includes(run.state.report.comments[0]));
+      assert.equal(run.state.stage, 'revision');
+      for (const action of fix) await run.act(action);
+      assert.equal((await run.act({ type: 'check' })).data.ready, false, '直した後は、確かめ直しになる');
+      await run.act({ type: 'submit' });
+      assert.equal(said(await run.act({ type: 'review' })), load('tasks', id).review.approved);
+      assert.deepEqual([run.state.stage, run.state.submissions], ['approved', 2]);
+      assert.equal((await run.try(command('pwd'))).code, 'INVALID_TRANSITION');
+    });
+  }
 }
 
 test('操作の誤りに応じて助言し、段階は進めない', async () => {
