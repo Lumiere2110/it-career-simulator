@@ -2,7 +2,7 @@
 //   const client = createSqlClient({ workerUrl: '…/workbench-worker.mjs', wasmUrl });
 //   await client.call('open', { shop: { title: '店舗', setup } });
 //   await client.call('catalog');
-import { createWasmEngine } from '../db/engine-wasm.mjs';
+import { createClock, createWasmEngine } from '../db/engine-wasm.mjs';
 import { createWorkbench } from '../db/workbench.mjs';
 
 let engine;
@@ -13,7 +13,7 @@ self.onmessage = async ({ data: { id, method, args } }) => {
   let result;
   try {
     if (method === 'start') {
-      engine = await createWasmEngine({ wasm: args[0], now: () => performance.now() });
+      engine = await createWasmEngine({ wasm: args[0], now: createClock(() => performance.now()) });
       bench = createWorkbench(engine);
       result = { code: 'OK', version: engine.version };
     } else if (method === 'open') { const next = createWorkbench(engine, args[0]); bench.close(); bench = next; result = { code: 'OK' }; }

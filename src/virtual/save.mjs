@@ -214,7 +214,7 @@ function readState(raw, scenario, network, system) {
   system?.validate(raw.system, scenario);
   return {
     ...(system && { system: raw.system }),
-    user: system ? raw.system.who.name : userOf(scenario), cwd: raw.cwd, nodes, git: raw.git && readGit(raw.git, scenario, readText),
+    user: system ? raw.system.who.name : userOf(scenario), cwd: raw.cwd, nodes, git: raw.git === null ? null : readGit(raw.git, scenario, readText),
     network: raw.network.state, observations: raw.observations,
   };
 }

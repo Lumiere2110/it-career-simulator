@@ -13,6 +13,12 @@ const readable = value => typeof value === 'bigint'
 const encoder = new TextEncoder();
 const sizeOf = value => typeof value === 'string' ? encoder.encode(value).length : value?.byteLength ?? 8;
 
+// SQL の時間制限に使う時計。端末が眠る・タブが凍結するなどで計算が止まっていた時間は数えない。
+export function createClock(read) {
+  let [last, total] = [read(), 0];
+  return () => { const now = read(); total += Math.min(now - last, 200); last = now; return total; };
+}
+
 // wasm は sqlite3.wasm の中身。now は単調に増えるミリ秒の時計。
 export async function createWasmEngine({ wasm, now, limits = ENGINE_LIMITS }) {
   // ホストの保存領域を使う部品と、補助 Worker を読み込ませない。

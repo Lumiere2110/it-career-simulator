@@ -5,7 +5,7 @@
 //   await client.call('deliver', 'LP-01', 'design', artifacts, submission, seed); // 評価し、成果物を受け取る
 // 模範解答（solution）は画面に送らない。
 import { evaluateSqlTask } from '../adapter.mjs';
-import { createWasmEngine } from '../db/engine-wasm.mjs';
+import { createClock, createWasmEngine } from '../db/engine-wasm.mjs';
 import { createJobChecks } from '../jobs/sql-checks.mjs';
 import { linux } from '../os/kernel.mjs';
 import { DEFINITIONS } from '../projects/index.mjs';
@@ -17,7 +17,7 @@ let projects;
 
 const methods = {
   async start(wasm) {
-    engine = await createWasmEngine({ wasm, now: () => performance.now() });
+    engine = await createWasmEngine({ wasm, now: createClock(() => performance.now()) });
     extension = createJobChecks(engine);
     projects = createProjects(DEFINITIONS, { engine, system: linux });
     return { code: 'OK', version: engine.version };
