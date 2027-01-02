@@ -10,7 +10,19 @@ const local = name => new URL(name, import.meta.url);
 const types = { js: 'text/javascript', wasm: 'application/wasm', data: 'application/octet-stream' };
 const policy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'";
 let crossOriginHits = 0;
-const other = createServer((_, res) => { crossOriginHits++; res.writeHead(204).end(); });
+let auditUrl;
+const other = createServer((req, res) => {
+  if (req.url === '/game') {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    return res.end('<script type="module" src="/game.mjs"></script>');
+  }
+  if (req.url === '/game.mjs') {
+    res.writeHead(200, { 'Content-Type': 'text/javascript' });
+    return res.end('const db = indexedDB.open("game-save-audit", 1); db.onsuccess = () => { db.result.close(); location.replace(' + JSON.stringify(auditUrl) + '); };');
+  }
+  if (req.url === '/probe') crossOriginHits++;
+  res.writeHead(204).end();
+});
 const listen = server => new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 await listen(other);
 let finish;
@@ -42,7 +54,8 @@ const server = createServer(async (req, res) => {
   } catch { res.writeHead(500).end(); }
 });
 await listen(server);
-const url = 'http://127.0.0.1:' + server.address().port + '/';
+auditUrl = 'http://127.0.0.1:' + server.address().port + '/';
+const url = 'http://127.0.0.1:' + other.address().port + '/game';
 const profile = await mkdtemp(join(tmpdir(), 'pglite-audit-'));
 const firefox = /firefox/i.test(browser);
 const args = firefox ? ['--headless', '--no-remote', '--profile', profile, url]
