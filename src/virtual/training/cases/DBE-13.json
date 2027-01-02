@@ -123,9 +123,9 @@
         "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL, status TEXT NOT NULL);",
         "CREATE TABLE orders_backup (order_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL, status TEXT NOT NULL);",
         "CREATE TABLE change_log (seq INTEGER PRIMARY KEY, changed_at TEXT NOT NULL, op TEXT NOT NULL, order_id INTEGER NOT NULL, amount INTEGER, status TEXT);",
-        "INSERT INTO orders_backup VALUES (10, 1, 'open'), (11, 2, 'open');",
+        "INSERT INTO orders_backup VALUES (10, 1, 'open'), (11, 2, 'open'), (13, 5, 'open');",
         "INSERT INTO change_log VALUES (1, '2026-12-25 00:30:00', 'D', 10, NULL, NULL), (2, '2026-12-25 01:00:00', 'I', 10, 9, 'open'), (3, '2026-12-25 02:00:00', 'I', 12, 7, 'open'), (4, '2026-12-25 03:00:00', 'D', 12, NULL, NULL),",
-        "  (5, '2026-12-25 14:04:59', 'U', 11, 3, 'paid'), (6, '2026-12-25 14:05:00', 'D', 10, NULL, NULL), (7, '2026-12-25 14:05:00', 'D', 11, NULL, NULL), (8, '2026-12-25 15:00:00', 'I', 11, 8, 'open');",
+        "  (5, '2026-12-25 14:04:59', 'U', 11, 3, 'paid'), (6, '2026-12-25 14:05:00', 'D', 10, NULL, NULL), (7, '2026-12-25 14:05:00', 'D', 11, NULL, NULL), (8, '2026-12-25 14:05:00', 'D', 13, NULL, NULL), (9, '2026-12-25 15:00:00', 'I', 11, 8, 'open');",
         "INSERT INTO orders VALUES (11, 8, 'open');"
       ],
       "checks": [
@@ -147,10 +147,15 @@
               11,
               3,
               "paid"
+            ],
+            [
+              13,
+              5,
+              "open"
             ]
           ],
           "options": {},
-          "feedback": "別の記録では復旧できません。削除の後の再登録、追加の後の削除、14:04:59 の更新を確かめてください。"
+          "feedback": "別の記録では復旧できません。控えの後に変更がなく、誤って削除された注文、削除の後の再登録、追加の後の削除、14:04:59 の更新を確かめてください。"
         },
         {
           "type": "result",
@@ -163,6 +168,11 @@
             [
               10,
               9,
+              "open"
+            ],
+            [
+              13,
+              5,
               "open"
             ]
           ],

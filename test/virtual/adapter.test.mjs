@@ -29,7 +29,7 @@ test('端末の業務は、状態の JSON だけで続きから操作できる',
 
 test('SQL の業務は、非公開ケースの失敗を件数だけで返す', () => {
   const cases = load('cases', 'DBE-01');
-  const fixed = "SELECT '2026-10' AS month, 2 AS order_count, 6200 AS total_sales UNION ALL SELECT '2026-11', 1, 1500 UNION ALL SELECT '2026-12', 1, 4000";
+  const fixed = "SELECT '2026-10' AS month, 2 AS order_count, 6200 AS total_sales UNION ALL SELECT '2026-11', 1, 1500 UNION ALL SELECT '2026-12', 1, 4000 ORDER BY 1";
   const report = evaluateSqlTask(cases, fixed, wasmEngine);
   assert.deepEqual([report.passed, report.cases, report.hiddenFailures], [false, [{ id: 'sample', public: true, passed: true }], 3]);
   assert.equal(evaluateSqlTask(cases, fixed, wasmEngine, true).passed, true);

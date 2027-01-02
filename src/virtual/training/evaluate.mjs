@@ -1,13 +1,26 @@
 // 研修の評価。提出した SQL の文字列ではなく、新しい DB で動かした結果と状態を比べる。
 import { createDatabase } from '../db/database.mjs';
 import { compareResults, diffContents } from '../db/compare.mjs';
+import { splitStatements } from '../db/statements.mjs';
 
 // JSON では複数行の文字列を行の配列で書ける。
 export const text = value => Array.isArray(value) ? value.join('\n') : value;
 
 export const pass = { passed: true, reason: null };
-export const reject = reason => ({ passed: false, reason });
+// feedback を渡すと、ケースに書いた指摘の代わりに使う。
+export const reject = (reason, feedback) => ({ passed: false, reason, feedback });
 const expectedRows = check => ({ columns: check.columns, rows: check.rows });
+
+// 一番外側の検索に ORDER BY があるか。ないと、たまたま並んでいても、データや索引しだいで順番が変わる。
+function hasOrder(sql) {
+  const [{ tokens }] = splitStatements(sql);
+  let depth = 0;
+  return tokens.some((token, i) => {
+    if (token.text === '(') depth += 1;
+    if (token.text === ')') depth -= 1;
+    return depth === 0 && token.upper === 'ORDER' && tokens[i + 1]?.upper === 'BY';
+  });
+}
 
 const checks = {
   // 提出した SQL の最後の検索結果
@@ -15,6 +28,9 @@ const checks = {
     const last = context.run.results.findLast(item => item.kind === 'query');
     if (!last) return reject('NO_RESULT');
     const { equal, reason } = compareResults(last, expectedRows(check), check.options);
+    if (equal && check.options?.rowOrder && check.rows.length > 1 && !hasOrder(last.sql)) {
+      return reject('ORDER_NOT_GUARANTEED', '今のデータでは順番どおりに見えますが、ORDER BY がないと並び順は保証されません。いちばん外側の検索に付けてください。');
+    }
     return equal ? pass : reject(reason);
   },
 
@@ -133,8 +149,8 @@ export function evaluateSql({ cases, submission, engine, extension = {} }) {
       if (run.inTransaction) return report(false, 'TRANSACTION_OPEN', '取引が開いたままです。COMMIT か ROLLBACK で終えてください。');
       const context = { database, before, run, events: database.events() };
       for (const check of item.checks) {
-        const { passed, reason } = available[check.type](context, check);
-        if (!passed) return report(false, reason, check.feedback);
+        const { passed, reason, feedback = check.feedback } = available[check.type](context, check);
+        if (!passed) return report(false, reason, feedback);
       }
       return report(true);
     } finally {
