@@ -308,7 +308,7 @@ const STAGES = [
       await press('仮想 DNS を追跡', scope);
       await says('ネットワーク管理', /192\.168\.2\.10/);
     } }),
-  ['CT-06: 実演、誘導練習を終え、用意された形と違う検索が差し戻される', async () => {
+  ['CT-06: 実演、誘導練習を終え、社員のいない部署が抜ける集計が差し戻される', async () => {
     await load('1');
     await demonstrate('CT-06', 6);
     const choose = sql => practise(scope => press(sql, scope));
@@ -322,12 +322,20 @@ const STAGES = [
     await mentor(/自主作業/);
     await fill('SQL管理', '作業領域', () => JSON.stringify({ ...SQL, aggregate: SQL.aggregate.replace('LEFT JOIN', 'JOIN') }, null, 2));
     // 今のゲームは、用意した形の検索だけを動かす。結果の誤りではなく、形の違いとして断られる。
-    await returned(/UNSUPPORTED_QUERY_FORM/, /公開テストの不合格ケース aggregate/);
+    // 差分案 integration/free-query.patch を当てたゲームは、結果で判定し、違う所を言葉で伝える。
+    await returned(/UNSUPPORTED_QUERY_FORM|社員のいない部署も、0 人/, /公開テストの不合格ケース aggregate/);
+    progress.freeQuery = !/UNSUPPORTED_QUERY_FORM/.test((await app('提出・レビュー')).innerText);
   }],
   ['CT-06: ページを読み込み直し、保存の続きから直して合格する', async () => {
     await load('1');
     await openTask('CT-06', '要修正');
-    await fill('SQL管理', '作業領域', text => JSON.stringify({ ...JSON.parse(text), aggregate: SQL.aggregate }, null, 2));
+    const answer = aggregate => fill('SQL管理', '作業領域', text => JSON.stringify({ ...JSON.parse(text), aggregate }, null, 2));
+    if (progress.freeQuery) {
+      await answer('WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT x FROM n');
+      await press('公開テスト', await app('提出・レビュー'));
+      expectText(status(), 'UNSUPPORTED_QUERY_FORM');
+    }
+    await answer(progress.freeQuery ? SQL.aggregate.replace('GROUP BY d.department_id, d.name', 'GROUP BY d.department_id') : SQL.aggregate);
     await approve('CT-06');
   }],
   ...edited('CT-07', 'ネットワーク管理', '仮想ネットワーク構成（JSON）', close('ALLOW-TELNET-23'), [/公開テストの不合格ケース db/, /DBポートが開放/], close('ALLOW-DB-5432'), { apply: '構成を適用' }),

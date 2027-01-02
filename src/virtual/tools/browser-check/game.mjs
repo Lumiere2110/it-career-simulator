@@ -41,7 +41,7 @@ server.close();
 server.closeAllConnections();
 
 if (!report) { console.error('90 秒以内に結果が返りませんでした。'); process.exit(1); }
-console.log(report.agent + (report.improved ? '（training-ui.patch を当てたゲーム）' : ''));
+console.log(report.agent + (report.improved ? '（training-ui.patch を当てたゲーム）' : '') + (report.freeQuery ? '（free-query.patch を当てたゲーム）' : ''));
 for (const { name, passed, error, ms } of report.results) console.log(`${passed ? '成功' : '失敗'} ${name} ${ms}ms${error ? '\n     ' + error : ''}`);
 const problems = [...missing, ...report.problems];
 for (const problem of problems) console.log(`失敗 ページのエラー: ${problem}`);

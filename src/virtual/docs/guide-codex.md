@@ -61,6 +61,13 @@ git apply src/virtual/integration/terminal.patch
 
 main の bc4fe89 とこのブランチの両方に当て、Chrome と Firefox で CT-08 を合格まで操作して確かめた。`terminal.patch` とは、どちらを先に当ててもよい。当てた後は `tools/browser-check/game.mjs` が、この2点も確かめる。
 
+[`../integration/free-query.patch`](../integration/free-query.patch) は、CT-06 を、検索の書き方ではなく結果で判定する。変えるのは `src/core/virtual-pack.mjs` とそのテスト。**ADR-001 の「プレイヤーの SQL 文字列を評価器へ渡す方式は、検証を終えるまで有効にしない」の見直しになるので、採用は設計の判断が要る。**
+
+- `statements.mjs` の `readQuery` が、短い `SELECT` 1つだけを通す。読めるのは2つの表だけで、全部で6回まで。`WITH`、`UNION`、文字列の連結、決めたもの以外の関数は断る。表の大きさが決まっているので、手間にも上限がある。
+- 動かすのは、時間とメモリの上限がある `dbeEngine` だけ。渡されないとき（`sql.js` だけのとき）は、今までの固定の形で判定する。
+- 確かめたこと: 無作為に組み立てた約270万件で、ほかの表の内容が出たもの、時間切れ、データの変更は0件。通した検索で最も重い形でも約30ミリ秒（Node.js）。
+- 残る危険: SQLite 自体に欠陥があれば、この検査では防げない。Worker や別オリジンでの隔離はしていない。
+
 ほかは、次の形でつなぐ。
 
 | 機能 | 変える場所 |

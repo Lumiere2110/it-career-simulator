@@ -1,0 +1,103 @@
+diff --git a/src/core/virtual-pack.mjs b/src/core/virtual-pack.mjs
+index b676c5c..3a55baf 100644
+--- a/src/core/virtual-pack.mjs
++++ b/src/core/virtual-pack.mjs
+@@ -1,10 +1,11 @@
+ import { createPractice } from './ct-practice.mjs';
+ import { dbeIds, evaluateDbePlan, previewDbePlan } from './dbe-plans.mjs';
+ import { createWorkspaceAdapter, evaluateSqlTask, toPackTask } from '../virtual/adapter.mjs';
++import { readQuery } from '../virtual/db/statements.mjs';
+ 
+ export const integratedIds = ['CT-01', 'CT-02', 'CT-06', 'CT-08'];
+ 
+-// SQL is selected from fixed, tested forms before it reaches the database.
++// Without a limited engine, SQL is selected from these fixed, tested forms before it reaches the database.
+ // Players cannot supply new statements, identifiers, functions or datasets.
+ const queries = {
+   filter: [
+@@ -43,7 +44,25 @@ function evaluateControlledSql(cases, json, engine, publicOnly) {
+   return evaluateSqlTask(cases, selected, engine, publicOnly);
+ }
+ 
++// With a limited engine, CT-06 is judged by its results, whatever form the query takes.
++// readQuery only lets short SELECT statements through: two known tables, a few functions, no recursion.
++function evaluateReadSql(cases, json, engine, publicOnly) {
++  let input;
++  try { input = JSON.parse(json); } catch {
++    return { passed: false, code: 'INVALID_JSON', cases: [], hiddenFailures: 0 };
++  }
++  const checked = Object.keys(queries).map(step => [step, readQuery(input?.[step], ['departments', 'employees'])]);
++  const refused = checked.filter(([, { code }]) => code !== 'OK');
++  if (refused.length) {
++    return { passed: false, code: 'UNSUPPORTED_QUERY_FORM', cases: refused.map(([id]) => ({ id, passed: false })), hiddenFailures: 0,
++      comments: refused.map(([id, { message }]) => id + ': ' + message) };
++  }
++  return evaluateSqlTask(cases, Object.fromEntries(checked.map(([step, { sql }]) => [step, sql])), engine, publicOnly);
++}
++
+ export function createIntegratedPack(base, terminalLessons, networkLessons, records, engine, { dbeEngine = engine, variants = {} } = {}) {
++  // engine (sql.js) has no time or memory limits, so it keeps the fixed forms.
++  const limited = dbeEngine !== engine;
+   const workspace = new Map();
+   const sql = new Map();
+   const practice = new Map();
+@@ -53,8 +72,10 @@ export function createIntegratedPack(base, terminalLessons, networkLessons, reco
+     if (task.lesson) practice.set(id, createPractice(task, cases, engine));
+     if (item.evaluator === 'virtual.workspace') workspace.set(id, createWorkspaceAdapter(task, cases));
+     else {
+-      sql.set(id, (text, publicOnly) => evaluateControlledSql(cases, text, engine, publicOnly));
+-      item.instructions += '\nこの版は教材で案内する複数の読み取り専用形式に対応します。';
++      sql.set(id, (text, publicOnly) => limited
++        ? evaluateReadSql(cases, text, dbeEngine, publicOnly) : evaluateControlledSql(cases, text, engine, publicOnly));
++      item.instructions += limited ? '\n検索（SELECT）だけを使えます。書き方は自由で、結果が正しいかで判定します。'
++        : '\nこの版は教材で案内する複数の読み取り専用形式に対応します。';
+       item.guidance.push(...Object.entries(queries).map(([step, variants]) => ({
+         mode: 'independent', text: step + ': ' + variants[0],
+       })));
+diff --git a/test/virtual-integration.test.mjs b/test/virtual-integration.test.mjs
+index 176e1aa..2749404 100644
+--- a/test/virtual-integration.test.mjs
++++ b/test/virtual-integration.test.mjs
+@@ -15,8 +15,9 @@ const records = new Map(await Promise.all([...integratedIds, ...dbeIds].map(asyn
+   cases: await load('src/virtual/training/cases/' + id + '.json'),
+ }])));
+ const variants = await load('fixtures/dbe-variants.json');
++const SQL = await initSqlJs();
+ const pack = createIntegratedPack(base, await load('fixtures/terminal-lessons.json'),
+-  await load('fixtures/network-lessons.json'), records, createSqlJsEngine(await initSqlJs()), { dbeEngine: wasmEngine, variants });
++  await load('fixtures/network-lessons.json'), records, createSqlJsEngine(SQL), { dbeEngine: wasmEngine, variants });
+ 
+ test('new and migrated games use distinct tracks without assigning duplicate lessons', () => {
+   const fresh = createGame({ mode: 'player', pack });
+@@ -59,7 +60,7 @@ test('CT-08 saves between every operation and completes a reviewed virtual pull
+   assert.equal(state.attempts[taskId].status, 'approved');
+ });
+ 
+-test('CT-06 executes only mapped queries and supports alternate forms in real SQLite WASM', () => {
++test('CT-06 judges read-only queries by their results in the limited SQLite engine', () => {
+   const evaluate = pack.sql.get('CT-06');
+   const input = {
+     filter: "SELECT name, hired_on FROM employees WHERE hired_on >= '2026-01-01' ORDER BY hired_on ASC;",
+@@ -70,7 +71,21 @@ test('CT-06 executes only mapped queries and supports alternate forms in real SQ
+   assert.equal(assessment.passed, true);
+   assert.equal(assessment.cases.length, 3);
+   const wrong = { ...input, filter: input.filter.replace('>=', '>') };
+-  assert.equal(evaluate(JSON.stringify(wrong), false).code, 'UNSUPPORTED_QUERY_FORM');
++  const rejected = evaluate(JSON.stringify(wrong), false);
++  assert.equal(rejected.code, 'EVALUATED');
++  assert.equal(rejected.passed, false);
++  assert.ok(rejected.comments.length);
++  const other = 'SELECT d.name AS department, COUNT(e.employee_id) AS member_count FROM departments AS d LEFT JOIN employees AS e ON d.department_id = e.department_id GROUP BY d.department_id';
++  assert.equal(evaluate(JSON.stringify({ ...input, aggregate: other }), false).passed, true);
++  for (const filter of ['DELETE FROM employees', 'SELECT * FROM sqlite_schema', 'WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT x FROM n']) {
++    const refused = evaluate(JSON.stringify({ ...input, filter }), false);
++    assert.equal(refused.code, 'UNSUPPORTED_QUERY_FORM');
++    assert.match(refused.comments[0], /^filter: /);
++  }
++  // sql.js has no limits, so the fixed forms stay in place there.
++  const plain = createIntegratedPack(base, [], { tasks: [] }, records, createSqlJsEngine(SQL), { variants });
++  assert.equal(plain.sql.get('CT-06')(JSON.stringify(input), false).passed, true);
++  assert.equal(plain.sql.get('CT-06')(JSON.stringify({ ...input, aggregate: other }), false).code, 'UNSUPPORTED_QUERY_FORM');
+   assert.equal(evaluate(JSON.stringify({ ...input, filter: 'SELECT * FROM employees' }), false).passed, false);
+ });
+ 
