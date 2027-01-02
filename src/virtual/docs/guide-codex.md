@@ -54,6 +54,13 @@ git apply src/virtual/integration/terminal.patch
   'src/virtual/completion.mjs', 'src/virtual/os/manual.mjs',
 ```
 
+[`../integration/training-ui.patch`](../integration/training-ui.patch) は、CT-08 の画面の使いにくい点を2つ直す。変えるのは `main.mjs` だけで、保存データと `serve.mjs` は変わらない。
+
+- 練習用 `menu.txt` の欄に、今のファイルの内容を出す。書きかけの入力は、ほかの操作をしても残る。「今の内容を開く」で、書きかけを捨てて読み直す。
+- 模擬 PR の操作が断られたとき、`REVIEW_REQUIRED` などの記号だけでなく、次にすることを文で出す。
+
+main の bc4fe89 とこのブランチの両方に当て、Chrome と Firefox で CT-08 を合格まで操作して確かめた。`terminal.patch` とは、どちらを先に当ててもよい。当てた後は `tools/browser-check/game.mjs` が、この2点も確かめる。
+
 ほかは、次の形でつなぐ。
 
 | 機能 | 変える場所 |

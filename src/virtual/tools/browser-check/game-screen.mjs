@@ -204,9 +204,27 @@ const STAGES = [
     await demonstrate('CT-08', 11);
     const write = text => practise(async scope => { type('練習用 menu.txt', text, scope); await press('練習ファイルへ書き込む', scope); });
     await rehearse('git switch -c feature/dinner');
+    // 差分案 integration/training-ui.patch を当てたゲームでは、ファイルの内容が出て、書きかけの入力も残る。
+    const chat = () => windowOf('社内チャット');
+    const draft = () => [...chat().querySelectorAll('textarea')].find(item => squash(item.closest('label').textContent).startsWith('練習用 menu.txt'));
+    const improved = named('今の内容を開く', document).length > 0;
+    const showsFile = text => until(() => draft()?.value === text, () => `練習用ファイルの欄が違います: ${JSON.stringify(draft()?.value)}`);
+    if (improved) {
+      await showsFile('朝=パン\n昼=そば\n夜=魚\n');
+      type('練習用 menu.txt', '書きかけ', chat());
+      await rehearse('git status');
+      await showsFile('書きかけ');
+      await press('誘導ヒント', chat());
+      await pause(50);
+      await showsFile('書きかけ');
+      await press('今の内容を開く', chat());
+      await showsFile('朝=パン\n昼=そば\n夜=魚\n');
+      progress.improved = true;
+    }
     await write('朝=パン\n昼=カレー\n夜=魚\n');
     await rehearse('git add .', 'git commit -m 昼を変更', 'git pull origin main', 'cat menu.txt');
     await mentor(/<<<<<<<[^]*カレー[^]*うどん[^]*>>>>>>>/);
+    if (improved) await until(() => /<<<<<<<[^]*カレー[^]*うどん/.test(draft().value), () => '競合の印が、練習用ファイルの欄に出ません');
     await write('朝=パン\n昼=カレーうどん\n夜=魚\n');
     await rehearse('git add .', 'git commit', 'git push');
     await practise(scope => press('練習 PR を作成', scope));
@@ -217,6 +235,7 @@ const STAGES = [
     await shell('git add -A', 'git commit -m "色を green に変更"', 'git push');
     await pull('模擬 PR を作成', /"number": 1/);
     await pull('模擬 PR を統合', /REVIEW_REQUIRED/);
+    if (improved && !/承認を受けて/.test(status())) throw new Error(`統合を断られた理由が出ません: ${status()}`);
     await pull('模擬レビューを依頼', /changes_requested[^]*CHANGELOG/);
     expectText(await shell('git pull origin main'), 'CONFLICT');
     await rewrite(CONFIG, text => { expectText(text, '<<<<<<<'); return 'title=社内研修サイト\ncolor=green\nlang=ja\n'; });
