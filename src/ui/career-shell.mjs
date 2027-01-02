@@ -104,7 +104,7 @@ export function createOfficeShell({ root, getContext }) {
   function openPc() { navigate('desktop'); wm.openApp('tasks'); }
   let office;
   const canvas = byId('office-canvas');
-  if (canvas.getContext('2d')) {
+  if (canvas) {
     office = createProductionOffice3D(canvas, {
       onRoomChange: facility => {
         byId('office-room-badge').textContent = facility.name;
@@ -124,6 +124,16 @@ export function createOfficeShell({ root, getContext }) {
           hasFault: false, summary: task?.id ?? '' };
       },
     });
+  }
+  const topbarRight = byId('office-open-pc')?.parentElement;
+  if (topbarRight && office) {
+    const settingsBtn = document.createElement('button');
+    settingsBtn.type = 'button';
+    settingsBtn.className = 'btn btn-secondary';
+    settingsBtn.id = 'office-settings-btn';
+    settingsBtn.textContent = '⚙ 3D設定';
+    settingsBtn.onclick = () => office.openSettings();
+    topbarRight.insertBefore(settingsBtn, byId('office-mentor'));
   }
   for (const facility of OFFICE_FACILITIES) {
     const button = document.createElement('button');

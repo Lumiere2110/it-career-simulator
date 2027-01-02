@@ -245,3 +245,73 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .launcher-grid { grid-template-columns: repeat(2, 1fr); }
   .topo-svg { height: 235px; }
 }
+
+/* Phase 2, 4, 10: FPS Crosshair, Raycast Prompt, Pointer Lock Banner & Settings Modal (strict CSP style-src 'self') */
+.fps-crosshair {
+  position: absolute; left: 50%; top: 50%; width: 6px; height: 6px;
+  margin-left: -3px; margin-top: -3px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85); border: 1.5px solid rgba(15, 23, 42, 0.65);
+  pointer-events: none; z-index: 20; transition: transform 0.12s ease, background-color 0.12s ease;
+}
+.fps-crosshair.active {
+  transform: scale(1.65); background: #38bdf8; border-color: #ffffff;
+}
+.fps-interact-prompt {
+  position: absolute; left: 50%; top: calc(50% + 22px); transform: translateX(-50%);
+  background: rgba(15, 23, 42, 0.88); color: #f8fafc; border: 1px solid rgba(56, 189, 248, 0.75);
+  padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 700;
+  pointer-events: none; z-index: 22; white-space: nowrap; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+.fps-lock-banner {
+  position: absolute; left: 50%; top: 10px; transform: translateX(-50%);
+  background: rgba(15, 23, 42, 0.78); color: #f1f5f9; padding: 5px 13px;
+  border-radius: 999px; font-size: 12px; pointer-events: none; z-index: 20;
+  white-space: nowrap; max-width: 94vw; overflow: hidden; text-overflow: ellipsis;
+}
+.fps-lock-banner.locked {
+  background: rgba(23, 37, 84, 0.68); color: #dbeafe;
+}
+
+.office-settings-modal {
+  position: absolute; inset: 0; background: rgba(15, 23, 42, 0.56);
+  display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 60;
+}
+.office-settings-card {
+  width: min(680px, 96vw); max-height: 88%; overflow-y: auto;
+  background: #ffffff; border: 1px solid var(--border-strong); border-radius: 10px;
+  padding: 16px 18px; box-shadow: 0 18px 48px rgba(15, 23, 42, 0.35);
+}
+.office-settings-head {
+  display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;
+}
+.office-settings-head h3 { margin: 0; font-size: 16px; }
+.office-settings-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px;
+}
+.oset-field {
+  display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600;
+}
+.oset-check {
+  display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; padding-top: 6px;
+}
+.oset-keys {
+  margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);
+}
+.oset-keys-head {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12.5px;
+}
+.oset-keys-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 12px;
+}
+.oset-key-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 6px;
+  background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 6px;
+  padding: 5px 8px; font-size: 12px;
+}
+.office-settings-foot {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);
+}
+@media (max-width: 680px) {
+  .office-settings-grid { grid-template-columns: 1fr; }
+}

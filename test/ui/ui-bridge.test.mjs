@@ -150,20 +150,21 @@ test('Task 3: 3Dオフィス6施設・AABB当たり判定（什器・壁すり�
   assert.ok(OFFICE_FURNITURE_AND_ACTORS.some(o => o.kind === 'rack'));
   assert.ok(OFFICE_FURNITURE_AND_ACTORS.some(o => o.kind === 'netlab'));
 
-  // AABB当たり判定: 自席デスク (-7.5, -3.0) へ突っ込むとブロックされる
-  const deskHit = resolveOfficeCollision(-4.2, -3.0, -7.5, -3.0);
+  // AABB当たり判定: 自席デスクへ突っ込むとブロックされる
+  const desk = OFFICE_FURNITURE_AND_ACTORS.find(o => o.id === 'player_desk_table');
+  const deskHit = resolveOfficeCollision(-6.1, desk.z, desk.x, desk.z);
   assert.equal(deskHit.blocked, true);
-  assert.equal(deskHit.x, -4.2);
+  assert.ok(deskHit.x > desk.x + desk.w / 2);
 
   // 壁外 (-15, 0) へ移動してもブロックされる
   const wallHit = resolveOfficeCollision(-4.2, 0.0, -15.0, 0.0);
   assert.equal(wallHit.blocked, true);
-  assert.equal(wallHit.x, -4.2);
+  assert.ok(wallHit.x > -11.0);
 
   // 通路内の正常移動は許可される
-  const freeMove = resolveOfficeCollision(-2.0, 0.0, -1.5, 0.0);
+  const freeMove = resolveOfficeCollision(-1.2, 0.4, -0.7, 0.4);
   assert.equal(freeMove.blocked, false);
-  assert.equal(freeMove.x, -1.5);
+  assert.equal(freeMove.x, -0.7);
 
   assert.equal(PRODUCTION_APPS.length, 11);
   for (const id of ['files', 'editor', 'terminal', 'sql', 'network', 'git', 'chat', 'mail', 'tasks', 'docs', 'review']) {

@@ -1,452 +1,741 @@
-// Task 4, 5 & Task 3（3Dオフィス改善）:
-// 6施設・什器・AABB当たり判定・自由移動+固定視点補助・画面酔い対策（低モーション/感度/視野角）・描画負荷最適化（ダーティ描画）
+// Phase 1〜11 全面刷新: WebGL2 (Three.js) 一人称3Dオフィスエンジン
+// Pointer Lock FPS視点・WASD加速減速/Shift速歩き/壁スライド当たり判定・Raycaster視線遮蔽判定・
+// PBR建築＆IT設備・アニメーションNPC・開閉ドア・Web Audio環境音＆足音・グラフィック設定永続化・60FPS最適化
+// ※ 既存エクスポート (OFFICE_FACILITIES, OFFICE_FURNITURE_AND_ACTORS, OFFICE_BOUNDS, resolveOfficeCollision, createProductionOffice3D) と100%後方互換
 
-export const OFFICE_FACILITIES = [
-  { id: 'player_desk', name: 'プレイヤーの自席', x: -6.2, z: -3.0, w: 5.4, d: 5.0, color: '#d7e2ef', spawn: { x: -4.2, z: -3.0, yaw: 1.57 } },
-  { id: 'mentor_desk', name: '上司の席', x: -6.2, z: 3.0, w: 5.4, d: 4.8, color: '#d5e3eb', spawn: { x: -4.1, z: 3.0, yaw: 1.57 } },
-  { id: 'colleague_desks', name: '他の従業員の席', x: 0.0, z: -3.4, w: 6.4, d: 4.6, color: '#dce5ee', spawn: { x: 0.0, z: -1.4, yaw: 3.14 } },
-  { id: 'training_room', name: '研修・会議スペース', x: 6.5, z: -3.2, w: 5.8, d: 5.0, color: '#dbe7df', spawn: { x: 4.3, z: -3.2, yaw: -1.57 } },
-  { id: 'server_room', name: 'サーバールーム', x: 6.5, z: 3.4, w: 5.8, d: 5.2, color: '#cfd9e6', spawn: { x: 4.3, z: 3.4, yaw: -1.57 } },
-  { id: 'lab_room', name: 'ネットワーク機器検証スペース', x: 0.0, z: 5.2, w: 6.8, d: 4.8, color: '#d8e1ed', spawn: { x: 0.0, z: 3.1, yaw: 0 } },
-];
+import * as THREE from './vendor/three.module.min.mjs';
+import {
+  DEFAULT_KEY_BINDINGS,
+  DEFAULT_OFFICE_SETTINGS,
+  getFacilityAtPosition,
+  keyCodeToShortLabel,
+  loadSavedOfficeSettings,
+  normalizeOfficeSettings,
+  OFFICE_BOUNDS,
+  OFFICE_DOORS,
+  OFFICE_FACILITIES,
+  OFFICE_FURNITURE_AND_ACTORS,
+  PLAYER_CONFIG,
+  QUALITY_PRESETS,
+  resolveOfficeCollision,
+  saveOfficeSettings,
+  UNSTUCK_SPAWN,
+} from './office3d/config.mjs';
+import { createOfficeTextures } from './office3d/textures.mjs';
+import { buildOfficeEnvironment } from './office3d/models.mjs';
+import { createOfficeNpcs } from './office3d/npc.mjs';
+import { createOfficeAudio } from './office3d/audio.mjs';
+import { createOfficeSettingsModal } from './office3d/settings-ui.mjs';
 
-export const OFFICE_FURNITURE_AND_ACTORS = [
-  // 自席: 机・椅子・PC・モニター・キーボード
-  { id: 'player_desk_table', roomId: 'player_desk', kind: 'prop', solid: true, label: '自席デスク', x: -7.5, y: 0.42, z: -3.0, w: 1.2, h: 0.84, d: 2.1, color: '#cbb79d' },
-  { id: 'player_chair', roomId: 'player_desk', kind: 'prop', solid: false, label: '椅子', x: -6.1, y: 0.45, z: -3.0, w: 0.65, h: 0.9, d: 0.65, color: '#334155' },
-  { id: 'player_keyboard', roomId: 'player_desk', kind: 'prop', solid: false, label: 'キーボード', x: -7.1, y: 0.87, z: -3.0, w: 0.25, h: 0.05, d: 0.6, color: '#1e293b' },
-  { id: 'player_pc', roomId: 'player_desk', kind: 'pc', solid: false, label: '自席PC（仮想デスクトップへ）', x: -7.7, y: 1.18, z: -3.0, w: 0.35, h: 0.62, d: 1.15, color: '#1f5fd6' },
+export {
+  DEFAULT_KEY_BINDINGS,
+  DEFAULT_OFFICE_SETTINGS,
+  OFFICE_BOUNDS,
+  OFFICE_DOORS,
+  OFFICE_FACILITIES,
+  OFFICE_FURNITURE_AND_ACTORS,
+  PLAYER_CONFIG,
+  QUALITY_PRESETS,
+  resolveOfficeCollision,
+  UNSTUCK_SPAWN,
+};
 
-  // 上司の席
-  { id: 'mentor_desk_table', roomId: 'mentor_desk', kind: 'prop', solid: true, label: '上司デスク', x: -7.5, y: 0.42, z: 3.0, w: 1.2, h: 0.84, d: 2.0, color: '#cbb79d' },
-  { id: 'npc_mentor', roomId: 'mentor_desk', kind: 'mentor', solid: true, label: '上司（佐藤）に相談・実演依頼', x: -7.3, y: 1.15, z: 3.0, w: 0.72, h: 1.65, d: 0.72, color: '#2b4c7e' },
-
-  // 他の従業員の席
-  { id: 'colleague_table', roomId: 'colleague_desks', kind: 'prop', solid: true, label: '同僚デスク', x: 0.0, y: 0.42, z: -4.4, w: 3.6, h: 0.84, d: 1.1, color: '#cbb79d' },
-  { id: 'npc_colleague', roomId: 'colleague_desks', kind: 'colleague', solid: true, label: '同僚（PG/DB連携）', x: -0.9, y: 1.15, z: -4.3, w: 0.68, h: 1.6, d: 0.68, color: '#3b6e5c' },
-  { id: 'colleague_pc', roomId: 'colleague_desks', kind: 'prop', solid: false, label: '同僚モニター', x: 0.9, y: 1.12, z: -4.5, w: 0.8, h: 0.52, d: 0.2, color: '#1e293b' },
-
-  // 研修・会議スペース: ホワイトボード＆テーブル
-  { id: 'meeting_table', roomId: 'training_room', kind: 'prop', solid: true, label: '研修テーブル', x: 6.0, y: 0.42, z: -3.2, w: 2.2, h: 0.8, d: 1.6, color: '#d6c6b0' },
-  { id: 'training_whiteboard', roomId: 'training_room', kind: 'whiteboard', solid: true, label: 'ホワイトボード（共通研修 CT-05/07）', x: 8.6, y: 1.5, z: -3.2, w: 0.22, h: 1.55, d: 2.9, color: '#f8fafc' },
-
-  // サーバールーム: サーバーラック
-  { id: 'server_rack_a', roomId: 'server_room', kind: 'rack', solid: true, label: 'ラックA (FW/ルーター)', x: 8.4, y: 1.25, z: 2.0, w: 1.05, h: 2.35, d: 1.15, color: '#243040' },
-  { id: 'server_rack_b', roomId: 'server_room', kind: 'rack', solid: true, label: 'ラックB (Web/DB)', x: 8.4, y: 1.25, z: 4.9, w: 1.05, h: 2.35, d: 1.15, color: '#2c3a4c' },
-
-  // ネットワーク機器検証スペース
-  { id: 'network_lab_bench', roomId: 'lab_room', kind: 'netlab', solid: true, label: 'ネットワーク機器検証台（構成編集・パケット可視化）', x: 0.0, y: 0.72, z: 6.6, w: 3.0, h: 1.15, d: 1.2, color: '#334155' },
-];
-
-export const OFFICE_BOUNDS = Object.freeze({ minX: -9.1, maxX: 9.1, minZ: -5.6, maxZ: 7.4 });
-
-/**
- * 軸分離 AABB 当たり判定（什器・ラック・壁へのめり込みを防止しつつ滑らかにスライド移動する）
- */
-export function resolveOfficeCollision(curX, curZ, targetX, targetZ, radius = 0.42) {
-  const solids = OFFICE_FURNITURE_AND_ACTORS.filter(o => o.solid);
-  const collides = (px, pz) => {
-    if (px < OFFICE_BOUNDS.minX || px > OFFICE_BOUNDS.maxX || pz < OFFICE_BOUNDS.minZ || pz > OFFICE_BOUNDS.maxZ) {
-      return true;
-    }
-    for (const o of solids) {
-      const hx = o.w / 2 + radius;
-      const hz = o.d / 2 + radius;
-      if (Math.abs(px - o.x) < hx && Math.abs(pz - o.z) < hz) return true;
-    }
-    return false;
-  };
-
-  let x = curX;
-  let z = curZ;
-  let blocked = false;
-  if (!collides(targetX, z)) x = targetX;
-  else blocked = true;
-
-  if (!collides(x, targetZ)) z = targetZ;
-  else blocked = true;
-
-  return { x, z, blocked };
-}
-
-export function createProductionOffice3D(canvas, { onRoomChange, onInteract, getStatus }) {
-  const ctx = canvas.getContext('2d');
-  const player = { x: -4.2, y: 1.65, z: -3.0, yaw: 1.57, pitch: -0.05, speed: 4.8 };
+export function createProductionOffice3D(canvas, { onRoomChange, onInteract, getStatus } = {}) {
   const prefersReduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-  const settings = {
-    cameraMode: 'free', // 'free' (自由移動+視点操作) | 'fixed' (固定カメラ切替・酔い軽減)
-    reducedMotion: Boolean(prefersReduced),
-    lookSensitivity: 1.0, // 0.5..1.5
-    fovScale: 0.85, // 0.72..0.98
+  let settings = loadSavedOfficeSettings();
+  if (prefersReduced && !localStorage?.getItem('itcs-office-3d-settings-v1')) {
+    settings = normalizeOfficeSettings({ ...settings, reducedMotion: true });
+  }
+
+  const audio = createOfficeAudio({ volume: settings.volume, muted: settings.muted });
+
+  // WebGL2 / Three.js レンダラー初期化（WebGL不可環境でも落ちない安全フォールバック付き）
+  let renderer = null;
+  let rendererBackend = 'webgl2';
+  let gpuInfo = { vendor: 'unknown', renderer: 'unknown' };
+  try {
+    renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: settings.antialias,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: false,
+    });
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.shadowMap.enabled = settings.shadowQuality !== 'off';
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    const gl = renderer.getContext();
+    const dbg = gl?.getExtension?.('WEBGL_debug_renderer_info');
+    if (dbg) {
+      gpuInfo = {
+        vendor: gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) || 'unknown',
+        renderer: gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || 'unknown',
+      };
+    } else if (gl) {
+      gpuInfo = {
+        vendor: gl.getParameter(gl.VENDOR) || 'unknown',
+        renderer: gl.getParameter(gl.RENDERER) || 'unknown',
+      };
+    }
+  } catch {
+    renderer = null;
+    rendererBackend = 'fallback-none';
+  }
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xdbe7f3);
+  scene.fog = new THREE.Fog(0xdbe7f3, settings.drawDistance * 0.58, settings.drawDistance);
+
+  const camera = new THREE.PerspectiveCamera(settings.fov, 16 / 9, 0.1, settings.drawDistance);
+  camera.rotation.order = 'YXZ';
+
+  let textures = null;
+  let env = null;
+  let npcSystem = null;
+  if (renderer) {
+    textures = createOfficeTextures();
+    env = buildOfficeEnvironment(scene, textures);
+    npcSystem = createOfficeNpcs(scene, env.interactables);
+    env.applyShadowQuality(settings.shadowQuality);
+  }
+
+  // --- プレイヤー状態・物理移動・カメラ遷移 ---
+  const initFac = OFFICE_FACILITIES[0];
+  const player = {
+    x: initFac.spawn.x,
+    y: PLAYER_CONFIG.eyeHeight,
+    z: initFac.spawn.z,
+    yaw: initFac.spawn.yaw,
+    pitch: initFac.spawn.pitch ?? -0.06,
+    vx: 0,
+    vz: 0,
+    bobPhase: 0,
+    stepDistance: 0,
   };
 
   const keys = new Set();
   let active = false;
-  let dragging = false;
-  let lastX = 0;
-  let lastY = 0;
-  let mouseX = 0;
-  let mouseY = 0;
-  let hovered = null;
-  let projected = [];
+  let pointerLocked = false;
+  let dragLooking = false;
+  let lastMouseX = 0;
+  let lastMouseY = 0;
   let lastRoomId = '';
-  let dirty = true;
-  let lastRenderTime = 0;
-  let transition = null;
-  const frameStats = { framesRendered: 0, idleSkips: 0, lastFrameMs: 0 };
+  let aimedTarget = null;
+  let talkingNpcId = null;
+  let pcTransition = null; // PC操作開始時の自然なカメラ遷移
+  let teleportTransition = null;
+  let rafId = 0;
+  let disposed = false;
 
-  function markDirty() {
-    dirty = true;
+  const raycaster = new THREE.Raycaster();
+  const centerNdc = new THREE.Vector2(0, 0);
+
+  // パフォーマンス計測（Phase 11 / 12 報告用）
+  const frameStats = {
+    backend: rendererBackend,
+    gpu: gpuInfo,
+    framesRendered: 0,
+    idleSkips: 0,
+    lastFrameMs: 0,
+    avgFrameMs: 0,
+    fps: 0,
+    drawCalls: 0,
+    triangles: 0,
+  };
+  let fpsWindowCount = 0;
+  let fpsWindowStart = performance.now();
+  let lastFramePresented = 0;
+
+  // --- Phase 4: 一人称HUD（中央照準・視線対象プロンプト・Pointer Lock案内・設定モーダル） ---
+  const stageEl = canvas.parentElement;
+  let crosshairEl = null;
+  let promptEl = null;
+  let lockHintEl = null;
+  let settingsModal = null;
+
+  if (stageEl && typeof document !== 'undefined') {
+    crosshairEl = document.createElement('div');
+    crosshairEl.className = 'fps-crosshair';
+    crosshairEl.setAttribute('aria-hidden', 'true');
+    stageEl.appendChild(crosshairEl);
+
+    promptEl = document.createElement('div');
+    promptEl.className = 'fps-interact-prompt hidden';
+    promptEl.setAttribute('role', 'status');
+    promptEl.setAttribute('aria-live', 'polite');
+    stageEl.appendChild(promptEl);
+
+    lockHintEl = document.createElement('div');
+    lockHintEl.className = 'fps-lock-banner';
+    lockHintEl.textContent = '画面をクリックして一人称視点（マウス見回し）を開始 | Escで解除 | ⚙設定で感度・画質変更';
+    stageEl.appendChild(lockHintEl);
+
+    settingsModal = createOfficeSettingsModal({
+      hostEl: stageEl,
+      getSettings: () => ({ ...settings }),
+      onApply: patch => updateSettings(patch),
+      onUnstuck: () => recoverToSafeSpawn(),
+      onClose: () => {},
+    });
   }
 
-  function project(wx, wy, wz, w, h) {
-    const dx = wx - player.x;
-    const dy = wy - player.y;
-    const dz = wz - player.z;
-    const cosY = Math.cos(-player.yaw);
-    const sinY = Math.sin(-player.yaw);
-    const rx = dx * cosY - dz * sinY;
-    const rz = dx * sinY + dz * cosY;
-    const cosP = Math.cos(-player.pitch);
-    const sinP = Math.sin(-player.pitch);
-    const ry = dy * cosP - rz * sinP;
-    const fz = dy * sinP + rz * cosP;
-    if (fz <= 0.25) return null;
-    const fov = Math.min(w, h) * settings.fovScale;
-    return { sx: w * 0.5 + (rx / fz) * fov, sy: h * 0.5 - (ry / fz) * fov, depth: fz };
+  function clearInputs() {
+    keys.clear();
+    dragLooking = false;
   }
 
-  function poly(pts, fill, stroke, lw = 1) {
-    if (pts.some(p => !p)) return;
-    ctx.beginPath();
-    ctx.moveTo(pts[0].sx, pts[0].sy);
-    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].sx, pts[i].sy);
-    ctx.closePath();
-    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-    if (stroke) { ctx.strokeStyle = stroke; ctx.strokeWidth = lw; ctx.lineWidth = lw; ctx.stroke(); }
+  function exitPointerLockSafe() {
+    try {
+      if (typeof document !== 'undefined' && document.pointerLockElement === canvas) {
+        document.exitPointerLock?.();
+      }
+    } catch {
+      // ignore
+    }
+    pointerLocked = false;
+    updateLockBanner();
+  }
+
+  function updateLockBanner() {
+    if (!lockHintEl) return;
+    if (settings.cameraMode === 'fixed') {
+      lockHintEl.textContent = '固定視点モード（補助）— 下の施設ボタンで移動 / 対象をクリックまたは E キーで操作';
+      lockHintEl.classList.remove('locked');
+    } else if (pointerLocked) {
+      const kE = keyCodeToShortLabel(settings.keyBindings.interact);
+      const kR = keyCodeToShortLabel(settings.keyBindings.unstuck);
+      lockHintEl.textContent = `一人称操作中 — WASD移動 / Shift速歩き / ${kE}操作 / ${kR}復帰 / Escカーソル解除`;
+      lockHintEl.classList.add('locked');
+    } else {
+      lockHintEl.textContent = '画面をクリックしてマウス視点操作を開始（ドラッグ不要）| Escで解除 | Rで位置復帰';
+      lockHintEl.classList.remove('locked');
+    }
+  }
+
+  function syncCameraPose() {
+    const bobOffset = !settings.reducedMotion && settings.cameraMode === 'free'
+      ? Math.sin(player.bobPhase) * 0.028
+      : 0;
+    camera.position.set(player.x, player.y + bobOffset, player.z);
+    camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+  }
+
+  function recoverToSafeSpawn() {
+    teleportTransition = null;
+    pcTransition = null;
+    player.x = UNSTUCK_SPAWN.x;
+    player.z = UNSTUCK_SPAWN.z;
+    player.yaw = UNSTUCK_SPAWN.yaw;
+    player.pitch = UNSTUCK_SPAWN.pitch;
+    player.vx = 0;
+    player.vz = 0;
+    syncCameraPose();
+    const fac = getFacilityAtPosition(player.x, player.z);
+    lastRoomId = fac.id;
+    onRoomChange?.(fac);
   }
 
   function teleportToFacility(roomId) {
     const f = OFFICE_FACILITIES.find(r => r.id === roomId);
     if (!f) return;
-    if (settings.reducedMotion || settings.cameraMode === 'fixed') {
-      transition = null;
+    pcTransition = null;
+    player.vx = 0;
+    player.vz = 0;
+    if (settings.reducedMotion || settings.cameraMode === 'fixed' || !active) {
+      teleportTransition = null;
       player.x = f.spawn.x;
       player.z = f.spawn.z;
       player.yaw = f.spawn.yaw;
-      player.pitch = -0.05;
+      player.pitch = f.spawn.pitch ?? -0.05;
+      syncCameraPose();
     } else {
-      transition = {
-        startX: player.x,
-        startZ: player.z,
-        startYaw: player.yaw,
-        targetX: f.spawn.x,
-        targetZ: f.spawn.z,
-        targetYaw: f.spawn.yaw,
-        t: 0,
-        duration: 0.24,
+      teleportTransition = {
+        sx: player.x, sz: player.z, syaw: player.yaw, spitch: player.pitch,
+        tx: f.spawn.x, tz: f.spawn.z, tyaw: f.spawn.yaw, tpitch: f.spawn.pitch ?? -0.05,
+        t: 0, dur: 0.25,
       };
     }
-    markDirty();
-    if (onRoomChange) onRoomChange(f);
+    lastRoomId = f.id;
+    onRoomChange?.(f);
   }
 
   function getCurrentFacility() {
-    let best = OFFICE_FACILITIES[0];
-    let minD = Infinity;
-    for (const f of OFFICE_FACILITIES) {
-      const d = Math.hypot(player.x - f.x, player.z - f.z);
-      if (d < minD) { minD = d; best = f; }
-    }
-    return best;
+    return getFacilityAtPosition(player.x, player.z);
   }
 
-  function updateSettings(patch) {
-    Object.assign(settings, patch);
+  function applySettingsLive() {
+    camera.fov = settings.fov;
+    camera.far = settings.drawDistance;
+    camera.updateProjectionMatrix();
+    if (scene.fog) {
+      scene.fog.near = settings.drawDistance * 0.58;
+      scene.fog.far = settings.drawDistance;
+    }
+    if (renderer) {
+      renderer.shadowMap.enabled = settings.shadowQuality !== 'off';
+      env?.applyShadowQuality(settings.shadowQuality);
+      resize();
+    }
+    audio.setVolume(settings.volume, settings.muted);
     if (settings.cameraMode === 'fixed') {
-      keys.clear();
+      exitPointerLockSafe();
+      clearInputs();
       const cur = getCurrentFacility();
       player.x = cur.spawn.x;
       player.z = cur.spawn.z;
       player.yaw = cur.spawn.yaw;
-      player.pitch = -0.05;
+      player.pitch = cur.spawn.pitch ?? -0.05;
+      syncCameraPose();
     }
-    markDirty();
+    updateLockBanner();
+  }
+
+  function updateSettings(patch) {
+    settings = saveOfficeSettings({ ...settings, ...patch });
+    applySettingsLive();
     return { ...settings };
   }
 
-  function drawBox(obj, w, h, isHover, isObjective, status) {
-    const hx = obj.w / 2;
-    const hy = obj.h / 2;
-    const hz = obj.d / 2;
-    const corners = [
-      [obj.x - hx, obj.y - hy, obj.z - hz], [obj.x + hx, obj.y - hy, obj.z - hz],
-      [obj.x + hx, obj.y + hy, obj.z - hz], [obj.x - hx, obj.y + hy, obj.z - hz],
-      [obj.x - hx, obj.y - hy, obj.z + hz], [obj.x + hx, obj.y - hy, obj.z + hz],
-      [obj.x + hx, obj.y + hy, obj.z + hz], [obj.x - hx, obj.y + hy, obj.z + hz],
-    ].map(([cx, cy, cz]) => project(cx, cy, cz, w, h));
-    if (corners.filter(Boolean).length < 5) return null;
-
-    const faces = [[0, 1, 2, 3], [4, 5, 6, 7], [0, 4, 7, 3], [1, 5, 6, 2], [3, 2, 6, 7]];
-    const stroke = isHover ? '#1f5fd6' : isObjective ? '#d97706' : 'rgba(15,23,42,0.34)';
-    const lw = isHover ? 2.8 : isObjective ? 2.1 : 1;
-
-    faces
-      .map(idx => {
-        const pts = idx.map(i => corners[i]);
-        if (pts.some(p => !p)) return null;
-        return { pts, depth: pts.reduce((s, p) => s + p.depth, 0) / pts.length };
-      })
-      .filter(Boolean)
-      .sort((a, b) => b.depth - a.depth)
-      .forEach(f => poly(f.pts, obj.color, stroke, lw));
-
-    const topPt = project(obj.x, obj.y + hy + 0.35, obj.z, w, h);
-    const midPt = project(obj.x, obj.y, obj.z, w, h);
-    if (obj.kind === 'rack' && midPt) {
-      ctx.fillStyle = status.hasFault ? '#ef4444' : '#22c55e';
-      ctx.beginPath();
-      ctx.arc(midPt.sx - 6, midPt.sy - 8, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#38bdf8';
-      ctx.beginPath();
-      ctx.arc(midPt.sx + 6, midPt.sy - 8, 4, 0, Math.PI * 2);
-      ctx.fill();
+  // --- Phase 4: 距離＆視線（壁遮蔽チェック付き）Raycaster インタラクション判定 ---
+  function updateAimedTarget() {
+    if (!env || !renderer || pcTransition) {
+      aimedTarget = null;
+      renderInteractPrompt(null);
+      return null;
     }
-    if ((obj.kind === 'mentor' || obj.kind === 'colleague') && topPt) {
-      ctx.fillStyle = '#f2cfb4';
-      ctx.beginPath();
-      ctx.arc(topPt.sx, topPt.sy + 8, Math.max(7, Math.min(16, 85 / topPt.depth)), 0, Math.PI * 2);
-      ctx.fill();
-    }
+    raycaster.setFromCamera(centerNdc, camera);
+    raycaster.far = PLAYER_CONFIG.interactDistance;
 
-    const valid = corners.filter(Boolean);
-    return {
-      obj,
-      minX: Math.min(...valid.map(p => p.sx)),
-      maxX: Math.max(...valid.map(p => p.sx)),
-      minY: Math.min(...valid.map(p => p.sy)),
-      maxY: Math.max(...valid.map(p => p.sy)),
-      depth: valid.reduce((s, p) => s + p.depth, 0) / valid.length,
-      labelPos: topPt || midPt,
-    };
-  }
-
-  function renderFrame() {
-    const t0 = performance.now();
-    const w = canvas.width;
-    const h = canvas.height;
-    const status = getStatus ? getStatus() : { objectiveRoomId: 'player_desk', hasFault: false, summary: '' };
-
-    const horizon = h * (0.5 + player.pitch * 0.85);
-    ctx.fillStyle = '#e7eef6';
-    ctx.fillRect(0, 0, w, Math.max(0, horizon));
-    ctx.fillStyle = '#c1cddb';
-    ctx.fillRect(0, Math.max(0, horizon), w, h - Math.max(0, horizon));
-
-    for (const f of OFFICE_FACILITIES) {
-      const hw = f.w / 2;
-      const hd = f.d / 2;
-      const pts = [
-        project(f.x - hw, 0, f.z - hd, w, h),
-        project(f.x + hw, 0, f.z - hd, w, h),
-        project(f.x + hw, 0, f.z + hd, w, h),
-        project(f.x - hw, 0, f.z + hd, w, h),
-      ];
-      const isObj = f.id === status.objectiveRoomId;
-      poly(pts, f.color, isObj ? '#1f5fd6' : 'rgba(71,85,105,0.35)', isObj ? 2.5 : 1);
-      const lp = project(f.x, 0.05, f.z, w, h);
-      if (lp && lp.depth < 18) {
-        ctx.fillStyle = isObj ? '#1f5fd6' : 'rgba(30,41,59,0.75)';
-        ctx.font = '600 12px "Yu Gothic UI", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(f.name, lp.sx, lp.sy);
+    // 閉じたドアのリーフ＋壁を遮蔽物に含め、壁越しの誤操作を完全防止
+    const targets = [...env.occluders, ...env.interactables];
+    const hits = raycaster.intersectObjects(targets, false);
+    let found = null;
+    if (hits.length > 0) {
+      const first = hits[0];
+      const meta = first.object.userData?.interactMeta;
+      if (meta) {
+        const limit = meta.kind === 'door' ? PLAYER_CONFIG.doorInteractDistance : PLAYER_CONFIG.interactDistance;
+        if (first.distance <= limit) {
+          found = { ...meta, distance: first.distance };
+        }
       }
     }
-
-    const sorted = OFFICE_FURNITURE_AND_ACTORS
-      .map(obj => ({ obj, dist: Math.hypot(obj.x - player.x, obj.z - player.z) }))
-      .sort((a, b) => b.dist - a.dist);
-
-    projected = [];
-    for (const { obj } of sorted) {
-      const interactable = obj.kind !== 'prop';
-      const isHover = interactable && hovered?.id === obj.id;
-      const isObj = interactable && obj.roomId === status.objectiveRoomId;
-      const box = drawBox(obj, w, h, isHover, isObj, status);
-      if (box && interactable) projected.push(box);
-    }
-
-    hovered = null;
-    for (let i = projected.length - 1; i >= 0; i--) {
-      const b = projected[i];
-      if (mouseX >= b.minX - 10 && mouseX <= b.maxX + 10 && mouseY >= b.minY - 10 && mouseY <= b.maxY + 10) {
-        hovered = b.obj;
-        break;
-      }
-    }
-
-    for (const b of projected) {
-      if (!b.labelPos) continue;
-      const isHover = hovered?.id === b.obj.id;
-      const isObj = b.obj.roomId === status.objectiveRoomId;
-      if (b.depth > 13.5 && !isHover && !isObj) continue;
-      const text = isHover ? `▶ ${b.obj.label} [クリック / F]` : isObj ? `★ ${b.obj.label}` : b.obj.label;
-      ctx.font = `${isHover || isObj ? '700' : '600'} 12px "Yu Gothic UI", sans-serif`;
-      const tw = ctx.measureText(text).width + 16;
-      const lx = Math.max(tw / 2 + 8, Math.min(w - tw / 2 - 8, b.labelPos.sx));
-      const ly = Math.max(30, Math.min(h - 14, b.labelPos.sy));
-      ctx.fillStyle = isHover ? 'rgba(31,95,214,0.96)' : isObj ? 'rgba(180,83,9,0.92)' : 'rgba(15,23,42,0.82)';
-      ctx.beginPath();
-      ctx.roundRect(lx - tw / 2, ly - 24, tw, 22, 5);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.textAlign = 'center';
-      ctx.fillText(text, lx, ly - 9);
-    }
-
-    // 画面酔い対策: 視線安定用の控えめな中心ドット
-    if (settings.cameraMode === 'free') {
-      ctx.fillStyle = 'rgba(15,23,42,0.35)';
-      ctx.beginPath();
-      ctx.arc(w / 2, h / 2, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    canvas.style.cursor = hovered ? 'pointer' : dragging ? 'grabbing' : settings.cameraMode === 'fixed' ? 'default' : 'grab';
-    frameStats.framesRendered += 1;
-    frameStats.lastFrameMs = +(performance.now() - t0).toFixed(2);
-    lastRenderTime = performance.now();
-    dirty = false;
+    aimedTarget = found;
+    renderInteractPrompt(found);
+    return found;
   }
 
-  function stepMovement(dt) {
-    if (!active) return false;
-    let moved = false;
+  function renderInteractPrompt(target) {
+    if (crosshairEl) crosshairEl.classList.toggle('active', Boolean(target));
+    if (!promptEl) return;
+    if (!target || !active || settingsModal?.isOpen()) {
+      promptEl.classList.add('hidden');
+      return;
+    }
+    const keyLbl = keyCodeToShortLabel(settings.keyBindings.interact);
+    let actionText = target.promptAction || target.label;
+    if (target.kind === 'door' && env?.doors.has(target.doorId)) {
+      const isOpen = env.doors.get(target.doorId).isOpen;
+      actionText = isOpen ? `${target.label}を閉める` : `${target.label}を開ける`;
+    }
+    promptEl.textContent = `${keyLbl}：${actionText}`;
+    promptEl.classList.remove('hidden');
+  }
 
-    if (transition) {
-      transition.t = Math.min(1, transition.t + dt / transition.duration);
-      const ease = 1 - (1 - transition.t) ** 2;
-      player.x = transition.startX + (transition.targetX - transition.startX) * ease;
-      player.z = transition.startZ + (transition.targetZ - transition.startZ) * ease;
-      player.yaw = transition.startYaw + (transition.targetYaw - transition.startYaw) * ease;
-      player.pitch = -0.05;
-      if (transition.t >= 1) transition = null;
+  function triggerInteraction(target) {
+    if (!target) return false;
+    audio.unlock();
+    if (target.kind === 'door') {
+      const opened = env?.toggleDoor(target.doorId);
+      audio.playDoor(Boolean(opened));
+      updateAimedTarget();
       return true;
     }
+    audio.playMouseClick();
+    if (target.kind === 'mentor' || target.kind === 'colleague') {
+      talkingNpcId = target.id;
+    }
+    if (target.kind === 'pc') {
+      exitPointerLockSafe();
+      clearInputs();
+      const pcCam = OFFICE_FACILITIES[0].pcCameraTarget;
+      if (settings.reducedMotion || !pcCam) {
+        onInteract?.(target);
+      } else {
+        // PC画面へ自然にズームインしてから仮想デスクトップへ遷移
+        pcTransition = {
+          sx: player.x, sy: player.y, sz: player.z, syaw: player.yaw, spitch: player.pitch,
+          tx: pcCam.x, ty: pcCam.y, tz: pcCam.z, tyaw: pcCam.yaw, tpitch: pcCam.pitch,
+          t: 0, dur: 0.32,
+          onDone: () => onInteract?.(target),
+        };
+      }
+      return true;
+    }
+    exitPointerLockSafe();
+    clearInputs();
+    onInteract?.(target);
+    return true;
+  }
 
-    if (settings.cameraMode === 'fixed') return false;
+  // --- Phase 2 & 3: 一人称移動（カメラ基準・斜め正規化・加減速・Shift速歩き・サブステップ当たり判定） ---
+  function stepMovement(dt) {
+    if (!active || settingsModal?.isOpen()) return;
 
-    const turnRate = 1.75 * settings.lookSensitivity;
-    if (keys.has('KeyQ')) { player.yaw -= turnRate * dt; moved = true; }
-    if (keys.has('KeyE')) { player.yaw += turnRate * dt; moved = true; }
+    if (pcTransition) {
+      pcTransition.t = Math.min(1, pcTransition.t + dt / pcTransition.dur);
+      const e = 1 - (1 - pcTransition.t) ** 3;
+      camera.position.set(
+        pcTransition.sx + (pcTransition.tx - pcTransition.sx) * e,
+        pcTransition.sy + (pcTransition.ty - pcTransition.sy) * e,
+        pcTransition.sz + (pcTransition.tz - pcTransition.sz) * e,
+      );
+      camera.rotation.set(
+        pcTransition.spitch + (pcTransition.tpitch - pcTransition.spitch) * e,
+        pcTransition.syaw + (pcTransition.tyaw - pcTransition.syaw) * e,
+        0,
+        'YXZ',
+      );
+      if (pcTransition.t >= 1) {
+        const done = pcTransition.onDone;
+        pcTransition = null;
+        // デスクトップ終了後に元のデスク前へ自然復帰できるよう player 座標は維持
+        done?.();
+      }
+      return;
+    }
+
+    if (teleportTransition) {
+      teleportTransition.t = Math.min(1, teleportTransition.t + dt / teleportTransition.dur);
+      const e = 1 - (1 - teleportTransition.t) ** 2;
+      player.x = teleportTransition.sx + (teleportTransition.tx - teleportTransition.sx) * e;
+      player.z = teleportTransition.sz + (teleportTransition.tz - teleportTransition.sz) * e;
+      player.yaw = teleportTransition.syaw + (teleportTransition.tyaw - teleportTransition.syaw) * e;
+      player.pitch = teleportTransition.spitch + (teleportTransition.tpitch - teleportTransition.spitch) * e;
+      if (teleportTransition.t >= 1) teleportTransition = null;
+      syncCameraPose();
+      return;
+    }
+
+    if (settings.cameraMode === 'fixed') {
+      syncCameraPose();
+      return;
+    }
+
+    const kb = settings.keyBindings;
+    // キーボード補助回転（Q / E: ただし E が interact 割り当てでない場合のみ E 回転、Q は常に左回転補助）
+    const turnRate = 1.9 * settings.mouseSensitivity;
+    if (keys.has('KeyQ')) player.yaw += turnRate * dt;
+    if (keys.has('BracketRight')) player.yaw -= turnRate * dt;
 
     let fwd = 0;
-    let strafe = 0;
-    if (keys.has('KeyW') || keys.has('ArrowUp')) fwd += 1;
-    if (keys.has('KeyS') || keys.has('ArrowDown')) fwd -= 1;
-    if (keys.has('KeyD') || keys.has('ArrowRight')) strafe += 1;
-    if (keys.has('KeyA') || keys.has('ArrowLeft')) strafe -= 1;
-    if (fwd || strafe) {
-      const len = Math.hypot(fwd, strafe);
-      fwd /= len; strafe /= len;
+    let right = 0;
+    if (keys.has(kb.forward) || keys.has('ArrowUp')) fwd += 1;
+    if (keys.has(kb.backward) || keys.has('ArrowDown')) fwd -= 1;
+    if (keys.has(kb.right) || keys.has('ArrowRight')) right += 1;
+    if (keys.has(kb.left) || keys.has('ArrowLeft')) right -= 1;
+
+    const isSprint = keys.has(kb.sprint) || keys.has('ShiftRight');
+    const maxSpeed = isSprint ? PLAYER_CONFIG.sprintSpeed : PLAYER_CONFIG.walkSpeed;
+
+    let wishX = 0;
+    let wishZ = 0;
+    if (fwd !== 0 || right !== 0) {
+      // 斜め移動時の速度補正（ベクトル正規化）
+      const len = Math.hypot(fwd, right);
+      fwd /= len;
+      right /= len;
+      // カメラ方向基準（Three.js YXZ: forward = (-sin yaw, -cos yaw), right = (cos yaw, -sin yaw)）
       const sinY = Math.sin(player.yaw);
       const cosY = Math.cos(player.yaw);
-      const nextX = player.x + (sinY * fwd + cosY * strafe) * player.speed * dt;
-      const nextZ = player.z + (cosY * fwd - sinY * strafe) * player.speed * dt;
-      const resolved = resolveOfficeCollision(player.x, player.z, nextX, nextZ);
-      if (resolved.x !== player.x || resolved.z !== player.z) {
-        player.x = resolved.x;
-        player.z = resolved.z;
-        moved = true;
+      wishX = (-sinY * fwd + cosY * right) * maxSpeed;
+      wishZ = (-cosY * fwd - sinY * right) * maxSpeed;
+    }
+
+    // 自然な加速・減速（フレームレート非依存の指数ダンピング）
+    const rate = (fwd !== 0 || right !== 0) ? PLAYER_CONFIG.accel : PLAYER_CONFIG.decel;
+    const blend = 1 - Math.exp(-rate * dt);
+    player.vx += (wishX - player.vx) * blend;
+    player.vz += (wishZ - player.vz) * blend;
+
+    const speedNow = Math.hypot(player.vx, player.vz);
+    if (speedNow < 0.015) {
+      player.vx = 0;
+      player.vz = 0;
+    } else {
+      const nextX = player.x + player.vx * dt;
+      const nextZ = player.z + player.vz * dt;
+      const openDoors = env ? env.getOpenDoorIds() : null;
+      const resolved = resolveOfficeCollision(player.x, player.z, nextX, nextZ, PLAYER_CONFIG.radius, openDoors);
+      const movedDist = Math.hypot(resolved.x - player.x, resolved.z - player.z);
+      player.x = resolved.x;
+      player.z = resolved.z;
+
+      if (movedDist > 0.001) {
+        player.bobPhase += movedDist * (isSprint ? 3.2 : 2.8);
+        player.stepDistance += movedDist;
+        const strideLen = isSprint ? 1.55 : 1.25;
+        if (player.stepDistance >= strideLen) {
+          player.stepDistance = 0;
+          const fac = getFacilityAtPosition(player.x, player.z);
+          audio.playFootstep(fac.id === 'server_room' || fac.id === 'lab_room', isSprint);
+        }
       }
     }
-    return moved;
+
+    syncCameraPose();
   }
 
-  canvas.addEventListener('mousedown', e => {
-    if (!active || settings.cameraMode === 'fixed') return;
-    dragging = true;
-    lastX = e.clientX;
-    lastY = e.clientY;
-  });
-  window.addEventListener('mouseup', () => { dragging = false; });
-  canvas.addEventListener('mousemove', e => {
-    const r = canvas.getBoundingClientRect();
-    mouseX = (e.clientX - r.left) * (canvas.width / r.width);
-    mouseY = (e.clientY - r.top) * (canvas.height / r.height);
-    if (dragging && active && settings.cameraMode === 'free') {
-      const sens = settings.lookSensitivity;
-      player.yaw += (e.clientX - lastX) * 0.0045 * sens;
-      player.pitch = Math.max(-0.36, Math.min(0.28, player.pitch - (e.clientY - lastY) * 0.0036 * sens));
-      lastX = e.clientX;
-      lastY = e.clientY;
+  // --- 入力イベント（Pointer Lock・マウス移動・ドラッグフォールバック・フォーカス喪失リセット） ---
+  const onPointerLockChange = () => {
+    pointerLocked = typeof document !== 'undefined' && document.pointerLockElement === canvas;
+    if (!pointerLocked) clearInputs();
+    updateLockBanner();
+  };
+
+  const onCanvasMouseDown = e => {
+    if (!active || settingsModal?.isOpen()) return;
+    audio.unlock();
+    if (settings.cameraMode === 'fixed') {
+      if (aimedTarget) triggerInteraction(aimedTarget);
+      return;
     }
-    markDirty();
-  });
-  canvas.addEventListener('click', () => {
-    if (active && hovered && onInteract) onInteract(hovered);
-  });
-  window.addEventListener('keydown', e => {
-    if (!active || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
-    keys.add(e.code);
-    if (e.code === 'KeyF') {
-      e.preventDefault();
-      if (hovered && onInteract) onInteract(hovered);
-      else {
-        let best = null; let minD = 4.0;
-        for (const o of OFFICE_FURNITURE_AND_ACTORS) {
-          if (o.kind === 'prop') continue;
-          const d = Math.hypot(o.x - player.x, o.z - player.z);
-          if (d < minD) { minD = d; best = o; }
-        }
-        if (best && onInteract) onInteract(best);
+    if (pointerLocked) {
+      // Pointer Lock 中の左クリックでも照準対象を操作可能
+      if (e.button === 0 && aimedTarget) triggerInteraction(aimedTarget);
+      return;
+    }
+    // クリックで自然な Pointer Lock を要求（未対応ブラウザー時はドラッグ見回しフォールバック）
+    if (typeof canvas.requestPointerLock === 'function') {
+      try {
+        const res = canvas.requestPointerLock();
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch {
+        // fallback below
       }
     }
-  });
-  window.addEventListener('keyup', e => keys.delete(e.code));
+    dragLooking = true;
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+  };
+
+  const onWindowMouseUp = () => { dragLooking = false; };
+
+  const onWindowMouseMove = e => {
+    if (!active || settings.cameraMode === 'fixed' || settingsModal?.isOpen() || pcTransition) return;
+    const sens = 0.0022 * settings.mouseSensitivity;
+    if (pointerLocked) {
+      // マウススパイク防止クランプ
+      const mx = Math.max(-180, Math.min(180, e.movementX || 0));
+      const my = Math.max(-180, Math.min(180, e.movementY || 0));
+      player.yaw -= mx * sens;
+      player.pitch = Math.max(PLAYER_CONFIG.minPitch, Math.min(PLAYER_CONFIG.maxPitch, player.pitch - my * sens));
+      syncCameraPose();
+    } else if (dragLooking) {
+      const dx = e.clientX - lastMouseX;
+      const dy = e.clientY - lastMouseY;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+      player.yaw -= dx * sens * 1.4;
+      player.pitch = Math.max(PLAYER_CONFIG.minPitch, Math.min(PLAYER_CONFIG.maxPitch, player.pitch - dy * sens * 1.4));
+      syncCameraPose();
+    }
+  };
+
+  const onWindowKeyDown = e => {
+    if (!active) return;
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) return;
+    if (settingsModal?.isOpen()) {
+      if (e.code === 'Escape') settingsModal.hide();
+      return;
+    }
+
+    audio.unlock();
+    const kb = settings.keyBindings;
+    if (e.code === kb.interact || e.code === 'KeyF') {
+      e.preventDefault();
+      if (aimedTarget) triggerInteraction(aimedTarget);
+      return;
+    }
+    if (e.code === kb.unstuck) {
+      e.preventDefault();
+      recoverToSafeSpawn();
+      return;
+    }
+    if (e.code === 'Escape' && pointerLocked) {
+      exitPointerLockSafe();
+      return;
+    }
+    keys.add(e.code);
+  };
+
+  const onWindowKeyUp = e => {
+    keys.delete(e.code);
+  };
+
+  const onBlurOrHidden = () => {
+    clearInputs();
+    if (document.hidden) {
+      exitPointerLockSafe();
+      audio.setActive(false);
+    }
+  };
+
+  document.addEventListener('pointerlockchange', onPointerLockChange);
+  canvas.addEventListener('mousedown', onCanvasMouseDown);
+  window.addEventListener('mouseup', onWindowMouseUp);
+  window.addEventListener('mousemove', onWindowMouseMove);
+  window.addEventListener('keydown', onWindowKeyDown);
+  window.addEventListener('keyup', onWindowKeyUp);
+  window.addEventListener('blur', onBlurOrHidden);
+  document.addEventListener('visibilitychange', onBlurOrHidden);
 
   function resize() {
+    if (!renderer) return;
     const rect = canvas.parentElement?.getBoundingClientRect();
-    if (!rect) return;
-    // 描画負荷最適化: 横幅上限1440pxで過度なピクセルフィルを防止
-    canvas.width = Math.max(480, Math.min(1440, Math.floor(rect.width)));
-    canvas.height = Math.max(300, Math.min(900, Math.floor(rect.height)));
-    markDirty();
+    if (!rect || rect.width < 10 || rect.height < 10) return;
+    const cssW = Math.max(320, Math.floor(rect.width));
+    const cssH = Math.max(220, Math.floor(rect.height));
+    const dpr = Math.min(2, window.devicePixelRatio || 1) * settings.resolutionScale;
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(cssW, cssH, false);
+    camera.aspect = cssW / cssH;
+    camera.updateProjectionMatrix();
   }
   window.addEventListener('resize', resize);
-  resize();
 
-  let prev = performance.now();
+  // 初期姿勢＆サイズ設定
+  syncCameraPose();
+  resize();
+  updateLockBanner();
+
+  let prevNow = performance.now();
   function loop(now) {
-    const dt = Math.min(0.05, (now - prev) / 1000);
-    prev = now;
-    if (active) {
-      const moved = stepMovement(dt);
-      const periodicRefresh = now - lastRenderTime >= 450;
-      if (moved || dirty || periodicRefresh) {
-        renderFrame();
-      } else {
+    if (disposed) return;
+    rafId = requestAnimationFrame(loop);
+    if (!active || !renderer) return;
+
+    // フレームレート上限（30 / 60 / 無制限）
+    if (settings.maxFps > 0) {
+      const minInterval = 1000 / settings.maxFps - 1.5;
+      if (now - lastFramePresented < minInterval) {
         frameStats.idleSkips += 1;
-      }
-      const cur = getCurrentFacility();
-      if (cur.id !== lastRoomId) {
-        lastRoomId = cur.id;
-        if (onRoomChange) onRoomChange(cur);
+        return;
       }
     }
-    requestAnimationFrame(loop);
+    lastFramePresented = now;
+
+    const dt = Math.min(0.05, Math.max(0.001, (now - prevNow) / 1000));
+    prevNow = now;
+    const elapsed = now * 0.001;
+    const t0 = performance.now();
+
+    const status = getStatus ? getStatus() : { objectiveRoomId: 'player_desk', hasFault: false, summary: '' };
+    stepMovement(dt);
+    env?.update(dt, elapsed, status);
+    npcSystem?.update(dt, elapsed, player, status, talkingNpcId);
+    updateAimedTarget();
+    audio.updateSpatial(player.x, player.z);
+
+    renderer.render(scene, camera);
+
+    const frameMs = performance.now() - t0;
+    frameStats.framesRendered += 1;
+    frameStats.lastFrameMs = +frameMs.toFixed(2);
+    frameStats.avgFrameMs = frameStats.framesRendered === 1
+      ? frameStats.lastFrameMs
+      : +(frameStats.avgFrameMs * 0.92 + frameMs * 0.08).toFixed(2);
+    frameStats.drawCalls = renderer.info?.render?.calls ?? 0;
+    frameStats.triangles = renderer.info?.render?.triangles ?? 0;
+
+    fpsWindowCount += 1;
+    if (now - fpsWindowStart >= 500) {
+      frameStats.fps = Math.round((fpsWindowCount * 1000) / (now - fpsWindowStart));
+      fpsWindowCount = 0;
+      fpsWindowStart = now;
+    }
+
+    const cur = getCurrentFacility();
+    if (cur.id !== lastRoomId) {
+      lastRoomId = cur.id;
+      onRoomChange?.(cur);
+    }
   }
-  requestAnimationFrame(loop);
+  rafId = requestAnimationFrame(loop);
+
+  function setActive(v) {
+    active = Boolean(v);
+    if (!active) {
+      clearInputs();
+      exitPointerLockSafe();
+      settingsModal?.hide();
+      audio.setActive(false);
+      renderInteractPrompt(null);
+    } else {
+      talkingNpcId = null;
+      pcTransition = null;
+      syncCameraPose();
+      resize();
+      prevNow = performance.now();
+      audio.setActive(true);
+      updateLockBanner();
+    }
+  }
+
+  function dispose() {
+    disposed = true;
+    cancelAnimationFrame(rafId);
+    exitPointerLockSafe();
+    document.removeEventListener('pointerlockchange', onPointerLockChange);
+    canvas.removeEventListener('mousedown', onCanvasMouseDown);
+    window.removeEventListener('mouseup', onWindowMouseUp);
+    window.removeEventListener('mousemove', onWindowMouseMove);
+    window.removeEventListener('keydown', onWindowKeyDown);
+    window.removeEventListener('keyup', onWindowKeyUp);
+    window.removeEventListener('blur', onBlurOrHidden);
+    document.removeEventListener('visibilitychange', onBlurOrHidden);
+    window.removeEventListener('resize', resize);
+    settingsModal?.dispose();
+    crosshairEl?.remove();
+    promptEl?.remove();
+    lockHintEl?.remove();
+    npcSystem?.dispose();
+    env?.dispose();
+    textures?.dispose();
+    audio.dispose();
+    renderer?.dispose();
+  }
 
   return {
-    setActive: v => { active = v; if (!v) keys.clear(); if (v) { resize(); markDirty(); } },
+    setActive,
     teleportToFacility,
+    recoverToSafeSpawn,
     getCurrentFacility,
     updateSettings,
-    getSettings: () => ({ ...settings }),
-    getPlayerPose: () => ({ x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch }),
+    getSettings: () => ({ ...settings, keyBindings: { ...settings.keyBindings } }),
+    openSettings: () => { exitPointerLockSafe(); settingsModal?.show(); },
+    closeSettings: () => settingsModal?.hide(),
+    getPlayerPose: () => ({ x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch }),
+    setPlayerPose: ({ x, z, yaw, pitch } = {}) => {
+      if (Number.isFinite(x)) player.x = x;
+      if (Number.isFinite(z)) player.z = z;
+      if (Number.isFinite(yaw)) player.yaw = yaw;
+      if (Number.isFinite(pitch)) player.pitch = Math.max(PLAYER_CONFIG.minPitch, Math.min(PLAYER_CONFIG.maxPitch, pitch));
+      syncCameraPose();
+    },
+    getAimedTarget: () => (aimedTarget ? { ...aimedTarget } : null),
+    interactWithAimed: () => (aimedTarget ? triggerInteraction(aimedTarget) : false),
+    toggleDoor: id => {
+      const res = env?.toggleDoor(id);
+      if (res !== null && res !== undefined) audio.playDoor(res);
+      return res;
+    },
+    getNpcStates: () => npcSystem?.getNpcStates() || [],
     getFrameStats: () => ({ ...frameStats }),
+    playKeySound: () => audio.playKeyClick(),
+    playClickSound: () => audio.playMouseClick(),
     resize,
+    dispose,
   };
 }
