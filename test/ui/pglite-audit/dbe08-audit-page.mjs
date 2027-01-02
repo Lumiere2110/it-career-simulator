@@ -1,6 +1,9 @@
 function request(worker, job, args = [], timeout = 15000) {
   return new Promise((resolve, reject) => {
-    let timer = setTimeout(() => finish(new Error('Worker request timeout')), timeout);
+    let timer = setTimeout(() => {
+      worker.terminate();
+      finish(new Error('Worker request timeout'));
+    }, timeout);
     let forceStarted;
     const finish = (error, result) => {
       clearTimeout(timer);

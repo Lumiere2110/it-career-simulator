@@ -1,14 +1,17 @@
-import { PGlite } from '/vendor/index.js';
+const limitPages = 4096;
+const memories = [];
 
 const allocations = [];
 const NativeMemory = WebAssembly.Memory;
 WebAssembly.Memory = class ObservedMemory extends NativeMemory {
   constructor(descriptor) {
-    super(descriptor);
-    allocations.push({ initial: descriptor.initial, maximum: descriptor.maximum });
+    super({ ...descriptor, maximum: Math.min(descriptor.maximum ?? limitPages, limitPages) });
+    memories.push(this);
+    allocations.push({ initial: descriptor.initial, maximum: Math.min(descriptor.maximum ?? limitPages, limitPages) });
   }
 };
 
+const pglite = import('/vendor/index.js');
 let db;
 async function permissionProbe() {
   await db.exec(`CREATE TABLE orders (id int, amount int);
@@ -29,8 +32,14 @@ async function permissionProbe() {
 
 const jobs = {
   async start() {
+    const { PGlite } = await pglite;
     db = await PGlite.create({ dataDir: 'memory://', initialMemory: 128 * 1024 * 1024 });
-    return { allocations, sharedOriginStorageApi: typeof indexedDB === 'object' };
+    const growthRejected = memories.map(memory => {
+      try { memory.grow(limitPages + 1 - memory.buffer.byteLength / 65536); return false; }
+      catch (error) { return error instanceof RangeError; }
+    });
+    const storage = await indexedDB.databases();
+    return { allocations, growthRejected, gameCanaryVisible: storage.some(item => item.name === 'game-save-audit') };
   },
   permissions: permissionProbe,
   async external(url) {
