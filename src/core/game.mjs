@@ -23,11 +23,29 @@ export function scopedTasks(state, pack) {
     (task.role === null || task.role === state.role));
 }
 
+export function missingPrerequisites(state, task) {
+  const prerequisites = (state.trainingTrack === 'career' && task.careerPrerequisites) ||
+    (state.trainingTrack === 'integrated' && task.integratedPrerequisites) ||
+    (state.trainingTrack === 'legacy' && task.legacyPrerequisites) || task.prerequisites;
+  return prerequisites.filter(id => state.attempts[id]?.status !== 'approved');
+}
+
+export function phaseProgress(state, pack) {
+  const tasks = scopedTasks(state, pack);
+  const pending = tasks.filter(task => state.attempts[task.id]?.status !== 'approved');
+  const needsRole = state.phase === 'placement' && !state.role;
+  return {
+    total: tasks.length,
+    pending,
+    needsRole,
+    canAdvance: state.phase !== 'work' && !needsRole && pending.length === 0,
+  };
+}
+
 export function available(state, task, pack) {
   return scopedTasks(state, pack).includes(task) &&
-    (state.mode === 'technical' || Object.hasOwn(state.attempts, task.id) || ((state.trainingTrack === 'career' && task.careerPrerequisites) ||
-      (state.trainingTrack === 'integrated' && task.integratedPrerequisites) ||
-      (state.trainingTrack === 'legacy' && task.legacyPrerequisites) || task.prerequisites).every(id => state.attempts[id]?.status === 'approved'));
+    (state.mode === 'technical' || Object.hasOwn(state.attempts, task.id) ||
+      missingPrerequisites(state, task).length === 0);
 }
 
 export function dispatch(state, action, pack) {
@@ -42,8 +60,7 @@ export function dispatch(state, action, pack) {
   let data;
   if (action.type === 'advance') {
     const phaseIndex = phases.indexOf(state.phase);
-    if (phaseIndex === phases.length - 1 || (state.phase === 'placement' && !state.role) ||
-      !scopedTasks(state, pack).every(item => state.attempts[item.id]?.status === 'approved')) {
+    if (!phaseProgress(state, pack).canAdvance) {
       return error('PHASE_LOCKED');
     }
     next.phase = phases[phaseIndex + 1];
