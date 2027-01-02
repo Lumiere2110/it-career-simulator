@@ -14,6 +14,7 @@ import { available, checkWorkspace, createGame, curriculumFor, dispatch, missing
 import { createEditor } from './src/core/code-editor.mjs';
 import { messagesOf } from './src/core/messages.mjs';
 import { createSqlDesk } from './src/core/sql-desk.mjs';
+import { createLibrary } from './src/core/library-view.mjs';
 import { createSaveStore } from './src/core/save-store.mjs';
 import { createStudyView } from './src/core/study-view.mjs';
 import { createWorkbench } from './src/core/workbench.mjs';
@@ -35,6 +36,7 @@ let freeSql = false;        // 注意に同意したか
 let practiceDraft;
 let selectedSlot = '1';
 let slotInfo = new Map();
+let library; // 技術資料と用語集
 const talk = { catalog: null }; // 3D オフィスの会話の文
 const shell = createOfficeShell({
   root, getContext: () => ({
@@ -255,7 +257,7 @@ function studyActions(task, lesson) {
     render();
   };
   return {
-    table, practise,
+    table, glossary: term => { library.look(term); shell.reveal('docs'); }, practise,
     study: page => update('study', { taskId: task.id, page }),
     reflect: answer => update('reflect', { taskId: task.id, answer }),
     editor: (parent, options) => createEditor(parent, { node, button, tools: false, ...options }),
@@ -437,7 +439,7 @@ function renderWorkspace() {
   }
   renderMail(panel(root, 'mail'));
   const task = tasks.find(item => item.id === selectedTask);
-  if (!task) return;
+  if (!task) { library?.render(panel(root, 'docs')); return; }
   renderTask(task);
 }
 
@@ -536,6 +538,7 @@ function renderTask(task) {
   const docs = panel(area, 'docs');
   node(docs, 'h3', '業務の説明');
   node(docs, 'p', task.instructions).className = 'report-brief';
+  library?.render(docs, task);
   const act = (type, extra) => update(type, { taskId: task.id, ...extra });
   const attempt = state.attempts[task.id];
   if (!available(state, task, pack)) {
@@ -808,6 +811,12 @@ try {
     variants,
   }));
   catalog = addPracticalCurriculum(addProgrammerRevision(addAdvancedDbe(addTrialCurriculum(integrated, trial, dbeEngine), records, dbeEngine), programmer), { records, engine: dbeEngine });
+  library = createLibrary({
+    node, button, engine: dbeEngine, table,
+    // 今の段階と職種の業務だけを開ける。ほかの業務は名前だけを見せる。
+    taskInfo: id => ({ title: catalog.practical.tasks.find(item => item.id === id).title, open: Boolean(state) && scopedTasks(state, pack).some(item => item.id === id) }),
+    openTask: id => { selectedTask = id; render(); shell.reveal('tasks'); },
+  });
   pack = catalog;
   await refreshSlots().catch(() => { status.textContent = 'このブラウザーでは保存できません（プライベートウィンドウなど）。進行は、ファイルに書き出して残せます。'; });
   loadNpcDialogueCatalog().then(found => { talk.catalog = found; });

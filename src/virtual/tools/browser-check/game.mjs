@@ -1,10 +1,15 @@
-// 使い方: node src/virtual/tools/browser-check/game.mjs "<ブラウザーの実行ファイル>"
+// 使い方: node src/virtual/tools/browser-check/game.mjs "<ブラウザーの実行ファイル>" [all | start | database | programmer | network]
+// 部分を分けると、同時に動かせる。start 以外は、共通研修を終えた保存データから始める。
 // ゲーム本体の画面で、新規ゲームから CT-01〜08 を順番に合格まで進める。操作は game-screen.mjs にある。
 // 配信は本物の serve.mjs を使い、配信の許可リストと CSP もそのまま確かめる。足すのは、操作用のスクリプトと結果の受け取りだけ。
 import { readFileSync } from 'node:fs';
 import { createServer, Server } from 'node:http';
 import { answers } from './answers.mjs';
 import { launch } from './launch.mjs';
+import { PARTS, seed } from './seeds.mjs';
+
+const part = process.argv[3] ?? 'all';
+if (part !== 'all' && !PARTS.includes(part)) throw new Error(`部分は all か ${PARTS.join('、')} です。`);
 
 // serve.mjs はポートが決まっている。遊んでいる最中のゲームとぶつからないよう、空いているポートに替える。
 const { listen } = Server.prototype;
@@ -15,6 +20,7 @@ const game = await new Promise((resolve, reject) => {
 const [serve] = game.listeners('request');
 
 const script = readFileSync(new URL('game-screen.mjs', import.meta.url));
+const start = JSON.stringify({ part, save: await seed(part) });
 const solved = JSON.stringify(await answers());
 let finish;
 const finished = new Promise(resolve => { finish = resolve; });
@@ -22,6 +28,7 @@ const missing = new Set();
 const server = createServer((request, response) => {
   if (request.url === '/check/game-screen.mjs') return response.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' }).end(script);
   if (request.url === '/check/answers.json') return response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(solved);
+  if (request.url === '/check/part.json') return response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(start);
   if (request.url === '/check/report' && request.method === 'POST') {
     const chunks = [];
     return request.on('data', chunk => chunks.push(chunk)).on('end', () => { response.writeHead(204).end(); finish(JSON.parse(Buffer.concat(chunks))); });
