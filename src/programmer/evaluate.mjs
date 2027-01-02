@@ -39,9 +39,11 @@ export function evaluateWorkspace(task, text, cases) {
   try {
     const results = cases.map(item => ({
       id: item.id, public: item.public, passed: equalJson(rule.kind === 'career-rule' ? runCareerRule(rule, item.input, task.allowedOperations) : executeRule(rule, item.input), item.expected),
+      feedback: item.feedback,
     }));
+    const comments = [...new Set(results.filter(item => !item.passed && item.feedback).map(item => item.feedback))];
     return {
-      passed: results.every(item => item.passed), code: 'EVALUATED',
+      passed: results.every(item => item.passed), code: 'EVALUATED', ...(comments.length && { comments }),
       cases: results.filter(item => item.public).map(({ id, passed }) => ({ id, passed })),
       hiddenFailures: results.filter(item => !item.public && !item.passed).length,
     };

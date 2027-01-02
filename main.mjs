@@ -1,5 +1,5 @@
 import { addAdvancedDbe, advancedDbeIds } from './src/core/advanced-dbe.mjs';
-import { addTrialCurriculum } from './src/core/trial-curriculum.mjs';
+import { addProgrammerRevision, addTrialCurriculum } from './src/core/trial-curriculum.mjs';
 import { createOfficeShell } from './src/ui/career-shell.mjs';
 import { addNetworkCareer } from './src/core/network-career.mjs';
 import { createWasmEngine } from './src/virtual/db/engine-wasm.mjs';
@@ -7,11 +7,12 @@ import { dbeIds, planFields, plannedSql } from './src/core/dbe-plans.mjs';
 import { createIntegratedPack, integratedIds } from './src/core/virtual-pack.mjs';
 import { createSqlJsEngine } from './src/virtual/db/engine-sqljs.mjs';
 import { unifiedDiff } from './src/virtual/textdiff.mjs';
-import { available, checkWorkspace, createGame, dispatch, missingPrerequisites, phaseProgress, restore, scopedTasks, serialize } from './src/core/game.mjs';
+import { available, checkWorkspace, createGame, curriculumFor, dispatch, missingPrerequisites, phaseProgress, restore, scopedTasks, serialize } from './src/core/game.mjs';
 
 const root = document.querySelector('#app');
 const status = document.querySelector('#status');
 const stages = { onboarding: '入社', common: '共通研修', placement: '配属', specialty: '専門研修', work: '実務' };
+let catalog;
 let pack;
 let state;
 let selectedTask;
@@ -160,15 +161,16 @@ function renderWorkspace() {
   slots.value = selectedSlot;
   slots.onchange = () => { selectedSlot = slots.value; };
   button(saves, '新規ゲーム', () => {
-    state = createGame({ mode: 'player', pack }); selectedTask = undefined; shell.start(); render();
+    state = createGame({ mode: 'player', pack: catalog }); pack = curriculumFor(state, catalog); selectedTask = undefined; shell.start(); render();
   });
   button(saves, '技術検証を開始', () => {
-    state = createGame({ mode: 'technical', pack }); selectedTask = undefined; shell.start(); render();
+    state = createGame({ mode: 'technical', pack: catalog }); pack = curriculumFor(state, catalog); selectedTask = undefined; shell.start(); render();
   });
   button(saves, '読み込む', withSave(async () => {
     const { data, layout } = await slot('readonly');
     if (data === undefined) { status.textContent = '空のスロットです。'; return; }
-    state = restore(data, pack);
+    state = restore(data, catalog);
+    pack = curriculumFor(state, catalog);
     shell.load(layout);
     selectedTask = undefined;
     status.textContent = '読み込みました。';
@@ -523,15 +525,17 @@ try {
   const wasmResponse = await fetch('/src/virtual/db/vendor/sqlite3.wasm');
   if (!wasmResponse.ok) throw new Error('データベースを初期化できませんでした。');
   const dbeEngine = await createWasmEngine({ wasm: await wasmResponse.arrayBuffer(), now: () => performance.now() });
-  const [variants, trial] = await Promise.all([
+  const [variants, trial, programmer] = await Promise.all([
     loadJson('/fixtures/dbe-variants.json', 'データベースの教材を読み込めませんでした。'),
     loadJson('/fixtures/trial-lessons.json', '試験版教材を読み込めませんでした。'),
+    loadJson('/fixtures/programmer-curriculum.json', 'プログラマー教材を読み込めませんでした。'),
   ]);
   const integrated = addNetworkCareer(createIntegratedPack(base, lessons, network, records, createSqlJsEngine(sql), {
     dbeEngine,
     variants,
   }));
-  pack = addAdvancedDbe(addTrialCurriculum(integrated, trial, dbeEngine), records, dbeEngine);
+  catalog = addProgrammerRevision(addAdvancedDbe(addTrialCurriculum(integrated, trial, dbeEngine), records, dbeEngine), programmer);
+  pack = catalog;
   render();
 } catch (error) {
   status.textContent = error.message;
