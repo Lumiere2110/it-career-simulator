@@ -55,7 +55,7 @@ const { code, data, subject, state } = adapter.command(state, line);
 - チケット、障害、変更: `ticketView`、`incidentView`、`changeView`。正解は含まない。
 - 仕様書、進め方、確認の観点、成果物の種類: `briefOf(task)`（`training/briefs.mjs`）。成果物の一覧と書き漏れ: `artifactsView(state)`（`business/artifacts.mjs`）。
 - 誤りの種類: 評価結果の `diagnosis`。`suspects` は推測なので「〜かもしれません」と見せる。
-- 障害報告の画面には、「再調査に戻す」ボタン（`{ type: 'incident.reopen' }`）が要る。解決や終了の後に指摘を受けたとき、これがないと直せない。書いた内容は残る。
+- 障害報告の画面には、「再調査に戻す」ボタン（`{ type: 'incident.reopen' }`）が要る。解決や終了の後に指摘を受けたとき、これがないと直せない。書いた内容は残る。確認専用の小さな画面 `tools/browser-check/records-screen.mjs` が、入力、選択、ボタンだけで合格まで進む例になる。
 - CI/CD: `delivery.overview(state)`。工程の結果、リリース、各環境の今の版。
 
 `cases` と `solution` は表示しない。
