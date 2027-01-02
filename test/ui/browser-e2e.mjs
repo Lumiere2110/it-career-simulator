@@ -6,6 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { runProductionOfficeContract } from './office-production-contract.mjs';
 import { createPreviewServer } from '../../src/ui/serve-preview.mjs';
 
 function findBrowser() {
@@ -326,6 +327,7 @@ async function main() {
     await cdp.screenshot(shot('chrome-04-small-800x600.png'));
     assert.deepEqual(errors, [], `Chrome errors: ${errors.join('; ')}`);
 
+    await runProductionOfficeContract({ navigate: url => cdp.send('Page.navigate', { url }), evaluate: cdp.evalJs });
     console.log('CHROME_BROWSER_E2E_PASS:', JSON.stringify({
       browser: path.basename(bin),
       bootMs,

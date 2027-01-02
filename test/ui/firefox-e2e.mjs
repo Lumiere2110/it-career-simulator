@@ -6,6 +6,7 @@ import os from 'node:os';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { runProductionOfficeContract } from './office-production-contract.mjs';
 import { createPreviewServer } from '../../src/ui/serve-preview.mjs';
 
 function findFirefox() {
@@ -230,6 +231,7 @@ async function main() {
       .map(e => e.params.text);
     assert.deepEqual(ffErrors, [], `Firefox console errors: ${ffErrors.join('; ')}`);
 
+    await runProductionOfficeContract({ navigate: url => bidi.send('browsingContext.navigate', { context: ctx, url, wait: 'complete' }), evaluate: expr => bidi.evalJs(ctx, expr) });
     console.log('FIREFOX_BROWSER_E2E_PASS:', JSON.stringify({
       browser: 'firefox.exe',
       protocol: 'WebDriver BiDi',
