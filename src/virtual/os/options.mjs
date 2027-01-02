@@ -1,4 +1,5 @@
 // コマンドの共通部品: オプションの解析、入力の読み取り、エラーの表示。
+import { charge, LimitFault, MAX_TEXT } from './budget.mjs';
 import { readFile } from '../fs.mjs';
 import { messageOf } from './shell.mjs';
 
@@ -46,12 +47,14 @@ export function takeInput(io) {
 }
 
 // 指定したファイル（なければ標準入力）を順に読む。読めないものは知らせて、残りを続ける。
+// 読んだ文字は、並べ替えや要約の計算でも使うので、多めに数える。
 export function inputs({ state }, io, name, paths) {
   let code = 0;
   const files = [];
   for (const path of paths.length ? paths : ['-']) {
-    if (path === '-') { files.push({ name: '-', text: takeInput(io) }); continue; }
+    if (path === '-') { files.push({ name: '-', text: takeInput(io) }); charge(files.at(-1).text.length * 10); continue; }
     const found = readFile(state, path);
+    if (found.code === 'OK') charge((found.node.text?.length ?? 0) * 10);
     if (found.code === 'OK') files.push({ name: path, path: found.path, text: found.node.text, node: found.node });
     else { io.err.write(`${name}: ${path}: ${messageOf(found.code)}\n`); code = 1; }
   }
@@ -96,6 +99,8 @@ export function formatText(format, args, { repeat = true } = {}) {
       }
       const length = [...text].length;
       if (length >= size) return text;
+      if (size > MAX_TEXT) throw new LimitFault('text');
+      charge(size);
       const space = ' '.repeat(size - length);
       if (flags.includes('-')) return text + space;
       if (flags.includes('0') && !'sbc'.includes(kind)) return text.replace(/^([-+ ]?)/, '$1' + '0'.repeat(size - length));

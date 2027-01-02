@@ -4,18 +4,18 @@ import { PEOPLE, dayOf, feedback as fb, insert, pad } from '../kit.mjs';
 const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 const KINDS = ['sample', 'edge', 'other'];
 // checks(setup) は、どのデータでも行う確認。見本だけを公開する。
-const change = ({ data, answer, checks, after }) => ({
+export const change = ({ data, answer, checks, after }) => ({
   answer,
   cases: KINDS.map((kind, i) => {
     const setup = data(kind);
     return { id: kind, visible: i === 0, setup, errorHint: '見本にない値や、行が1件もない場合でも動くか確かめてください。', ...(after && { sequence: [{ step: 'main' }, ...after] }), checks: checks(setup, kind) };
   }),
 });
-const script = (answer, after = []) => [answer, ...after.map(item => item.sql ?? answer)].join('\n');
-const sameState = (setup, answer, feedback, extra = {}) => ({ type: 'state_like', setup, reference: answer, feedback, ...extra });
-const sameRows = (setup, answer, sql, feedback, options = {}) => ({ type: 'select_like', setup, reference: answer, sql, feedback, options });
-const UNCHANGED = { type: 'changes', changes: [], allowNewTables: true, feedback: fb('元の表', '変えない決まりの表の中身が変わっています。', '依頼の前と同じデータ', '元の表は読むだけにして、新しい表や VIEW を作ってください。') };
-const probe = (id, sql, expect, given) => ({ id, sql, expect: [expect].flat(), ...(given && { given }) });
+export const script = (answer, after = []) => [answer, ...after.map(item => item.sql ?? answer)].join('\n');
+export const sameState = (setup, answer, feedback, extra = {}) => ({ type: 'state_like', setup, reference: answer, feedback, ...extra });
+export const sameRows = (setup, answer, sql, feedback, options = {}) => ({ type: 'select_like', setup, reference: answer, sql, feedback, options });
+export const UNCHANGED = { type: 'changes', changes: [], allowNewTables: true, feedback: fb('元の表', '変えない決まりの表の中身が変わっています。', '依頼の前と同じデータ', '元の表は読むだけにして、新しい表や VIEW を作ってください。') };
+export const probe = (id, sql, expect, given) => ({ id, sql, expect: [expect].flat(), ...(given && { given }) });
 
 export const CHANGES = [
   {

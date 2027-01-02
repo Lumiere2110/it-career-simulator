@@ -505,6 +505,7 @@ function systemctl(ctx, args, io) {
     else if (verb === 'is-enabled') { if (!quiet) io.out.write(unit.enabled ? 'enabled\n' : 'disabled\n'); if (!unit.enabled) code = 1; }
     else {
       record(state, verb, name);
+      if (now && (verb === 'enable' || verb === 'disable')) record(state, verb === 'enable' ? 'start' : 'stop', name); // --now は、起動・停止も行う
       if (verb === 'start') { warn(); start(); } else if (verb === 'stop') machine.stopUnit(name);
       else if (verb === 'restart' || (verb === 'try-restart' && unit.active === 'active')) { warn(); machine.stopUnit(name); start(); } else if (verb === 'reload') {
         // この環境のプログラムは、再読み込み（reload）では設定を読み直さない。

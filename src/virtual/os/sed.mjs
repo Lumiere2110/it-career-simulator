@@ -1,4 +1,5 @@
 // sed の部分集合。命令 s y d p q a i c = n と { }、範囲、! に対応する。保持領域（h g x）と分岐（b t）はない。
+import { charge } from './budget.mjs';
 import { resolvePath, writeFile } from '../fs.mjs';
 import { complain, inputs, options, usage } from './options.mjs';
 import { compile, replaceAll } from './regex.mjs';
@@ -116,6 +117,7 @@ export function runSed(program, text, { quiet = false, budget = { steps: 0 } } =
     const run = list => {
       for (const command of list) {
         if ((budget.steps += 1) > STEPS) throw new Error('処理の量が多すぎます');
+        charge(50 + space.length);
         if (selected(command) === Boolean(command.not)) continue;
         const { name } = command;
         if (name === '{') { if (run(command.block) === false) return false; }

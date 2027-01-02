@@ -16,7 +16,8 @@ import { asUser, createMachine, holds, LIMIT, loadUnit, unitNames } from './mach
 import { DIFFERENCES, MANUAL } from './manual.mjs';
 import { compile } from './regex.mjs';
 import { awk } from './awk.mjs';
-import { createShell, LimitFault, SHELL_LIMITS } from './shell.mjs';
+import { LimitFault } from './budget.mjs';
+import { createShell, SHELL_LIMITS } from './shell.mjs';
 import { sed } from './sed.mjs';
 import { loginVars, systemTools } from './system-tools.mjs';
 import { textTools } from './text-tools.mjs';
