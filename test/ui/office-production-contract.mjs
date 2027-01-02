@@ -87,6 +87,16 @@ async function playOffice(evaluate, input) {
     await delay(50);
   }
   assert.equal(await evaluate('document.pointerLockElement === null'), true);
+  await evaluate('document.querySelector("[data-go-fac=player_desk]").click()');
+  await delay(450);
+  await input.key('e');
+  for (let attempt = 0; attempt < 30; attempt++) {
+    if (await evaluate('!document.querySelector("#desktop-view").classList.contains("hidden")')) break;
+    await delay(50);
+  }
+  assert.equal(await evaluate('!document.querySelector("#desktop-view").classList.contains("hidden")'), true);
+  await evaluate('document.querySelector("#desktop-to-office").click()');
+  assert.equal(await evaluate('document.activeElement.id'), 'office-canvas');
 }
 
 export async function runProductionOfficeContract({ navigate, evaluate, preload, input }) {

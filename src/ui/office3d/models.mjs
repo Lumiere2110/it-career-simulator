@@ -2,8 +2,10 @@
 import * as THREE from '../vendor/three.module.min.mjs';
 import { OFFICE_DOORS, OFFICE_FACILITIES, OFFICE_WALLS } from './config.mjs';
 
+const geometryByMaterial = new WeakMap();
+
 function createMaterialLibrary(textures) {
-  return {
+  const materials = {
     carpet: new THREE.MeshStandardMaterial({ map: textures.carpet, roughness: 0.9, metalness: 0.02 }),
     techFloor: new THREE.MeshStandardMaterial({ map: textures.techFloor, roughness: 0.55, metalness: 0.12 }),
     wall: new THREE.MeshStandardMaterial({ map: textures.wallTex, roughness: 0.85, metalness: 0.0 }),
@@ -42,25 +44,22 @@ function createMaterialLibrary(textures) {
     ledAmber: new THREE.MeshBasicMaterial({ color: 0xf59e0b }),
     ledRed: new THREE.MeshBasicMaterial({ color: 0xef4444 }),
   };
+  // Sharing belongs to one environment, so disposing it cannot affect another.
+  const geometries = new Map();
+  for (const material of Object.values(materials)) geometryByMaterial.set(material, geometries);
+  return materials;
 }
 
-// Materials are owned by a single office environment. Equal boxes built with
-// the same material can share immutable vertices and the corresponding GPU buffers.
-const boxGeometryByMaterial = new WeakMap();
-
-function boxGeometry(material, width, height, depth) {
-  let sizes = boxGeometryByMaterial.get(material);
-  if (!sizes) {
-    sizes = new Map();
-    boxGeometryByMaterial.set(material, sizes);
-  }
-  const size = `${width}/${height}/${depth}`;
-  if (!sizes.has(size)) sizes.set(size, new THREE.BoxGeometry(width, height, depth));
-  return sizes.get(size);
+function sharedGeometry(material, Shape, ...dimensions) {
+  const geometries = geometryByMaterial.get(material);
+  if (!geometries) return new Shape(...dimensions);
+  const key = Shape.name + '/' + dimensions.join('/');
+  if (!geometries.has(key)) geometries.set(key, new Shape(...dimensions));
+  return geometries.get(key);
 }
 
 function addBox(parent, w, h, d, mat, x = 0, y = 0, z = 0, cast = true, recv = true) {
-  const mesh = new THREE.Mesh(boxGeometry(mat, w, h, d), mat);
+  const mesh = new THREE.Mesh(sharedGeometry(mat, THREE.BoxGeometry, w, h, d), mat);
   mesh.position.set(x, y, z);
   mesh.castShadow = cast;
   mesh.receiveShadow = recv;
@@ -81,16 +80,16 @@ function buildOfficeChair(mats, x, z, rotY = 0) {
   g.position.set(x, 0, z);
   g.rotation.y = rotY;
   // 5本脚キャスターベース
-  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 0.38, 10), mats.steelDark);
+  const col = new THREE.Mesh(sharedGeometry(mats.steelDark, THREE.CylinderGeometry, 0.032, 0.038, 0.38, 10), mats.steelDark);
   col.position.y = 0.25;
   g.add(col);
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2;
-    const leg = new THREE.Mesh(boxGeometry(mats.steelDark, 0.28, 0.032, 0.04), mats.steelDark);
+    const leg = new THREE.Mesh(sharedGeometry(mats.steelDark, THREE.BoxGeometry, 0.28, 0.032, 0.04), mats.steelDark);
     leg.position.set(Math.cos(a) * 0.14, 0.06, Math.sin(a) * 0.14);
     leg.rotation.y = -a;
     g.add(leg);
-    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.03, 8), mats.plasticDark);
+    const wheel = new THREE.Mesh(sharedGeometry(mats.plasticDark, THREE.CylinderGeometry, 0.025, 0.025, 0.03, 8), mats.plasticDark);
     wheel.rotation.x = Math.PI / 2;
     wheel.position.set(Math.cos(a) * 0.26, 0.025, Math.sin(a) * 0.26);
     g.add(wheel);
@@ -122,7 +121,7 @@ function buildWorkstationProps(mats, parent, { dualMonitor = true, withPhone = t
     addBox(mon, 0.16, 0.018, 0.22, mats.steelDark, 0, 0.009, 0, false);
     addBox(mon, 0.03, 0.22, 0.04, mats.steelDark, -0.03, 0.12, 0, false);
     addBox(mon, 0.035, 0.34, 0.54, mats.plasticDark, 0, 0.34, 0, true, false);
-    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.3), mats.screenGlow);
+    const screen = new THREE.Mesh(sharedGeometry(mats.screenGlow, THREE.PlaneGeometry, 0.5, 0.3), mats.screenGlow);
     screen.rotation.y = Math.PI / 2;
     screen.position.set(0.019, 0.34, 0);
     mon.add(screen);
