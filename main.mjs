@@ -6,7 +6,8 @@ import { createWasmEngine } from './src/virtual/db/engine-wasm.mjs';
 import { dbeIds, planFields, plannedSql } from './src/core/dbe-plans.mjs';
 import { createIntegratedPack, integratedIds } from './src/core/virtual-pack.mjs';
 import { createSqlJsEngine } from './src/virtual/db/engine-sqljs.mjs';
-import { available, checkWorkspace, createGame, dispatch, restore, scopedTasks, serialize } from './src/core/game.mjs';
+import { unifiedDiff } from './src/virtual/textdiff.mjs';
+import { available, checkWorkspace, createGame, dispatch, missingPrerequisites, phaseProgress, restore, scopedTasks, serialize } from './src/core/game.mjs';
 
 const root = document.querySelector('#app');
 const status = document.querySelector('#status');
@@ -48,7 +49,9 @@ function button(parent, text, handler) {
 function update(type, extra = {}, redraw = true) {
   const result = dispatch(state, { type, expectedRevision: state.revision, ...extra }, pack);
   state = result.state;
-  status.textContent = result.code === 'OK' ? '' : result.code;
+  status.textContent = result.code === 'OK' ? '' : {
+    PROJECT_INPUT_REQUIRED: 'メールを開き、ほかの職種の担当者から成果物を受け取ってください。',
+  }[result.code] ?? result.code;
   if (redraw) render();
   return result;
 }
@@ -177,14 +180,35 @@ function renderWorkspace() {
   }));
   const flow = node(root, 'section');
   node(flow, 'h2', stages[state.phase]);
+  if (state.mode === 'technical') {
+    node(flow, 'p', '技術検証モード。個別業務の前提条件を省略できます。段階を進むには研修の承認が必要です。');
+  }
+  const progress = phaseProgress(state, pack);
+  if (state.phase === 'onboarding') {
+    node(flow, 'p', '上司「ようこそ。まず共通研修へ進みましょう。最初のファイル整理は、実演を見ながら進めます。」');
+  }
   if (state.phase === 'placement') {
-    for (const role of pack.roles) button(flow, role.name, () => update('selectRole', { role: role.id }));
+    node(flow, 'p', '専門研修と実務で担当する職種を選んでください。');
+    for (const role of pack.roles) {
+      const choice = button(flow, role.name, () => update('selectRole', { role: role.id }));
+      choice.setAttribute('aria-pressed', String(state.role === role.id));
+    }
   }
   const roleName = pack.roles.find(role => role.id === state.role)?.name;
   if (roleName) node(flow, 'p', roleName);
-  if (state.phase !== 'work') button(flow, '次の段階へ', () => {
-    selectedTask = undefined; update('advance');
-  });
+  if (state.phase !== 'work') {
+    if (progress.total) {
+      node(flow, 'p', '承認済み ' + (progress.total - progress.pending.length) + ' / ' + progress.total);
+      const next = progress.pending.find(item => available(state, item, pack));
+      if (next && next.id !== selectedTask) {
+        button(flow, '次に取り組む業務を開く', () => { selectedTask = next.id; render(); });
+      }
+    }
+    const advance = button(flow, '次の段階へ', () => {
+      selectedTask = undefined; update('advance');
+    });
+    advance.disabled = !progress.canAdvance;
+  }
   const tasks = scopedTasks(state, pack);
   if (tasks.length) {
     const list = node(root, 'section');
@@ -224,12 +248,51 @@ function renderWorkspace() {
   node(panel(area, 'docs'), 'p', task.instructions);
   const act = (type, extra) => update(type, { taskId: task.id, ...extra });
   const attempt = state.attempts[task.id];
-  if (!available(state, task, pack)) { node(area, 'p', '前提業務の承認が必要です。'); return; }
-  if (!attempt) { button(area, '開始', () => act('start')); return; }
+  if (!available(state, task, pack)) {
+    const names = missingPrerequisites(state, task).map(id => {
+      const prerequisite = pack.tasks.find(item => item.id === id);
+      return prerequisite ? id + ' ' + prerequisite.title : id;
+    });
+    node(area, 'p', '先に「' + names.join('」「') + '」の承認を受けてください。');
+    return;
+  }
+  if (!attempt) {
+    if (task.id === 'CT-01' && pack.practice.get(task.id)) {
+      node(area, 'p', '上司「実演でコマンドと結果を確認し、誘導練習を終えたら、自分の作業領域で提出用のファイルを整理しましょう。」');
+    }
+    button(area, '開始', () => act('start'));
+    return;
+  }
   const review = panel(area, 'review');
   if (attempt.report) {
     node(review, 'p', '評価 ' + (attempt.report.passed ? '合格' : '要修正') + '・' + attempt.report.code);
     for (const comment of attempt.report.comments ?? []) node(review, 'p', comment);
+    if (!attempt.report.passed) {
+      const publicFailures = (attempt.report.cases ?? []).filter(item => !item.passed);
+      if (publicFailures.length) {
+        node(review, 'p', '公開テストの不合格ケース ' + publicFailures.map(item => item.id).join('、'));
+      }
+      if (attempt.report.code === 'INVALID_JSON') {
+        node(review, 'p', 'JSONの括弧・二重引用符・区切りを確認してから、公開テストを再実行してください。');
+      } else if (attempt.report.code === 'INVALID_RULE') {
+        node(review, 'p', '業務仕様書にある規則の種類と設定項目を確認し、公開テストで動作を確かめてください。');
+      } else if (attempt.report.hiddenFailures > 0) {
+        node(review, 'p', '非公開ケースにも不合格があります。仕様書の境界条件を確認し、公開例以外の入力も想定してください。');
+      }
+    }
+  }
+  if (attempt.submissions && !pack.workspace.get(task.id)) {
+    button(review, '提出時との差分を表示', () => {
+      const current = state.attempts[task.id];
+      const submitted = number => state.artifacts.find(artifact => artifact.id === task.id + '-' + number)?.data;
+      const last = submitted(current.submissions);
+      const before = current.workspace === last && current.submissions > 1 ? submitted(current.submissions - 1) : last;
+      if (before === undefined) output.textContent = '比較できる提出物がありません。';
+      else if (before === current.workspace) output.textContent = '変更はありません。';
+      else output.textContent = unifiedDiff(task.id, before, current.workspace);
+    });
+    const output = node(review, 'pre');
+    output.setAttribute('aria-live', 'polite');
   }
   if (attempt.status === 'paused') { button(area, '再開', () => act('resume')); return; }
   if (attempt.status === 'submitted') { button(review, '上司のレビューを受ける', () => act('review')); return; }
@@ -437,34 +500,38 @@ function renderWorkspace() {
 }
 
 try {
-  const response = await fetch('./fixtures/foundation-pack.json');
-  if (!response.ok) throw new Error('教材を読み込めませんでした。');
-  const base = await response.json();
-  const lessonsResponse = await fetch('./fixtures/terminal-lessons.json');
-  if (!lessonsResponse.ok) throw new Error('共通研修の教材を読み込めませんでした。');
-  const networkResponse = await fetch('./fixtures/network-lessons.json');
-  if (!networkResponse.ok) throw new Error('仮想ネットワークの教材を読み込めませんでした。');
-  async function loadRecord(id, type) {
-    const response = await fetch('/src/virtual/training/' + type + '/' + id + '.json');
-    if (!response.ok) throw new Error(id + ' の教材を読み込めませんでした。');
+  async function loadJson(url, message) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(message);
     return response.json();
   }
-  const records = new Map(await Promise.all([...integratedIds, ...dbeIds, ...advancedDbeIds].map(async id => [id, {
-    task: await loadRecord(id, 'tasks'), cases: await loadRecord(id, 'cases'),
-  }])));
+  function loadRecord(id, type) {
+    return loadJson('/src/virtual/training/' + type + '/' + id + '.json', id + ' の教材を読み込めませんでした。');
+  }
+  const [base, lessons, network] = await Promise.all([
+    loadJson('./fixtures/foundation-pack.json', '教材を読み込めませんでした。'),
+    loadJson('./fixtures/terminal-lessons.json', '共通研修の教材を読み込めませんでした。'),
+    loadJson('./fixtures/network-lessons.json', '仮想ネットワークの教材を読み込めませんでした。'),
+  ]);
+  const records = new Map(await Promise.all([...integratedIds, ...dbeIds, ...advancedDbeIds].map(async id => {
+    // The browser limits the concurrent fetches on this origin.
+    const task = await loadRecord(id, 'tasks');
+    const cases = await loadRecord(id, 'cases');
+    return [id, { task, cases }];
+  })));
   const sql = await globalThis.initSqlJs({ locateFile: () => '/sqlite/sql-wasm.wasm' });
-  const dbeEngine = await createWasmEngine({
-    wasm: await (await fetch('/src/virtual/db/vendor/sqlite3.wasm')).arrayBuffer(),
-    now: () => performance.now(),
-  });
-  const integrated = addNetworkCareer(createIntegratedPack(base, await lessonsResponse.json(), await networkResponse.json(),
-    records, createSqlJsEngine(sql), {
-      dbeEngine,
-      variants: await (await fetch('/fixtures/dbe-variants.json')).json(),
-    }));
-  const trial = await fetch('/fixtures/trial-lessons.json');
-  if (!trial.ok) throw new Error('試験版教材を読み込めませんでした。');
-  pack = addAdvancedDbe(addTrialCurriculum(integrated, await trial.json(), dbeEngine), records, dbeEngine);
+  const wasmResponse = await fetch('/src/virtual/db/vendor/sqlite3.wasm');
+  if (!wasmResponse.ok) throw new Error('データベースを初期化できませんでした。');
+  const dbeEngine = await createWasmEngine({ wasm: await wasmResponse.arrayBuffer(), now: () => performance.now() });
+  const [variants, trial] = await Promise.all([
+    loadJson('/fixtures/dbe-variants.json', 'データベースの教材を読み込めませんでした。'),
+    loadJson('/fixtures/trial-lessons.json', '試験版教材を読み込めませんでした。'),
+  ]);
+  const integrated = addNetworkCareer(createIntegratedPack(base, lessons, network, records, createSqlJsEngine(sql), {
+    dbeEngine,
+    variants,
+  }));
+  pack = addAdvancedDbe(addTrialCurriculum(integrated, trial, dbeEngine), records, dbeEngine);
   render();
 } catch (error) {
   status.textContent = error.message;

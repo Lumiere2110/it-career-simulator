@@ -5,7 +5,7 @@ import { addTrialCurriculum } from '../src/core/trial-curriculum.mjs';
 import { addNetworkCareer } from '../src/core/network-career.mjs';
 import { createIntegratedPack, integratedIds } from '../src/core/virtual-pack.mjs';
 import { dbeIds } from '../src/core/dbe-plans.mjs';
-import { available, createGame, dispatch, restore, scopedTasks, serialize } from '../src/core/game.mjs';
+import { available, createGame, dispatch, missingPrerequisites, phaseProgress, restore, scopedTasks, serialize } from '../src/core/game.mjs';
 import { evaluateWorkspace } from '../src/programmer/evaluate.mjs';
 import { validDesktopLayout } from '../src/ui/career-shell.mjs';
 import { generateNetworkJob } from '../src/network/generator.mjs';
@@ -67,18 +67,24 @@ test('seeded network and DB follow-ups accept the intended solution and reject t
 
 test('all project roles receive other-role artifacts and publish approved handoffs through the game', () => {
   for (const project of pack.projects) for (const role of ['programmer', 'database-engineer']) {
-    let state = createGame({ mode: 'technical', pack });
+    let state = createGame({ mode: 'player', pack });
     state.phase = 'work';
     state.role = role;
-    const act = (type, args) => {
+    const prerequisite = role === 'programmer' ? 'PG-15' : 'DBE-15';
+    state.attempts[prerequisite] = {
+      status: 'approved', workspace: pack.tasks.find(task => task.id === prerequisite).starter,
+      snapshots: [], guidance: 0, dialogue: [], submissions: 1, report: { passed: true },
+    };
+    const act = (type, args, expected = 'OK') => {
       const result = dispatch(state, { type, ...args, expectedRevision: state.revision }, pack);
-      assert.equal(result.code, 'OK');
+      assert.equal(result.code, expected);
       state = restore(serialize(result.state), pack);
     };
+    const taskId = project.id + (role === 'programmer' ? '-PG' : '-DB');
+    act('start', { taskId }, 'PROJECT_INPUT_REQUIRED');
     for (const artifact of project.deliverables.filter(item => item.role !== role)) {
       act('requestNpcArtifact', { projectId: project.id, deliverableId: artifact.id });
     }
-    const taskId = project.id + (role === 'programmer' ? '-PG' : '-DB');
     const plan = project.id.endsWith('01') ? { scope: 'active', details: 'include', count: 'orders' }
       : project.id.endsWith('02') ? { email: 'unique', stock: 'nonnegative', references: 'restrict', date: 'ordered' }
         : { scope: 'open', formula: 'subtotal', procedure: 'verify' };
@@ -102,4 +108,19 @@ test('desktop layouts reject invalid windows and coordinates independently of ga
   assert.equal(layout.geometry.tasks.maximized, true);
   assert.equal(layout.geometry.sql, undefined);
   assert.equal(validDesktopLayout({}), null);
+});
+
+test('phase guidance exposes the same blockers as progression and role selection', () => {
+  const state = createGame({ mode: 'player', pack });
+  assert.equal(phaseProgress(state, pack).canAdvance, true);
+  state.phase = 'common';
+  const progress = phaseProgress(state, pack);
+  assert.equal(progress.total, 10);
+  assert.equal(progress.canAdvance, false);
+  assert.deepEqual(missingPrerequisites(state, progress.pending.find(task => task.id === 'CT-02')), ['CT-01']);
+  assert.equal(dispatch(state, { type: 'advance', expectedRevision: 0 }, pack).code, 'PHASE_LOCKED');
+  state.phase = 'placement';
+  assert.equal(phaseProgress(state, pack).needsRole, true);
+  state.role = 'programmer';
+  assert.equal(phaseProgress(state, pack).canAdvance, true);
 });

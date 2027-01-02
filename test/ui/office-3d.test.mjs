@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Scene } from '../../src/ui/vendor/three.module.min.mjs';
+import { createOfficeNpcs } from '../../src/ui/office3d/npc.mjs';
 
 import {
   DEFAULT_KEY_BINDINGS,
@@ -87,4 +89,21 @@ test('Phase 10: グラフィック・操作・キー割り当て・音量設定�
   assert.equal(clamped.volume, 1);
   assert.equal(clamped.keyBindings.interact, 'KeyF');
   assert.equal(clamped.keyBindings.forward, DEFAULT_KEY_BINDINGS.forward);
+});
+
+test('NPCは形状を共有し、関節・材質・照準対象は個別に維持する', () => {
+  const scene = new Scene();
+  const targets = [];
+  const controller = createOfficeNpcs(scene, targets);
+  const arms = controller.npcs.map(({ rig }) => rig.leftArm.shoulder.children[0]);
+  assert.equal(new Set(arms.map(arm => arm.geometry)).size, 1);
+  assert.equal(new Set(arms.map(arm => arm.material)).size, 3);
+  assert.equal(new Set(arms.map(arm => arm.parent)).size, 3);
+  assert.equal(new Set(arms.map(arm => arm.userData.interactMeta.id)).size, 3);
+  assert.ok(arms.every(arm => targets.includes(arm)));
+  let disposals = 0;
+  arms[0].geometry.addEventListener('dispose', () => disposals++);
+  controller.dispose();
+  assert.equal(disposals, 1);
+  assert.equal(scene.children.length, 0);
 });

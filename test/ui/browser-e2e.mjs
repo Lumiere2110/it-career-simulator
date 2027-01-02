@@ -24,6 +24,9 @@ function launchBrowser(bin, userDataDir) {
       bin,
       [
         ...(process.env.OFFICE_HEADED ? [] : ['--headless=new']),
+        ...(process.env.OFFICE_HEADED && !process.env.OFFICE_COLD_START
+          ? ['--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion']
+          : []),
         '--remote-debugging-port=0',
         `--user-data-dir=${userDataDir}`,
         '--no-first-run',
@@ -113,9 +116,31 @@ async function main() {
     cdp.on('Runtime.exceptionThrown', e => errors.push(e.exceptionDetails?.text || 'exception'));
     cdp.on('Runtime.consoleAPICalled', e => { if (e.type === 'error') errors.push(e.args.map(a => a.value || a.description).join(' ')); });
 
+    if (process.env.OFFICE_COLD_START) {
+      // Native focus is checked separately by the headed input suite.
+      await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false });
+      await cdp.send('Page.bringToFront');
+      await runProductionOfficeContract({
+        navigate: async url => {
+          await cdp.send('Page.navigate', { url });
+          await cdp.send('Page.bringToFront');
+        },
+        activate: () => cdp.send('Page.bringToFront'),
+        evaluate: cdp.evalJs,
+        preload: source => cdp.send('Page.addScriptToEvaluateOnNewDocument', { source }),
+      });
+      return;
+    }
+
     const loaded = new Promise(res => cdp.on('Page.loadEventFired', res));
     await cdp.send('Page.navigate', { url });
     await loaded;
+    if (process.env.OFFICE_HEADED) {
+      await cdp.send('Page.bringToFront');
+      // The preview assertions do not exercise native pointer lock.
+      await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    }
 
     for (let i = 0; i < 45; i++) {
       if (await cdp.evalJs('Boolean(globalThis.__ITCS_PROD__)')) break;
@@ -129,7 +154,11 @@ async function main() {
 
     // 自席（PC正対・Raycast照準プロンプト表示確認）
     await cdp.evalJs('globalThis.__ITCS_PROD__.office3D.updateSettings({ reducedMotion: true }); globalThis.__ITCS_PROD__.office3D.teleportToFacility("player_desk");');
-    await new Promise(r => setTimeout(r, 300));
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const ready = await cdp.evalJs('globalThis.__ITCS_PROD__.office3D.getAimedTarget()?.kind === "pc"');
+      if (ready) break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
     const deskInspect = await cdp.evalJs(`(() => {
       const o = globalThis.__ITCS_PROD__.office3D;
       return {
@@ -140,7 +169,9 @@ async function main() {
       };
     })()`);
     assert.equal(deskInspect.stats.backend, 'webgl2', 'WebGL2 backend must be active');
-    assert.ok(deskInspect.stats.framesRendered >= 1);
+    assert.ok(deskInspect.stats.framesRendered >= 1, await cdp.evalJs(
+      'JSON.stringify({ visible: document.visibilityState, focused: document.hasFocus(), active: document.activeElement?.id })',
+    ));
     assert.equal(deskInspect.aimed?.kind, 'pc', 'Looking at player desk should aim at PC');
     assert.match(deskInspect.promptText, /PCを使用/);
     assert.equal(deskInspect.npcs.length, 3);
@@ -300,6 +331,15 @@ async function main() {
     assert.equal(restoredCheck.fits800, true);
     assert.deepEqual(errors, [], `Chrome errors: ${errors.join('; ')}`);
 
+    if (process.env.OFFICE_PROFILE_REPEATS) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false });
+    }
+    if (process.env.OFFICE_HEADED) {
+      await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+      const { windowId } = await cdp.send('Browser.getWindowForTarget');
+      await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+      await cdp.send('Page.bringToFront');
+    }
     await runProductionOfficeContract({
       navigate: url => cdp.send('Page.navigate', { url }),
       evaluate: cdp.evalJs,
