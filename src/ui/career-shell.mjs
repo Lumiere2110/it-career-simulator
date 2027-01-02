@@ -153,7 +153,10 @@ export function createOfficeShell({ root, getContext, createOffice = createCanva
   } catch {
     office = null;
   }
-  if (!office) byId('office-stage').classList.add('hidden');
+  if (!office) {
+    byId('office-stage').classList.add('hidden');
+    byId('office-fallback').classList.remove('hidden');
+  }
   for (const facility of OFFICE_FACILITIES) {
     const button = document.createElement('button');
     button.type = 'button';

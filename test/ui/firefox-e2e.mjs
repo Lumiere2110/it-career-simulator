@@ -231,7 +231,11 @@ async function main() {
       .map(e => e.params.text);
     assert.deepEqual(ffErrors, [], `Firefox console errors: ${ffErrors.join('; ')}`);
 
-    await runProductionOfficeContract({ navigate: url => bidi.send('browsingContext.navigate', { context: ctx, url, wait: 'complete' }), evaluate: expr => bidi.evalJs(ctx, expr) });
+    await runProductionOfficeContract({
+      navigate: url => bidi.send('browsingContext.navigate', { context: ctx, url, wait: 'complete' }),
+      evaluate: expr => bidi.evalJs(ctx, expr),
+      preload: source => bidi.send('script.addPreloadScript', { functionDeclaration: '() => { ' + source + ' }' }),
+    });
     console.log('FIREFOX_BROWSER_E2E_PASS:', JSON.stringify({
       browser: 'firefox.exe',
       protocol: 'WebDriver BiDi',

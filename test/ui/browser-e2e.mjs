@@ -327,7 +327,11 @@ async function main() {
     await cdp.screenshot(shot('chrome-04-small-800x600.png'));
     assert.deepEqual(errors, [], `Chrome errors: ${errors.join('; ')}`);
 
-    await runProductionOfficeContract({ navigate: url => cdp.send('Page.navigate', { url }), evaluate: cdp.evalJs });
+    await runProductionOfficeContract({
+      navigate: url => cdp.send('Page.navigate', { url }),
+      evaluate: cdp.evalJs,
+      preload: source => cdp.send('Page.addScriptToEvaluateOnNewDocument', { source }),
+    });
     console.log('CHROME_BROWSER_E2E_PASS:', JSON.stringify({
       browser: path.basename(bin),
       bootMs,
