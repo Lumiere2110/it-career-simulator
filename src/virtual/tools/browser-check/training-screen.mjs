@@ -12,8 +12,7 @@ const COURSES = {
   'CT-01': {
     async guided(ui) {
       await ui.run('cd desc');
-      // 仮想 Linux では、本物と同じようにエラーの欄に出る。簡易ターミナルでは、先輩が助言する。
-      ui.says(/見つからない|No such file/, ui.show('stderr') ? 'stderr' : 'say');
+      ui.says(/見つからない/);
       await ui.run('cd desk');
       await ui.run('mv photo.txt ../box');
       ui.says(/mv は移動/);

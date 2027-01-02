@@ -147,6 +147,40 @@ test('操作の誤りに応じて助言し、段階は進めない', async () =>
   for (const action of [answer('nothing', 'SELECT 1'), command('pwd'), { type: 'operate', name: 'create', args: [] }, { type: 'x' }]) assert.equal((await sql.try(action)).code, 'INVALID_ACTION');
 });
 
+test('仮想 Linux でも、失敗したコマンドの文に合わせて助言する', async () => {
+  const shell = async (id, cases) => {
+    const run = open(id, { task: onLinux(load('tasks', id)), system: linux });
+    await run.act({ type: 'skip' }); await run.act({ type: 'skip' });
+    for (const [line, pattern] of cases) {
+      const result = await run.act(command(line));
+      if (pattern) assert.match(said(result), pattern, line); else assert.equal(said(result), '', `${line} ${result.data.stderr}`);
+    }
+  };
+  await shell('CT-02', [
+    ['cd none', /見つからない/], ['cd /srv/app/logs/app.log', /それはファイル/], ['cat /srv', /フォルダーだよ/], ['cp /srv/app/conf x', /-r/], ['rmdir /srv', /中身が残っている/], ['mkdir /srv', /同じ名前/], ['mkdir a/b', /mkdir -p/],
+    ['touch /etc/x', /権限が足りない/], ['echo x > /etc/x', /権限が足りない/], ['/srv/app/scripts/backup.sh', /chmod u\+x/], ['foo', /つづり/], ['ls -Z', /help/], ['cp a', /help/], ['grep', /help/], ['chmod 999 /srv', /help/], ['cat "a', /引用符/],
+    ['cp /srv/app/logs/app.log /srv/app/logs/app.log', /同じ/], ['sudo ls', /sudo なし/], ['set -u; echo $zz', /変数/], ['git status', /Git で管理/],
+    // パイプや ; の途中の失敗も、終了コードは 0 だが伝える。先に起きたほうだけ。
+    ['cat none | sort', /見つからない/], ['cat none; foo', /見つからない/],
+    // 失敗ではない結果、隠したエラー、プログラムが自分で出したエラーには、何も言わない。
+    ['grep zzz /srv/app/logs/app.log', null], ['test -f none', null], ['cat none 2>/dev/null', null], ['echo "invalid total" >&2; false', null], ['ls', null],
+  ]);
+  await shell('CT-08', [
+    ['git switch nothing', /git branch/], ['git switch -c main', /git switch で切り替え/], ['git commit -m x', /git add/], ['git push origin main', /./], ['git add none', /見つからない/], ['git commit', /help/],
+    ['git switch -c feature/color', null], ['echo color=red > config.txt', null], ['git commit -am a', null], ['git pull origin main', null], ['git commit -m b', /競合が残っている/], ['git switch main', /統合の途中/], ['git merge --abort', null], ['git status', null],
+  ]);
+
+  // 誘導では、教材の指摘を先に出し、できたときは褒めるだけにする。
+  const run = open('CT-02', { task: onLinux(load('tasks', 'CT-02')), system: linux });
+  await run.act({ type: 'skip' });
+  assert.match(said(await run.act(command('cat /srv/demo/none'))), /見つからない/);
+  const wrong = said(await run.act(command('cat /srv/demo/web.log > error.txt; cat none')));
+  assert.match(wrong, /関係のない行/);
+  assert.doesNotMatch(wrong, /見つからない/);
+  assert.doesNotMatch(said(await run.act(command('grep ERROR /srv/demo/web.log > error.txt; cat none'))), /見つからない/);
+  assert.equal(run.state.step, 1);
+});
+
 test('壊れた進行状態は受け付けない', async () => {
   const run = open('CT-01');
   const good = run.state;

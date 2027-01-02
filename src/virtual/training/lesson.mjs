@@ -14,7 +14,7 @@
 // check は、SQL なら見本のデータで動かし、端末なら primer（primer.mjs）の確かめ方のうち、まだのものを伝える。提出の回数には入らない。
 // できごと: say { speaker, text }、demo { line, output }、step_done { id }、stage { stage }。
 import { createWorkspaceAdapter, evaluateSqlTask } from '../adapter.mjs';
-import { adviceFor } from './advice.mjs';
+import { adviceFor, adviceOnOutput } from './advice.mjs';
 import { text } from './evaluate.mjs';
 
 const OPERATIONS = ['command', 'writeFile', 'removeFile', 'openPull', 'requestReview', 'mergePull'];
@@ -39,7 +39,10 @@ function workspaceKind(task, cases, network, system) {
   const real = createWorkspaceAdapter(task, cases, { network, system });
   const operate = adapter => async (saved, name, args) => {
     if (!OPERATIONS.includes(name)) return { code: 'INVALID_ACTION', state: saved };
-    return adapter[name](saved, ...args);
+    const result = adapter[name](saved, ...args);
+    // 仮想 Linux では、失敗したコマンドも code は OK で、エラーの文が stderr に入る。
+    const advice = result.code === 'OK' && name === 'command' ? adviceOnOutput(result.data ?? {}) : undefined;
+    return advice ? { ...result, advice } : result;
   };
   return {
     newPractice: rehearsal.create, newWork: real.create, practise: operate(rehearsal), work: operate(real),
@@ -157,7 +160,9 @@ export function createLesson({ task, cases, sql, network, system, kinds = {}, pr
     const met = await kind.met(next.practice, [step.id, ...ids]);
     const answer = { code: 'OK', data: result.data };
     if (!met.includes(step.id)) {
-      return { ...answer, state: next, events: ids.flatMap((id, i) => met.includes(id) ? [say(step.mistakes[i].say)] : []) };
+      // 教材が用意した指摘のほうが詳しいので、あればそちらだけを出す。
+      const mistakes = ids.flatMap((id, i) => met.includes(id) ? [say(step.mistakes[i].say)] : []);
+      return { ...answer, state: next, events: mistakes.length ? mistakes : result.advice ? [say(result.advice)] : [] };
     }
     const events = [{ type: 'step_done', id: step.id }, say(step.praise)];
     if (state.step + 1 < guided.length) {
@@ -191,7 +196,7 @@ export function createLesson({ task, cases, sql, network, system, kinds = {}, pr
         if (result.code === 'INVALID_ACTION') return refuse(result.code);
         const keep = result.code === 'OK' || result.kept;
         const next = keep ? { ...state, work: result.state, ...(checklist && result.code === 'OK' && { confirmed: confirmed(primer, state.confirmed ?? [], action) }) } : state;
-        return { code: result.code, state: next, data: result.data ?? null, events: result.code === 'OK' ? [] : [say(result.advice ?? adviceFor(result.code))] };
+        return { code: result.code, state: next, data: result.data ?? null, events: result.advice ? [say(result.advice)] : result.code === 'OK' ? [] : [say(adviceFor(result.code))] };
       }
       case 'check': {
         if (!working || !canCheck) return refuse('INVALID_TRANSITION');
