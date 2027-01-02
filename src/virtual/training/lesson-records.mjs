@@ -4,6 +4,17 @@ import { act, createRecords, reviewIncident, validRecords } from '../business/re
 
 export const problemText = ({ where, reason, expected, hint }) => `${where}: ${reason} あるべき状態は「${expected}」です。${hint}`;
 
+// 断った理由に合わせて、次にすることを伝える。端末用の助言（advice.mjs）は、報告書には合わない。
+function adviceOn(type, code, subject) {
+  if (code === 'INVALID_ARGUMENT') return type === 'incident.cause' ? '原因を1つ選んで、そう言える記録を1つ以上付けよう。' : type === 'incident.resolve' ? '直したことと、直ったのをどう確かめたかの、両方を書こう。' : '空のままの欄があるよ。分かったことを短く書こう。';
+  if (code !== 'REFUSED') return undefined;
+  if (subject === 'cause') return 'まだ原因が決まっていないよ。先に、原因と根拠の記録を選ぼう。';
+  if (['resolved', 'closed'].includes(subject) && type !== 'incident.close') return 'この報告は解決済みになっているよ。「再調査に戻す」を選ぶと、書いた内容を残したまま直せる。';
+  if (type === 'incident.close') return subject === 'closed' ? 'この報告は、もう閉じているよ。' : '閉じる前に、直したことと復旧確認を書いて、解決にしよう。';
+  if (type === 'incident.mitigate') return subject === 'mitigated' ? '暫定対応はもう書いてあるよ。書き直すときは「再調査に戻す」を選ぼう。' : '先に、記録から分かった事実を残そう。';
+  return 'まだ調査の途中だから、戻す必要はないよ。';
+}
+
 // 誘導の done は (state) => 真偽値 ではなく、JSON で書ける { field, equals | includes | filled }。
 const meets = (record, { field, equals, includes, filled }) => filled ? Boolean(record[field]) && record[field].length !== 0
   : includes ? includes.every(item => record[field].includes(item)) && record[field].length === includes.length : record[field] === equals;
@@ -14,7 +25,7 @@ export function recordsKind(task, cases) {
     const [action] = args;
     if (name !== 'act' || typeof action !== 'object' || action === null) return { code: 'INVALID_ACTION', state: saved };
     const { code, subject, state } = act(JSON.parse(saved), { ...action, by: 'trainee', incident: definition.incidents[0].id }, definition);
-    return { code, data: subject === undefined ? null : { subject }, state: JSON.stringify(state) };
+    return { code, data: subject === undefined ? null : { subject }, state: JSON.stringify(state), advice: adviceOn(action.type, code, subject) };
   };
   const fresh = definition => JSON.stringify(createRecords(definition));
   const practise = operate(practice);

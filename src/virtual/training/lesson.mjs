@@ -152,7 +152,7 @@ export function createLesson({ task, cases, sql, network, system, kinds = {}, pr
     const result = await kind.practise(state.practice, name, args);
     if (result.code === 'INVALID_ACTION') return { code: result.code, state, events: [] };
     const next = { ...state, practice: result.state };
-    if (result.code !== 'OK') return { code: result.code, state: result.kept ? next : state, events: [say(adviceFor(result.code))], data: result.data ?? null };
+    if (result.code !== 'OK') return { code: result.code, state: result.kept ? next : state, events: [say(result.advice ?? adviceFor(result.code))], data: result.data ?? null };
     const ids = (step.mistakes ?? []).map((_, i) => `${step.id}:mistake-${i + 1}`);
     const met = await kind.met(next.practice, [step.id, ...ids]);
     const answer = { code: 'OK', data: result.data };
@@ -191,7 +191,7 @@ export function createLesson({ task, cases, sql, network, system, kinds = {}, pr
         if (result.code === 'INVALID_ACTION') return refuse(result.code);
         const keep = result.code === 'OK' || result.kept;
         const next = keep ? { ...state, work: result.state, ...(checklist && result.code === 'OK' && { confirmed: confirmed(primer, state.confirmed ?? [], action) }) } : state;
-        return { code: result.code, state: next, data: result.data ?? null, events: result.code === 'OK' ? [] : [say(adviceFor(result.code))] };
+        return { code: result.code, state: next, data: result.data ?? null, events: result.code === 'OK' ? [] : [say(result.advice ?? adviceFor(result.code))] };
       }
       case 'check': {
         if (!working || !canCheck) return refuse('INVALID_TRANSITION');

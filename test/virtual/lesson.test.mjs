@@ -199,6 +199,73 @@ test('報告書では、書いていない欄だけを伝え、原因の正し�
   assert.deepEqual((await run.act({ type: 'check' })).data.items.filter(item => item.passed).map(item => item.id), ['findings']);
 });
 
+test('CT-10 の演習：全部の欄を埋めて閉じた後に差し戻されても、指摘された所だけを直して合格する', async () => {
+  const { task, cases } = LABS['CT-10-LAB'];
+  const record = (type, extra) => operate('act', { type: 'incident.' + type, ...extra });
+  const run = open('CT-06', { task, cases, kinds: { 'virtual.records': recordsKind }, primer: PRIMERS['CT-10-LAB'], confirmed });
+  const missing = async () => (await run.act({ type: 'check' })).data.items.filter(item => !item.passed).map(item => item.id);
+  await run.demo();
+  assert.equal(run.log.filter(item => item.type === 'demo').length, task.lesson.demo.length);
+  const reached = [];
+  for (const action of [record('cause', { cause: 'cable', evidence: ['move', 'lamp'] }), record('resolve', { text: '線を差し直した', recovery: '総務の PC から印刷できた' }), record('close', { prevention: '移した後の試し刷りを手順に加える' })]) {
+    await run.act(action);
+    reached.push(run.state.stage === 'guided' ? run.state.step : run.state.stage);
+  }
+  assert.deepEqual(reached, [1, 2, 'solo']);
+  // 自主作業は白紙から始まる。書くたびに、残りの欄が減る。
+  const left = [await missing()];
+  for (const action of [record('finding', { text: '413 が31件出ている', evidence: 'error' }), record('mitigate', { text: '前の設定に戻した' }), record('cause', { cause: 'disk-full', evidence: ['error', 'disk', 'mail'] }),
+    record('resolve', { text: '上限を 5MB に直した', recovery: '4MB の画像を付けて送れた' }), record('close', { prevention: '設定の単位を、反映の前に検査する' })]) {
+    await run.act(action);
+    left.push(await missing());
+  }
+  assert.deepEqual(left.map(items => items.length), [7, 6, 5, 3, 1, 0]);
+  const ready = await run.act({ type: 'check' });
+  assert.equal(ready.data.ready, true);
+  assert.doesNotMatch(said(ready), /ディスク|上限|社内報/, '原因が誤っていても、提出の前には教えない');
+  await run.act({ type: 'submit' });
+  assert.equal(run.state.report.passed, false);
+  const review = said(await run.act({ type: 'review' }));
+  assert.match(review, /記録を説明できません/);
+  assert.match(review, /関係のない記録/);
+  assert.equal(run.state.stage, 'revision');
+  // 閉じた報告書は、再調査に戻してから直す。書いた内容は残る。
+  const fix = record('cause', { cause: 'limit', evidence: ['config', 'error'] });
+  const refused = await run.try(fix);
+  assert.equal(refused.code, 'REFUSED');
+  assert.match(said(refused), /再調査に戻す/);
+  await run.act(record('reopen', {}));
+  await run.act(fix);
+  assert.deepEqual(await missing(), [], '直していない欄は残る');
+  await run.act({ type: 'submit' });
+  assert.equal(said(await run.act({ type: 'review' })), task.review.approved);
+  assert.deepEqual([run.state.stage, run.state.submissions], ['approved', 2]);
+  assert.equal((await run.try(record('mitigate', { text: 'x' }))).code, 'INVALID_TRANSITION');
+});
+
+test('報告書で断られた操作には、報告書に合った助言をする', async () => {
+  const { task, cases } = LABS['CT-10-LAB'];
+  const record = (type, extra = {}) => operate('act', { type: 'incident.' + type, ...extra });
+  const run = open('CT-06', { task, cases, kinds: { 'virtual.records': recordsKind } });
+  await run.act({ type: 'skip' }); await run.act({ type: 'skip' });
+  const refused = async (action, code, pattern) => { const result = await run.try(action); assert.equal(result.code, code); assert.match(said(result), pattern); assert.doesNotMatch(said(result), /消そう|help|オプション/); };
+  const resolve = record('resolve', { text: 'a', recovery: 'b' });
+  await refused(record('mitigate', { text: 'a' }), 'REFUSED', /分かった事実/);
+  await refused(resolve, 'REFUSED', /原因が決まっていない/);
+  await refused(record('close', { prevention: 'a' }), 'REFUSED', /復旧確認/);
+  await refused(record('cause', { cause: 'limit', evidence: [] }), 'INVALID_ARGUMENT', /記録を1つ以上/);
+  await run.act(record('cause', { cause: 'limit', evidence: ['config'] }));
+  await refused(record('reopen'), 'REFUSED', /調査の途中/);
+  await run.act(record('mitigate', { text: 'a' }));
+  await refused(record('mitigate', { text: 'b' }), 'REFUSED', /もう書いてある/);
+  await refused(record('resolve', { text: 'a', recovery: '' }), 'INVALID_ARGUMENT', /両方/);
+  await run.act(resolve);
+  await refused(resolve, 'REFUSED', /再調査に戻す/);
+  await run.act(record('close', { prevention: 'a' }));
+  await refused(record('close', { prevention: 'a' }), 'REFUSED', /もう閉じている/);
+  await refused(record('finding', { text: 'a' }), 'REFUSED', /再調査に戻す/);
+});
+
 test('用語と、始める理由が、5つの研修にそろっている', () => {
   for (const id of ['CT-01', 'CT-02', 'CT-06', 'CT-08', 'CT-10-LAB']) {
     const primer = PRIMERS[id];
