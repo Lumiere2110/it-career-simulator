@@ -318,8 +318,9 @@ async function main() {
           await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...params });
         },
         async key(key) {
-          await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key });
-          await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key });
+          const code = key.length === 1 ? 'Key' + key.toUpperCase() : key;
+          await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code });
+          await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code });
         },
       } : null,
     });
