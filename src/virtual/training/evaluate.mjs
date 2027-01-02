@@ -22,7 +22,53 @@ function hasOrder(sql) {
   });
 }
 
+// 前後の行を見るウィンドウ関数のうち、並び順を決めていないもの。
+// ORDER BY がなくても、ほかの計算のための並べ替えが残っていると、たまたま正しい値になる。結果を比べるだけでは見つからない。
+const NEIGHBOURS = ['LAG', 'LEAD', 'FIRST_VALUE', 'LAST_VALUE', 'NTH_VALUE'];
+const nameOf = token => token.text.replace(/^(["`[])([^]*)["`\]]$/, '$2').toLowerCase();
+function unorderedWindow(sql) {
+  return splitStatements(sql).some(({ tokens: all }) => {
+    const tokens = all.filter(token => token.type !== 'space');
+    const closing = open => { let depth = 0; for (let n = open; n < tokens.length; n += 1) { if (tokens[n].text === '(') depth += 1; if (tokens[n].text === ')' && (depth -= 1) === 0) return n; } return tokens.length; };
+    // 「名前 AS (」の形は WITH にもあるが、OVER から名前で引いたときだけ使うので、混ざらない。
+    const named = new Map(tokens.flatMap((token, n) => tokens[n + 1]?.upper === 'AS' && tokens[n + 2]?.text === '(' ? [[nameOf(token), n + 2]] : []));
+    // OVER の後ろの、区切りと並び順の式。名前で引き継いだ分も合わせる。
+    const windowAt = (at, seen = []) => {
+      const empty = { PARTITION: [], ORDER: [] };
+      if (tokens[at]?.text !== '(') { const name = tokens[at] && nameOf(tokens[at]); return named.has(name) && !seen.includes(name) ? windowAt(named.get(name), [...seen, name]) : empty; }
+      const inherits = !['PARTITION', 'ORDER', 'ROWS', 'RANGE', 'GROUPS', ')'].includes(tokens[at + 1]?.upper ?? tokens[at + 1]?.text);
+      const lists = inherits ? windowAt(at + 1, seen) : empty;
+      let list = null;
+      let depth = 0;
+      for (let n = at + 1; n < closing(at); n += 1) {
+        const { text: value, upper } = tokens[n];
+        if (depth === 0 && Object.hasOwn(lists, upper) && tokens[n + 1]?.upper === 'BY') { list = lists[upper]; list.push([]); n += 1; continue; }
+        if (depth === 0 && ['ROWS', 'RANGE', 'GROUPS'].includes(upper)) break;
+        if (value === '(') depth += 1;
+        if (value === ')') depth -= 1;
+        if (depth === 0 && value === ',') list?.push([]);
+        else if (!(depth === 0 && ['ASC', 'DESC', 'NULLS', 'FIRST', 'LAST'].includes(upper))) list?.at(-1).push(nameOf(tokens[n]));
+      }
+      return lists;
+    };
+    // 区切りと同じ列や定数では、区切りの中の順番は決まらない。
+    const ordered = at => {
+      const { PARTITION, ORDER } = windowAt(at);
+      const partition = PARTITION.map(words => words.join(' '));
+      return ORDER.map(words => words.join(' ')).some(term => !partition.includes(term) && !/^(-? ?\d+|null|'[^]*')$/.test(term));
+    };
+    return tokens.some((token, n) => {
+      if (!NEIGHBOURS.includes(token.upper) || tokens[n + 1]?.text !== '(') return false;
+      const over = closing(n + 1) + 1;
+      return tokens[over]?.upper === 'OVER' && !ordered(over + 1);
+    });
+  });
+}
+
 const checks = {
+  // LAG などで前後の行を見るとき、並び順を指定したか。
+  window_order: ({ run }) => run.results.some(item => item.sql && unorderedWindow(item.sql)) ? reject('ORDER_NOT_GUARANTEED') : pass,
+
   // 提出した SQL の最後の検索結果
   result(context, check) {
     const last = context.run.results.findLast(item => item.kind === 'query');
