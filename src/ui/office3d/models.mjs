@@ -205,7 +205,7 @@ function buildServerRack(mats, x, z, labelId, statusLedsOut) {
   // 42U ラック筐体フレーム
   addBox(g, 1.05, 2.24, 1.05, mats.steelDark, 0, 1.12, 0, true, true);
   // 前面（西向き -X）ラックパネルと内部機器（ルーター・スイッチ・パッチパネル・サーバー）
-  const frontPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 2.08), mats.rackFront);
+  const frontPlane = new THREE.Mesh(sharedGeometry(mats.rackFront, THREE.PlaneGeometry, 0.92, 2.08), mats.rackFront);
   frontPlane.rotation.y = -Math.PI / 2;
   frontPlane.position.set(-0.528, 1.12, 0);
   g.add(frontPlane);
@@ -222,7 +222,7 @@ function buildServerRack(mats, x, z, labelId, statusLedsOut) {
     addBox(g, 0.06, 0.15, 0.86, isNetUnit ? mats.steelMid : mats.plasticDark, -0.51, uy, 0, false);
     // 状態LED（点滅＋障害時赤点灯同期）
     const ledMat = u === 7 ? mats.ledRed.clone() : u % 2 === 0 ? mats.ledGreen.clone() : mats.ledCyan.clone();
-    const led = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.026, 0.026), ledMat);
+    const led = new THREE.Mesh(sharedGeometry(mats.ledGreen, THREE.BoxGeometry, 0.025, 0.026, 0.026), ledMat);
     led.position.set(-0.545, uy + 0.02, -0.34 + (u % 3) * 0.05);
     g.add(led);
     statusLedsOut.push({ mesh: led, mat: ledMat, role: u === 7 ? 'fault' : 'activity', phase: u * 0.9 + z });
@@ -265,7 +265,7 @@ function buildLabWorkbench(mats, x, z, statusLedsOut) {
   units.forEach((u, idx) => {
     addBox(g, u.w, u.h, u.d, u.mat, u.x, u.y, 0.08);
     const lMat = idx === 2 ? mats.ledAmber.clone() : mats.ledGreen.clone();
-    const led = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.024, 0.024), lMat);
+    const led = new THREE.Mesh(sharedGeometry(mats.ledGreen, THREE.BoxGeometry, 0.024, 0.024, 0.024), lMat);
     led.position.set(u.x - u.w * 0.36, u.y + 0.01, -u.d / 2 + 0.07);
     g.add(led);
     statusLedsOut.push({ mesh: led, mat: lMat, role: idx === 2 ? 'fault' : 'activity', phase: idx * 1.1 });
@@ -283,7 +283,7 @@ function buildLabWorkbench(mats, x, z, statusLedsOut) {
   addBox(mon, 0.22, 0.02, 0.16, mats.steelDark, 0, 0.01, 0, false);
   addBox(mon, 0.04, 0.2, 0.04, mats.steelDark, 0, 0.11, 0.02, false);
   addBox(mon, 0.54, 0.34, 0.035, mats.plasticDark, 0, 0.33, 0);
-  const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.3), mats.screenGlow);
+  const scr = new THREE.Mesh(sharedGeometry(mats.screenGlow, THREE.PlaneGeometry, 0.5, 0.3), mats.screenGlow);
   scr.rotation.y = Math.PI;
   scr.position.set(0, 0.33, -0.019);
   mon.add(scr);
@@ -353,7 +353,7 @@ export function buildOfficeEnvironment(scene, textures) {
   };
 
   // --- 1. 床（オフィスカーペット + サーバールーム＆ラボ OAタイル）＆ 天井 ---
-  const mainFloor = new THREE.Mesh(new THREE.PlaneGeometry(22, 16), mats.carpet);
+  const mainFloor = new THREE.Mesh(sharedGeometry(mats.carpet, THREE.PlaneGeometry, 22, 16), mats.carpet);
   mainFloor.rotation.x = -Math.PI / 2;
   mainFloor.receiveShadow = true;
   root.add(mainFloor);
@@ -373,7 +373,7 @@ export function buildOfficeEnvironment(scene, textures) {
   root.add(labFloor);
 
   // 天井
-  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(22, 16), mats.ceiling);
+  const ceiling = new THREE.Mesh(sharedGeometry(mats.ceiling, THREE.PlaneGeometry, 22, 16), mats.ceiling);
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.y = 3.25;
   root.add(ceiling);
@@ -483,7 +483,7 @@ export function buildOfficeEnvironment(scene, textures) {
   for (const s of signDefs) {
     const tex = textures.createSignTexture(s.title, s.accent);
     const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4, metalness: 0.1 });
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.34, 0.04), mat);
+    const mesh = new THREE.Mesh(sharedGeometry(mats.wall, THREE.BoxGeometry, 1.75, 0.34, 0.04), mat);
     mesh.position.set(s.x, s.y, s.z);
     mesh.rotation.y = s.ry;
     root.add(mesh);
