@@ -34,7 +34,7 @@ for(let round=0;round<5&&bad<6&&!late();round++){
   else if(k===22||k===23){const kind=r.inspect(id).data.git.picking;if(!kind)continue;git(kind,pick(['--continue','--abort','--skip']))}
   else if(k===24||k===25){if(!['rebase',null,undefined].includes(r.inspect(id).data.git.picking))continue;git('rebase',pick(['main','x','y','x~1']))} else if(k===26||k===27)git('rebase',pick(['--continue','--abort','--skip']));
   else if(k===28||k===29){if(r.inspect(id).data.git.merging)continue;git('stash',...pick([['push'],['push'],['pop'],['pop'],['apply'],['drop'],['push','-m','s'],['push','-u'],['pop','--index']]))}
-  else if(k===30)git('commit','--amend','-m','am'+i); else if(k===31)git('commit','-am','all'+i);
+  else if(k===30)git('commit','--amend','-m','am'+i); else if(k===31)git('commit',...pick([['-am','all'+i],['-m','only'+i,pick(files)],['-m','only'+i,'--',pick(files),pick(files)],['--amend','-m','onlyam'+i,pick(files)]]));
   else if(k===32)git(...pick([['tag','t'+rnd(3)],['tag','-d','t'+rnd(3)],['merge','--no-ff','-m','nf'+i,pick(['main','x','y'])],['branch','-D',pick(['x','y'])],['checkout',pick(['main~1','x']),'--',pick(files)],['merge','t'+rnd(3)]]));
   else git(...pick([['rm',pick(files)],['rm','--cached',pick(files)],['mv',pick(files),pick(files)],['clean','-fd'],['clean','-f'],['reset',pick(files)],['restore','--source=HEAD~1',pick(files)]]));
   const mineOk=mine.code==='OK'&&!mine.data?.exitCode; const key=label.split(' ').slice(0,2).join(' ').replace(/^(write|rm) .*/,'$1'); stats[key]??=[0,0]; stats[key][mineOk?0:1]++;

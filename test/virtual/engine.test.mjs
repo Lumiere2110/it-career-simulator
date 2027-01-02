@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { createClock } from '../../src/virtual/db/engine-wasm.mjs';
 import { createDatabase } from '../../src/virtual/db/database.mjs';
 import { nodeEngine } from './support/node-engine.mjs';
 import { loadEngine, wasmEngine } from './support/wasm-engine.mjs';
@@ -82,4 +83,12 @@ test('result cell bytes are bounded before appending rows, across statements', (
       assert.ok(bytes <= 1024 * 1024);
     }
   } finally { db.close(); }
+});
+
+test('時計は、止まっていた時間を数えない', () => {
+  let real = 0;
+  const now = createClock(() => real);
+  for (let n = 0; n < 50; n += 1) { real += 10; now(); }
+  real += 60_000;
+  assert.equal(now(), 700);
 });

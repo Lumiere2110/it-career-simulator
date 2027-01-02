@@ -1,0 +1,54 @@
+# Antigravity 向け UI 接続ガイド
+
+画面に要るデータは、どれも JSON で表せる値で返る。DOM は作らない。ここにある部品をゲームで使えるかは、Codex の接続が先に要る。
+
+## ターミナル
+
+```js
+const { code, data, subject, state } = adapter.command(state, line);
+```
+
+- 簡易ターミナル: `code` が `OK` 以外なら失敗。文は `data.stdout`。
+- 仮想 Linux: 失敗したコマンドも `code` は `OK` で、`data.exitCode` と `data.stderr` で表す。`stdout` と `stderr` は別の色にできる。`LIMIT_EXCEEDED` だけは `subject` に説明が入り、その行は取り消されている。
+- 1行は 4,096 文字まで。貼り付けた複数行も、改行を含む1つの文字列で渡せる。
+- 出力は必ず `textContent` で入れる。HTML として扱わない。
+- Tab での補完、履歴の呼び出し、`Ctrl+C` は画面側の仕事。命令は同期で終わるので、途中で止める操作はない。
+
+## 画面用の要約
+
+`adapter.inspect(state)` が、ファイル、Git、PR、仮想 Linux の状態をまとめて返す。
+
+| 画面 | 使う項目 |
+| --- | --- |
+| プロンプト | `system.user`、`system.hostname`、`cwd` |
+| ファイル一覧、エディター | `inspect` の一覧と、`readFile`、`writeFile`、`removeFile` |
+| Git と PR | `git.branches`、`git.head`、`git.conflicts`、`git.remote.pulls`。履歴は `git log --graph --oneline --all` の出力。操作は、`pullDiff`、`openPull`、`submitReview` |
+| タスクマネージャー | `system.processes`、`system.units`、`system.memory`、`system.disks` |
+
+## データベース
+
+`createSqlClient({ workerUrl, wasmUrl })` で Worker を作り、`client.call(名前, ...)` を呼ぶ。`workerUrl` は用途で選ぶ。
+
+| 画面 | 呼び出し（`workbench-worker.mjs`） |
+| --- | --- |
+| 接続の一覧 | `list`、`use`、`create`、`drop` |
+| 表、列、制約、索引、VIEW、トリガー | `catalog` |
+| ER 図 | `er`。箱と線のデータ。配置は画面側 |
+| 表の編集 | `records(表, { page, size, orderBy, descending })`、`insertRecord`、`updateRecord`、`deleteRecord`。`editable` が `false` の表は読むだけ |
+| SQL の入力と履歴 | `execute`、`history`、`transaction` |
+| 実行計画 | `plan` |
+| CSV | `importCsv`、`exportCsv` |
+| 控えと差分 | `backup`、`backups`、`restoreBackup`、`compare`、`verify` |
+
+- エラーには `diagnosis: { code, title, line, hint }` が付く。画面に出すのは `title` と `hint` を先に、原文は後に。
+- `restarted: true` は、Worker を作り直した印。取引中の変更が消えたことを知らせる。
+- 時間がかかるので、実行中は操作を止め、`WORKER_TIMEOUT` まで最大 5 秒（隠れていたタブでは、それより長く）待つ。
+
+## 業務、書類、CI/CD
+
+- 業務: `task` の `title`、`instructions`、`guidance`、`dialogue`、`fidelity.notes`。`fidelity` は「模擬」の説明なので、必ずどこかに表示する。
+- 指摘: `readFeedback(comment)` で、場所、理由、あるべき状態、ヒントに分かれる。
+- チケット、障害、変更: `ticketView`、`incidentView`、`changeView`。正解は含まない。
+- CI/CD: `delivery.overview(state)`。工程の結果、リリース、各環境の今の版。
+
+`cases` と `solution` は表示しない。

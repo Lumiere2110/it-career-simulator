@@ -2,6 +2,7 @@
 import { createWorkspaceAdapter } from '../../adapter.mjs';
 import { createLesson } from '../../training/lesson.mjs';
 import { createSqlClient } from '../../browser/sql-client.mjs';
+import { checkJobs } from './jobs.mjs';
 
 const results = [];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -102,6 +103,7 @@ await check('CT-06 の研修を、実演から合格まで進める', async () =
   expect([state.stage, lesson.valid(JSON.parse(JSON.stringify(state)))], ['approved', true]);
 });
 client.close();
+await checkJobs({ check, expect, data, wasmUrl: urls.wasmUrl });
 
 document.querySelector('#log').textContent = results.map(item => `${item.passed ? '成功' : '失敗'} ${item.name} ${item.ms}ms ${item.error ?? ''}`).join('\n');
 await fetch('/report', { method: 'POST', body: JSON.stringify({ agent: navigator.userAgent, results }) });

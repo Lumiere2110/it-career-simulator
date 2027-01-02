@@ -2,12 +2,12 @@
 // 1行は最後まで順に動き、途中で失敗しても、それまでの変更は残る（実際のシェルと同じ）。
 // 命令の数、出力の量、呼び出しの深さに上限があり、超えた行は全体を取り消す。
 import { allows, parentOf, readFile, resolvePath, writeFile } from '../fs.mjs';
+import { allowWork, charge, LimitFault, MAX_TEXT, sized } from './budget.mjs';
 import { compileGlob, isGlob } from './regex.mjs';
 import { parseScript, SyntaxFault } from './syntax.mjs';
 
 export const SHELL_LIMITS = { steps: 20_000, outputLength: 256 * 1024, depth: 16 };
 
-export class LimitFault extends Error {}
 class Exit { constructor(code, abort = false) { this.code = code; this.abort = abort; } }
 class Return { constructor(code) { this.code = code; } }
 class Loop { constructor(kind, count) { this.kind = kind; this.count = count; } }
@@ -25,18 +25,21 @@ const SPECIAL = new Set(['.', 'source', 'exit', 'return', 'break', 'continue', '
 // tools は { 名前: (ctx, args, io) => 終了コード }。ctx は { state, system, scenario, sh, fail, runScript }。
 export function createShell({ state, scenario, tools, network, git, extend = {}, budget = { steps: 0, output: 0 } }) {
   const { system } = state;
+  allowWork();
 
   const hasTool = name => Object.hasOwn(tools, name) && !tools[name].hidden;
-  const spend = () => { if ((budget.steps += 1) > SHELL_LIMITS.steps) throw new LimitFault('steps'); };
+  const spend = () => { if ((budget.steps += 1) > SHELL_LIMITS.steps) throw new LimitFault('steps'); charge(500); };
   const sink = target => ({
     target,
     write(text) {
+      charge(text.length);
       if ((budget.output += text.length) > SHELL_LIMITS.outputLength) throw new LimitFault('output');
       target.text += text;
     },
   });
   const fileSink = (path, name) => ({
     write(text) {
+      charge(5000 + text.length * 5);
       if (path === '/dev/null' || text === '') return;
       if ((budget.output += text.length) > SHELL_LIMITS.outputLength) throw new LimitFault('output');
       const done = writeFile(state, path, text, { append: true });
@@ -136,6 +139,7 @@ export function createShell({ state, scenario, tools, network, git, extend = {},
     // % %% は後ろ、# ## は前を、ワイルドカードの最短・最長で取り除く。
     const glob = compileGlob(cellsOf(sh, arg ?? []));
     const chars = [...(value ?? '')];
+    charge(chars.length ** 2); // 長さを変えながら、先頭か末尾から順に照合する
     const cut = Array.from({ length: chars.length + 1 }, (_, n) => n);
     const suffix = op[0] === '%';
     const order = (op.length === 2) === suffix ? cut : cut.reverse();
@@ -147,8 +151,8 @@ export function createShell({ state, scenario, tools, network, git, extend = {},
     : part.t === 'command' ? substitute(sh, part.body) : part.t === 'math' ? String(math(sh, text(sh, part.word)))
       : homeOf(part.user ?? '') ?? (part.user ? '~' + part.user : get(sh, 'HOME') ?? '~');
   // 分割もワイルドカードの展開もしない（代入、リダイレクト先、case の語）。
-  const text = (sh, word) => word.map(part => valueOf(sh, part)).join('');
-  const cellsOf = (sh, word) => word.flatMap(part => [...valueOf(sh, part)].map(char => ({ char, quoted: Boolean(part.q) })));
+  const text = (sh, word) => { let result = ''; for (const part of word) { result += valueOf(sh, part); if (result.length > MAX_TEXT) sized(result); } return sized(result); };
+  const cellsOf = (sh, word) => word.flatMap(part => [...sized(valueOf(sh, part))].map(char => ({ char, quoted: Boolean(part.q) })));
 
   function glob(cells) {
     const plain = cells.map(cell => cell.char).join('');
@@ -176,7 +180,7 @@ export function createShell({ state, scenario, tools, network, git, extend = {},
     for (const word of words) {
       const fields = [];
       let current = null;
-      const push = (value, quoted) => { current ??= []; for (const char of value) current.push({ char, quoted }); };
+      const push = (value, quoted) => { charge(value.length * 20); current ??= []; for (const char of value) current.push({ char, quoted }); };
       const close = () => { if (current) fields.push(current); current = null; };
       for (const part of word) {
         if (part.t === 'param' && part.name === '@' && !part.op && !part.length) {
@@ -411,6 +415,10 @@ export function createShell({ state, scenario, tools, network, git, extend = {},
     const found = isBuiltin(name) ? { tool: name } : lookup(sh, name);
     if (!found) { io.err.write(`${sh.name}: ${name}: command not found\n`); return 127; }
     if (found.file) return runFile(sh, found.file, args, io);
+    // ファイルの一覧をたどる分と、ディスクの使用量を数える分。
+    let stored = 0;
+    for (const node of state.nodes.values()) stored += node.text?.length ?? 0;
+    charge(isBuiltin(name) ? 1000 : 1000 + state.nodes.size * 300 + stored / 5);
     if (found.tool === 'git') return git(context(sh), args, io);
     if (!hasTool(found.tool)) return tools.runNetwork(context(sh), [found.tool, ...args], io);
     return tools[found.tool](context(sh), args, io);

@@ -2,6 +2,8 @@
 // 状態を並べて進める方式（Pike VM）で照合する。かかる時間は「式の長さ × 文字数」に比例する。
 // 基本（BRE）と拡張（ERE）の両方を扱う。後方参照（照合側の \1）には対応しない。
 
+import { charge, MAX_TEXT, sized } from './budget.mjs';
+
 const MAX_PROGRAM = 2000;
 const CLASSES = {
   alpha: c => /\p{L}/u.test(c), digit: c => c >= '0' && c <= '9', alnum: c => /[\p{L}0-9]/u.test(c),
@@ -183,12 +185,14 @@ export function compile(source, options = {}) {
   } catch { return null; }
 
   function exec(text, from = 0) {
+    charge(50);
     const chars = Array.isArray(text) ? text : [...text];
     let best = null;
     let threads = [];
     for (let at = from; at <= chars.length; at += 1) {
       const seen = new Set();
       const list = [];
+      charge(30 + threads.length * 15);
       const follow = (pc, slots) => {
         const stack = [[pc, slots]];
         while (stack.length) {
@@ -245,7 +249,7 @@ export function replaceAll(regex, text, replace, { first = 1, all = true } = {})
     // 直前の一致のすぐ後ろの空の一致は数えない（sed と同じ）。
     if (!(empty && match.index === previousEnd)) {
       hits += 1;
-      if (hits >= first && (all || hits === first)) { output += replace(match); count += 1; }
+      if (hits >= first && (all || hits === first)) { output += replace(match); count += 1; if (output.length > MAX_TEXT) sized(output); }
       else output += match.groups[0];
     }
     previousEnd = match.end;

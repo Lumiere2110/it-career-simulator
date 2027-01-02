@@ -23,7 +23,16 @@ export function createSqlClient({ workerUrl, wasmUrl, timeout = 5000, evaluateTi
         current.onmessage = current.onerror = null;
         resolve(result);
       };
-      const timer = setTimeout(() => finish({ code: 'WORKER_TIMEOUT' }), milliseconds);
+      // タブが隠れたり端末が眠ったりすると、時計も Worker も止まる。大きく遅れて鳴ったときは、1度だけ待ち直す。
+      let timer;
+      const wait = retry => {
+        const started = performance.now();
+        timer = setTimeout(() => {
+          if (retry && performance.now() - started > milliseconds + 1000) wait(false);
+          else finish({ code: 'WORKER_TIMEOUT' });
+        }, milliseconds);
+      };
+      wait(true);
       current.onmessage = ({ data }) => { if (data.id === id) finish(data.result); };
       current.onerror = () => finish({ code: 'WORKER_ERROR' });
       current.postMessage({ id, method, args });

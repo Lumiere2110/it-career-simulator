@@ -17,13 +17,9 @@ export function allows(node, bit, state) {
   return (node.mode & (BITS[bit] << shift)) !== 0;
 }
 
+const encoder = new TextEncoder();
 export function utf8Length(text) {
-  let bytes = 0;
-  for (const char of text) {
-    const code = char.codePointAt(0);
-    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-  }
-  return bytes;
+  return encoder.encode(text).length;
 }
 
 // size は、中身を省いた巨大なログなどの「見かけの大きさ」。書き換えると実際の長さに戻る。
@@ -198,7 +194,8 @@ export function copyPath(state, sourceInput, destinationInput, { recursive = fal
   const source = resolveExisting(state, sourceInput);
   if (source.code !== 'OK') return source;
   if (source.node.type === 'directory' && !recursive) return fail('IS_DIRECTORY', sourceInput);
-  const target = placeInto(state, source.path, destinationInput);
+  // dir/. は、ディレクトリではなく中身を写す。
+  const target = source.node.type === 'directory' && /(^|\/)\.\.?\/*$/.test(sourceInput) ? resolvePath(state, destinationInput) : placeInto(state, source.path, destinationInput);
   if (target.code !== 'OK') return target;
   if (target.path === source.path) return fail('SAME_FILE', sourceInput);
   if (source.node.type === 'directory' && isWithin(source.path, target.path)) return fail('REFUSED', destinationInput);
@@ -206,7 +203,7 @@ export function copyPath(state, sourceInput, destinationInput, { recursive = fal
   const sources = [source.path, ...(source.node.type === 'directory' ? descendantsOf(state, source.path) : [])];
   for (const from of sources) {
     const node = state.nodes.get(from);
-    const to = target.path + from.slice(source.path.length);
+    const to = ((target.path === '/' ? '' : target.path) + from.slice(source.path.length)) || '/';
     const existing = state.nodes.get(to);
     if (node.type !== 'symlink' && !allows(node, 'r', state)) return fail('PERMISSION_DENIED', sourceInput);
     if (existing && existing.type !== node.type) {

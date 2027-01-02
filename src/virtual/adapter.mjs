@@ -31,6 +31,8 @@ export function createWorkspaceAdapter(task, cases, { network, system } = {}) {
     openPull: change('openPull'),
     requestReview: change('requestReview'),
     mergePull: change('mergePull'),
+    submitReview: change('submitReview'),
+    pullDiff: (state, number) => withSession(state, id => runtime.pullDiff(id, number)),
     inspect: state => withSession(state, id => runtime.inspect(id)).data,
     readFile: (state, path) => withSession(state, id => runtime.readFile(id, path)),
     evaluate(state) {

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { compareResults, diffContents } from '../../src/virtual/db/compare.mjs';
 import { createDatabase, createDbClient } from '../../src/virtual/db/database.mjs';
 import { splitStatements } from '../../src/virtual/db/statements.mjs';
@@ -127,4 +129,21 @@ test('プログラム実行環境の窓口は、1文・パラメーター・回�
   assert.equal(client.query('SELECT 1; SELECT 2').code, 'INVALID_INPUT');
   assert.equal(client.query('SELECT ?', [{}]).code, 'INVALID_INPUT');
   assert.equal(client.query('SELECT 1').code, 'LIMIT_EXCEEDED');
+});
+
+test('長く使っても、実行した文の記録でメモリが増え続けない。評価のときは記録する', () => {
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc');
+  const db = open('CREATE TABLE a (id INTEGER PRIMARY KEY, n TEXT)');
+  const use = times => {
+    for (let n = 0; n < times; n += 1) db.execute(`INSERT INTO a VALUES (${n % 50}, 'x') ON CONFLICT (id) DO UPDATE SET n = '${n}'; SELECT count(*) FROM a`);
+    gc();
+    return process.memoryUsage().heapUsed;
+  };
+  const before = use(2000);
+  assert.ok(use(12_000) - before < 2 * 1024 * 1024);
+  assert.throws(() => db.events(), /recordEvents/);
+  db.recordEvents();
+  db.execute('DELETE FROM a; SELECT 1');
+  assert.deepEqual(db.events().map(({ kind, changes, tables }) => [kind, changes, tables]), [['change', 50, ['a']], ['query', null, []]]);
 });

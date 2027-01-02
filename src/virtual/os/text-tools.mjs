@@ -132,7 +132,7 @@ const UNITS = { K: 1, M: 2, G: 3, T: 4 };
 const humanOf = text => { const [, digits, unit] = /^\s*(-?\d*\.?\d+)([KMGT])?/.exec(text) ?? []; return digits === undefined ? [0, 0] : [UNITS[unit] ?? 0, Number(digits)]; };
 
 function sort(ctx, args, io) {
-  const { opts, values, rest, bad } = options(args, 'rnufhbsk:t:o:', { reverse: 'r', 'numeric-sort': 'n', unique: 'u', 'human-numeric-sort': 'h', key: 'k', 'field-separator': 't', output: 'o', stable: 's' });
+  const { opts, values, rest, bad } = options(args, 'rnufhbszk:t:o:', { 'zero-terminated': 'z', reverse: 'r', 'numeric-sort': 'n', unique: 'u', 'human-numeric-sort': 'h', key: 'k', 'field-separator': 't', output: 'o', stable: 's' });
   if (bad) return usage(io, 'sort', bad);
   if (opts.t !== undefined && [...opts.t].length !== 1) return complain(io, 'sort', `multi-character tab '${opts.t}'`, 2);
   const keys = [];
@@ -164,11 +164,13 @@ function sort(ctx, args, io) {
     const order = keys.length ? 0 : compareBy(global)(a, b);
     return opts.r ? -order : order;
   };
-  let lines = files.flatMap(file => splitLines(file.text));
+  const split = opts.z ? source => source.replace(/\0$/, '').split('\0').filter((item, n, all) => all.length > 1 || item) : splitLines;
+  const joined = list => opts.z ? list.map(item => item + '\0').join('') : joinLines(list);
+  let lines = files.flatMap(file => split(file.text));
   lines.sort((a, b) => main(a, b) || (opts.u || opts.s ? 0 : opts.r ? byText(b, a) : byText(a, b)));
   if (opts.u) lines = lines.filter((line, n) => n === 0 || main(lines[n - 1], line) !== 0);
-  if (!opts.o) { io.out.write(joinLines(lines)); return 0; }
-  const saved = writeFile(ctx.state, opts.o, joinLines(lines));
+  if (!opts.o) { io.out.write(joined(lines)); return 0; }
+  const saved = writeFile(ctx.state, opts.o, joined(lines));
   return saved.code === 'OK' ? 0 : complain(io, 'sort', `${opts.o}: ${messageOf(saved.code)}`, 2);
 }
 

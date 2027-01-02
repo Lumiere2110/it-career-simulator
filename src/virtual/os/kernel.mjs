@@ -16,7 +16,8 @@ import { asUser, createMachine, holds, LIMIT, loadUnit, unitNames } from './mach
 import { DIFFERENCES, MANUAL } from './manual.mjs';
 import { compile } from './regex.mjs';
 import { awk } from './awk.mjs';
-import { createShell, LimitFault, SHELL_LIMITS } from './shell.mjs';
+import { LimitFault } from './budget.mjs';
+import { createShell, SHELL_LIMITS } from './shell.mjs';
 import { sed } from './sed.mjs';
 import { loginVars, systemTools } from './system-tools.mjs';
 import { textTools } from './text-tools.mjs';
@@ -171,6 +172,30 @@ function create(state, scenario, services) {
   if (scenario.cwd !== undefined) state.cwd = scenario.cwd;
 }
 
+// できごとの記録が増えすぎたら、どの判定にも使わない古いものを捨てる。長く使っても、操作を断らないため。
+const referred = new WeakMap();
+function trimEvents(state, scenario) {
+  const { system } = state;
+  if (system.events.length <= LIMIT.events) return;
+  if (!referred.has(scenario)) {
+    const found = { events: [], roots: [] };
+    const visit = value => {
+      if (!value || typeof value !== 'object') return;
+      if (typeof value.event === 'string') found.events.push(value);
+      if (value.kind === 'removed_only_within') found.roots.push(value.roots);
+      Object.values(value).forEach(visit);
+    };
+    visit([scenario.tasks, scenario.review]);
+    referred.set(scenario, found);
+  }
+  const { events, roots } = referred.get(scenario);
+  // 範囲の外の削除は、最初の1件が残っていれば不合格と分かる。
+  const outside = new Set(roots.map(list => system.events.find(item => item.kind === 'remove' && !list.some(root => isWithin(root, item.target)))));
+  const needed = item => outside.has(item) || events.some(({ event, target, user }) => item.kind === event && (target === undefined || item.target === target) && (user === undefined || item.user === user));
+  let extra = system.events.length - LIMIT.events / 2;
+  system.events = system.events.filter(item => extra <= 0 || needed(item) || (extra -= 1, false));
+}
+
 // 1行（または貼り付けた複数行）を動かす。コマンドの失敗は code: 'OK' のまま、exitCode と stderr で表す。
 function run(state, scenario, line, services) {
   const { system } = state;
@@ -203,6 +228,7 @@ function run(state, scenario, line, services) {
     out.text += 'exit\n';
   } else system.vars = sh.vars;
   system.clock += 1;
+  trimEvents(state, scenario);
   return { code: 'OK', data: { stdout: out.text, stderr: err.text, exitCode: system.status } };
 }
 
@@ -253,6 +279,8 @@ function checksFor({ cloneState, scenario, services, judge, initial }) {
       copy.system = clone(state.system);
       copy.system.stack = [];
       const { shell, machine } = open(copy, scenario, services);
+      const folder = path => { if (!copy.nodes.has(path)) { folder(parentOf(path)); copy.nodes.set(path, { type: 'directory', mode: 0o755, uid: 0, gid: 0, mtime: copy.system.clock }); } };
+      for (const path of Object.keys(setup?.files ?? {})) folder(parentOf(path));
       for (const [path, content] of Object.entries(setup?.files ?? {})) copy.nodes.set(path, { type: 'file', mode: 0o644, uid: 0, gid: 0, mtime: copy.system.clock, ...copy.nodes.get(path), text: content });
       try {
         const seconds = at === undefined ? advance : parseTime(at) - copy.system.clock;

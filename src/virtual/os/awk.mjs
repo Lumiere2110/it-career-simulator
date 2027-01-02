@@ -1,5 +1,6 @@
 // awk の部分集合。パターン { 処理 }、BEGIN・END、変数、連想配列、if・for・while、print・printf と主な関数に対応する。
 // 自作の関数、getline、ファイルへの出力、system() はない。
+import { charge, sized } from './budget.mjs';
 import { complain, formatText, inputs, options, splitLines, unescape, usage } from './options.mjs';
 import { compile, replaceAll } from './regex.mjs';
 
@@ -211,9 +212,10 @@ function execute(rules, files, variables, write) {
   const arrays = {};
   let fields = [''];
   let steps = 0;
-  const spend = () => { if ((steps += 1) > STEPS) throw new Error('処理の量が多すぎます。終わらない繰り返しがないか確かめてください'); };
+  const spend = () => { if ((steps += 1) > STEPS) throw new Error('処理の量が多すぎます。終わらない繰り返しがないか確かめてください'); charge(50); };
+  const full = value => { const text = toText(value); charge(text.length * 5); return text; };
   const array = name => (arrays[name] ??= new Map());
-  const key = keys => keys.map(item => toText(evaluate(item))).join(toText(scalars.SUBSEP));
+  const key = keys => keys.map(item => full(evaluate(item))).join(toText(scalars.SUBSEP));
   const cache = new Map();
   const regexOf = value => { const text = toText(value); if (!cache.has(text)) cache.set(text, compile(text, { extended: true })); const regex = cache.get(text); if (!regex) throw new Error(`正規表現を読めません: ${text}`); return regex; };
   const splitBy = (text, separator) => {
@@ -227,8 +229,8 @@ function execute(rules, files, variables, write) {
     for (let found = regex.exec(chars, 0); found; found = regex.exec(chars, from)) { if (found.end === found.index) break; list.push(chars.slice(from, found.index).join('')); from = found.end; }
     return [...list, chars.slice(from).join('')];
   };
-  const load = line => { const list = splitBy(line, toText(scalars.FS)).map(item => new Input(item)); fields = [new Input(line), ...list]; scalars.NF = list.length; };
-  const rebuild = () => { fields[0] = fields.slice(1).map(toText).join(toText(scalars.OFS)); };
+  const load = line => { charge(line.length * 5); const list = splitBy(line, toText(scalars.FS)).map(item => new Input(item)); fields = [new Input(line), ...list]; scalars.NF = list.length; };
+  const rebuild = () => { charge(fields.length * 50); fields[0] = sized(fields.slice(1).map(toText).join(toText(scalars.OFS))); };
   const read = node => node.k === 'name' ? scalars[node.name] : node.k === 'item' ? array(node.name).get(key(node.keys)) : fields[toNumber(evaluate(node.index))];
   const assign = (node, value) => {
     if (node.k === 'name') {
@@ -255,23 +257,23 @@ function execute(rules, files, variables, write) {
   const regexArgument = node => node.k === 'regex' ? node.v : regexOf(evaluate(node));
   const functions = {
     length: ([node]) => node?.k === 'name' && arrays[node.name] ? arrays[node.name].size : [...toText(node ? evaluate(node) : fields[0])].length,
-    substr: ([text, from, count]) => { const start = Math.round(toNumber(evaluate(from))); const end = count ? start + Math.round(toNumber(evaluate(count))) : Infinity; return [...toText(evaluate(text))].filter((_, n) => n + 1 >= start && n + 1 < end).join(''); },
-    index: ([text, part]) => toText(evaluate(text)).indexOf(toText(evaluate(part))) + 1,
+    substr: ([text, from, count]) => { const start = Math.round(toNumber(evaluate(from))); const end = count ? start + Math.round(toNumber(evaluate(count))) : Infinity; return [...full(evaluate(text))].filter((_, n) => n + 1 >= start && n + 1 < end).join(''); },
+    index: ([text, part]) => full(evaluate(text)).indexOf(full(evaluate(part))) + 1,
     split: ([text, target, separator]) => {
-      const list = splitBy(toText(evaluate(text)), separator ? (separator.k === 'regex' ? (() => { throw new Error('split の区切りは " " で書いてください'); })() : toText(evaluate(separator))) : toText(scalars.FS));
+      const list = splitBy(full(evaluate(text)), separator ? (separator.k === 'regex' ? (() => { throw new Error('split の区切りは " " で書いてください'); })() : full(evaluate(separator))) : toText(scalars.FS));
       arrays[target.name] = new Map(list.map((item, n) => [String(n + 1), new Input(item)]));
       return list.length;
     },
-    match: ([text, pattern]) => { const found = regexArgument(pattern).exec(toText(evaluate(text))); scalars.RSTART = found ? found.index + 1 : 0; scalars.RLENGTH = found ? found.end - found.index : -1; return scalars.RSTART; },
-    sprintf: ([format, ...args]) => formatText(toText(evaluate(format)), args.map(arg => plain(evaluate(arg))), { repeat: false }).text,
-    toupper: ([text]) => toText(evaluate(text)).toUpperCase(),
-    tolower: ([text]) => toText(evaluate(text)).toLowerCase(),
+    match: ([text, pattern]) => { const found = regexArgument(pattern).exec(full(evaluate(text))); scalars.RSTART = found ? found.index + 1 : 0; scalars.RLENGTH = found ? found.end - found.index : -1; return scalars.RSTART; },
+    sprintf: ([format, ...args]) => formatText(full(evaluate(format)), args.map(arg => plain(evaluate(arg))), { repeat: false }).text,
+    toupper: ([text]) => full(evaluate(text)).toUpperCase(),
+    tolower: ([text]) => full(evaluate(text)).toLowerCase(),
     int: ([value]) => Math.trunc(toNumber(evaluate(value))),
     sqrt: ([value]) => Math.sqrt(toNumber(evaluate(value))),
   };
   const substitute = all => ([pattern, replacement, target = { k: 'field', index: { k: 'value', v: 0 } }]) => {
-    const template = toText(evaluate(replacement));
-    const done = replaceAll(regexArgument(pattern), toText(read(target)), match => template.replace(/\\\\|\\&|&/g, item => item === '&' ? match.groups[0] : item.slice(1)), { all });
+    const template = full(evaluate(replacement));
+    const done = replaceAll(regexArgument(pattern), full(read(target)), match => template.replace(/\\\\|\\&|&/g, item => item === '&' ? match.groups[0] : item.slice(1)), { all });
     if (done.count) assign(target, done.text);
     return done.count;
   };
@@ -293,9 +295,9 @@ function execute(rules, files, variables, write) {
       case 'or': return isTrue(evaluate(node.left)) || isTrue(evaluate(node.right)) ? 1 : 0;
       case 'choose': return evaluate(isTrue(evaluate(node.test)) ? node.yes : node.no);
       case 'compare': return compare(node.op, evaluate(node.left), evaluate(node.right));
-      case 'match': return (node.right.k === 'regex' ? node.right.v : regexOf(evaluate(node.right))).test(toText(evaluate(node.left))) !== node.not ? 1 : 0;
+      case 'match': return (node.right.k === 'regex' ? node.right.v : regexOf(evaluate(node.right))).test(full(evaluate(node.left))) !== node.not ? 1 : 0;
       case 'in': return array(node.name).has(key(node.keys)) ? 1 : 0;
-      case 'binary': { const left = evaluate(node.left); const right = evaluate(node.right); return node.op === ' ' ? toText(left) + toText(right) : calculate(node.op, toNumber(left), toNumber(right)); }
+      case 'binary': { const left = evaluate(node.left); const right = evaluate(node.right); return node.op === ' ' ? sized(toText(left) + toText(right)) : calculate(node.op, toNumber(left), toNumber(right)); }
       case 'assign': { const value = evaluate(node.value); return assign(node.target, node.op === '=' ? value : calculate(node.op, toNumber(read(node.target)), toNumber(value))); }
       case 'step': { const old = toNumber(read(node.target)); assign(node.target, old + node.by); return node.before ? old + node.by : old; }
       case 'call': return functions[node.name](node.args);
@@ -308,7 +310,7 @@ function execute(rules, files, variables, write) {
     switch (node.k) {
       case 'block': node.list.forEach(run); break;
       case 'expression': evaluate(node.value); break;
-      case 'print': write((node.args.length ? node.args.map(arg => toText(evaluate(arg))).join(toText(scalars.OFS)) : toText(fields[0])) + toText(scalars.ORS)); break;
+      case 'print': write((node.args.length ? node.args.map(arg => full(evaluate(arg))).join(toText(scalars.OFS)) : toText(fields[0])) + toText(scalars.ORS)); break;
       case 'printf': write(functions.sprintf(node.args)); break;
       case 'if': if (isTrue(evaluate(node.test))) run(node.yes); else if (node.no) run(node.no); break;
       case 'loop': if (node.after && !loop(node.body)) break; while (isTrue(evaluate(node.test))) if (!loop(node.body)) break; break;
