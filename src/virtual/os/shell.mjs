@@ -39,7 +39,7 @@ export function createShell({ state, scenario, tools, network, git, extend = {},
   });
   const fileSink = (path, name) => ({
     write(text) {
-      charge(text.length);
+      charge(5000 + text.length * 5);
       if (path === '/dev/null' || text === '') return;
       if ((budget.output += text.length) > SHELL_LIMITS.outputLength) throw new LimitFault('output');
       const done = writeFile(state, path, text, { append: true });
@@ -180,7 +180,7 @@ export function createShell({ state, scenario, tools, network, git, extend = {},
     for (const word of words) {
       const fields = [];
       let current = null;
-      const push = (value, quoted) => { charge(value.length * 10); current ??= []; for (const char of value) current.push({ char, quoted }); };
+      const push = (value, quoted) => { charge(value.length * 20); current ??= []; for (const char of value) current.push({ char, quoted }); };
       const close = () => { if (current) fields.push(current); current = null; };
       for (const part of word) {
         if (part.t === 'param' && part.name === '@' && !part.op && !part.length) {
@@ -415,7 +415,10 @@ export function createShell({ state, scenario, tools, network, git, extend = {},
     const found = isBuiltin(name) ? { tool: name } : lookup(sh, name);
     if (!found) { io.err.write(`${sh.name}: ${name}: command not found\n`); return 127; }
     if (found.file) return runFile(sh, found.file, args, io);
-    charge(1000 + state.nodes.size * (found.tool === 'git' ? 500 : 100)); // ファイルの一覧をたどる命令の分
+    // ファイルの一覧をたどる分と、ディスクの使用量を数える分。
+    let stored = 0;
+    for (const node of state.nodes.values()) stored += node.text?.length ?? 0;
+    charge(isBuiltin(name) ? 1000 : 1000 + state.nodes.size * 300 + stored / 5);
     if (found.tool === 'git') return git(context(sh), args, io);
     if (!hasTool(found.tool)) return tools.runNetwork(context(sh), [found.tool, ...args], io);
     return tools[found.tool](context(sh), args, io);

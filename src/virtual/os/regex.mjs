@@ -192,7 +192,7 @@ export function compile(source, options = {}) {
     for (let at = from; at <= chars.length; at += 1) {
       const seen = new Set();
       const list = [];
-      charge(20 + threads.length * 10);
+      charge(30 + threads.length * 15);
       const follow = (pc, slots) => {
         const stack = [[pc, slots]];
         while (stack.length) {

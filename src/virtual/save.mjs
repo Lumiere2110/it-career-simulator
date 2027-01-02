@@ -51,13 +51,16 @@ export function serialize({ scenario, revision, state }, network) {
   });
 }
 
-export function withinLimits(state, json) {
-  if (state.nodes.size > LIMITS.entries || state.observations.length > LIMITS.observations) return false;
-  for (const node of state.nodes.values()) {
-    if (node.type === 'file' && utf8Length(node.text) > LIMITS.textBytes) return false;
+// 上限を超えていれば、その理由。超えていなければ null。
+export function overLimit(state, json) {
+  if (state.nodes.size > LIMITS.entries) return `ファイルとディレクトリは合わせて ${LIMITS.entries} 個までです。使わないものを消してください`;
+  if (state.observations.length > LIMITS.observations) return '通信の記録が多すぎます';
+  for (const [path, node] of state.nodes) {
+    if (node.type === 'file' && utf8Length(node.text) > LIMITS.textBytes) return `${path} が大きすぎます。1つのファイルは ${LIMITS.textBytes / 1024} KiB までです`;
   }
-  return utf8Length(json) <= LIMITS.saveBytes;
+  return utf8Length(json) <= LIMITS.saveBytes ? null : '環境全体の大きさが上限を超えます。使わないファイルを消してください';
 }
+export const withinLimits = (state, json) => overLimit(state, json) === null;
 
 // JSON.parse は重複キーを黙って後勝ちにするため、構文が正しいと分かった後に別途調べる。
 function hasDuplicateKeys(json) {

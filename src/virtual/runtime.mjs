@@ -6,7 +6,7 @@ import { buildGit, mergePull, openPull, pullDiff, reviewPull, runEvents, runGit,
 import { hasGlob, parseLine, splitV1, wordText } from './lexer.mjs';
 import { basicNetwork } from './network.mjs';
 import { matchGlob } from './pattern.mjs';
-import { LIMITS, deserialize, serialize, userOf, utf8Length, withinLimits } from './save.mjs';
+import { LIMITS, deserialize, serialize, userOf, overLimit, utf8Length } from './save.mjs';
 
 const HISTORY = 200;
 const V1_COMMANDS = ['pwd', 'cd', 'cat', 'git', 'resolve', 'tcp-check'];
@@ -214,7 +214,9 @@ export function createRuntime({ scenarios, network = basicNetwork, profile = 'tr
     if (result.code !== 'OK') return failed(session, result);
     if (serialize({ ...session, state }, network) !== serialize(session, network)) {
       const next = { ...session, state, revision: session.revision + 1 };
-      if (!withinLimits(state, serialize(next, network)) || (state.system && !system.withinLimits(state))) return failed(session, fail('LIMIT_EXCEEDED'));
+      const reason = overLimit(state, serialize(next, network)) ?? (state.system && !system.withinLimits(state) ? 'プロセスが多すぎます' : null);
+      // 簡易ターミナルの結果の形は変えない。
+      if (reason) return failed(session, fail('LIMIT_EXCEEDED', state.system && reason));
       sessions.set(sessionId, next);
     }
     return { code: 'OK', revision: sessions.get(sessionId).revision, data: result.data ?? null };
