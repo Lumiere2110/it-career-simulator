@@ -35,8 +35,8 @@ const said = result => result.events.filter(item => item.type === 'say').map(ite
 
 const menu = lunch => `朝=パン\n昼=${lunch}\n夜=魚\n`;
 const guided = {
-  'CT-01': ['cd desk', 'cp photo.txt ../box', 'mv letter.txt ../box', 'rm junk.tmp'].map(command),
-  'CT-02': ['grep ERROR /srv/demo/web.log > error.txt', 'cp /srv/demo/conf/old/b.conf .', 'chmod 744 /srv/demo/start.sh'].map(command),
+  'CT-01': ['cd desk', 'cp photo.txt ../box', 'mv letter.txt ../box', 'rm junk.tmp', 'cp ../box/plan.txt.bak plan.txt'].map(command),
+  'CT-02': ['grep ERROR /srv/demo/web.log > error.txt', 'cp /srv/demo/conf/old/b.conf .', 'chmod 744 /srv/demo/start.sh', 'chmod 600 /srv/demo/night.log'].map(command),
   'CT-06': [answer('cheap-books', 'SELECT title, price FROM books WHERE price <= 3000 ORDER BY price'), answer('first-floor', "SELECT title FROM books WHERE shelf_id IN (SELECT shelf_id FROM shelves WHERE place = '1階')"),
     answer('count-per-shelf', 'SELECT place, (SELECT count(*) FROM books b WHERE b.shelf_id = s.shelf_id) AS book_count FROM shelves s')],
   'CT-08': [command('git switch -c feature/dinner'), write('menu.txt', menu('カレー')), command('git add .'), command('git commit -m 昼を変更'), command('git pull origin main'), write('menu.txt', menu('カレーうどん')),
@@ -55,7 +55,7 @@ for (const id of Object.keys(guided)) {
     assert.ok(run.log.some(item => item.type === 'demo'));
     const reached = [];
     for (const action of guided[id]) { await run.act(action); reached.push(run.state.stage === 'guided' ? run.state.step : 'solo'); }
-    assert.deepEqual(reached, id === 'CT-08' ? [1, 1, 1, 2, 2, 2, 2, 3, 3, 'solo'] : id === 'CT-01' ? [1, 2, 3, 'solo'] : [1, 2, 'solo']);
+    assert.deepEqual(reached, id === 'CT-08' ? [1, 1, 1, 2, 2, 2, 2, 3, 3, 'solo'] : id === 'CT-01' ? [1, 2, 3, 4, 'solo'] : id === 'CT-02' ? [1, 2, 3, 'solo'] : [1, 2, 'solo']);
     assert.equal(run.state.stage, 'solo');
     assert.equal(run.log.filter(item => item.type === 'step_done').length, load('tasks', id).lesson.guided.length);
     await run.act({ type: 'submit' });

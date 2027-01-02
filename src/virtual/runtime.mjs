@@ -182,7 +182,7 @@ export function createRuntime({ scenarios, network = basicNetwork, profile = 'tr
   const extraChecks = scenario => {
     if (!scenario.system) return {};
     if (!system || profile === 'v1') throw new Error('scenario needs a system: ' + scenario.id);
-    const checks = system.checksFor({ cloneState, scenario, services: servicesFor(scenario, network), judge: (condition, state) => unmetConditions(condition, state, checks) });
+    const checks = system.checksFor({ cloneState, scenario, services: servicesFor(scenario, network), initial: () => buildState(scenario, network, system), judge: (condition, state) => unmetConditions(condition, state, checks) });
     return checks;
   };
   const checksOf = new Map(scenarios.map(scenario => [scenario, extraChecks(scenario)]));

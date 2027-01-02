@@ -43,7 +43,11 @@
         "/srv/demo/web.log": "09:00 INFO start\n09:05 WARN slow\n09:10 INFO ok\n09:20 ERROR stop\n",
         "/srv/demo/conf/a.conf": "mode=test\n",
         "/srv/demo/conf/old/b.conf": "mode=live\n",
-        "/srv/demo/start.sh": "#!/bin/sh\necho start\n"
+        "/srv/demo/start.sh": "#!/bin/sh\necho start\n",
+        "/srv/demo/night.log": "02:00 ERROR batch stopped\n"
+      },
+      "modes": {
+        "/srv/demo/night.log": "000"
       }
     },
     "demo": [
@@ -138,6 +142,35 @@
           }
         ],
         "praise": "必要な権限だけを足せたね。"
+      },
+      {
+        "id": "investigate-denied",
+        "prompt": "night.log を cat すると Permission denied になるという連絡が来たよ。実際に試してから、ls -l で原因を調べて、所有者だけが読み書きできるようにしてみて。",
+        "hint": "ls -l /srv/demo で見ると、night.log だけ権限が1つもありません。chmod 600 /srv/demo/night.log で直せます。",
+        "done": {
+          "kind": "mode_equals",
+          "path": "/srv/demo/night.log",
+          "mode": "rw-------"
+        },
+        "mistakes": [
+          {
+            "when": {
+              "kind": "mode_equals",
+              "path": "/srv/demo/night.log",
+              "mode": "rw-r--r--"
+            },
+            "say": "読めるようになったけど、ほかの人にも見えてしまうね。600 にして、所有者だけにしよう。"
+          },
+          {
+            "when": {
+              "kind": "mode_equals",
+              "path": "/srv/demo/night.log",
+              "mode": "rwxrwxrwx"
+            },
+            "say": "777 は誰でも読み書きできてしまうよ。原因は分かっているから、必要な分だけ足そう。"
+          }
+        ],
+        "praise": "エラーの文を読む、原因を見る、必要な分だけ直す。この順番が調査の基本だよ。"
       }
     ]
   },

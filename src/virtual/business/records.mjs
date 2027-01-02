@@ -81,8 +81,9 @@ const ACTIONS = {
     record.findings.push({ seq, by: action.by, text: action.text, evidence: action.evidence ?? null });
   },
   'incident.cause': ({ record, item, action }) => {
-    if (!['investigating', 'mitigated'].includes(record.status)) return fail('REFUSED', record.status);
+    if (!['reported', 'investigating', 'mitigated'].includes(record.status)) return fail('REFUSED', record.status);
     if (!find(item.causes, action.cause) || !Array.isArray(action.evidence) || !action.evidence.length || !action.evidence.every(id => find(item.evidence, id))) return fail('INVALID_ARGUMENT', 'cause');
+    if (record.status === 'reported') record.status = 'investigating';
     Object.assign(record, { cause: action.cause, evidence: [...new Set(action.evidence)] });
   },
   'incident.mitigate': ({ record, action, seq }) => {

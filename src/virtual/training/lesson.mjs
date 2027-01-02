@@ -6,6 +6,7 @@
 // 実演と誘導は練習用の環境で行い、提出する作業とは分ける。状態は JSON で表せる値だけを持つ。
 //
 //   const lesson = createLesson({ task, cases, sql });   sql は sql-client.mjs の窓口（SQL の研修だけ）
+//   仮想 Linux を使う研修は system（os/kernel.mjs の linux）、報告書の研修は kinds（lesson-records.mjs）も渡す。
 //   let state = lesson.create();
 //   const { code, state: next, events, data } = await lesson.act(state, { type: 'next' });
 //
@@ -27,14 +28,14 @@ const withIds = (condition, id) => ({
 const say = (line, speaker = TRAINER) => ({ type: 'say', speaker, text: line });
 
 // 端末の研修
-function workspaceKind(task, cases, network) {
+function workspaceKind(task, cases, network, system) {
   const { practice, guided } = task.lesson;
   const conditions = guided.flatMap(step => [
     withIds(step.done, step.id), ...(step.mistakes ?? []).map((item, i) => withIds(item.when, `${step.id}:mistake-${i + 1}`)),
   ]);
   const rehearsal = createWorkspaceAdapter({ id: task.id + '-practice', starter: { scenarioVersion: task.starter.scenarioVersion, workspace: practice } },
-    { condition: { id: 'practice', kind: 'all', conditions }, feedback: {} }, { network });
-  const real = createWorkspaceAdapter(task, cases, { network });
+    { condition: { id: 'practice', kind: 'all', conditions }, feedback: {} }, { network, system });
+  const real = createWorkspaceAdapter(task, cases, { network, system });
   const operate = adapter => async (saved, name, args) => {
     if (!OPERATIONS.includes(name)) return { code: 'INVALID_ACTION', state: saved };
     return adapter[name](saved, ...args);
@@ -111,9 +112,18 @@ export const directSql = (engine, createDatabase) => {
   };
 };
 
-export function createLesson({ task, cases, sql, network }) {
+// 前回の提出と比べて、直った点・新しく出た点を伝える。初めての提出では何も言わない。
+function progressOf(before, now) {
+  if (!before) return [];
+  const fixed = before.filter(item => !now.includes(item)).length;
+  const fresh = now.filter(item => !before.includes(item)).length;
+  if (!fixed && !fresh) return [say('前回の指摘が、まだそのまま残っているよ。どこを直したかを、もう一度確かめてみよう。')];
+  return [say([fixed ? `前回の指摘のうち、${fixed}件は直っているね。` : '', fresh ? `前回はなかった指摘が、${fresh}件あるよ。直したときに、ほかの所へ影響していないかな。` : ''].join(''))];
+}
+
+export function createLesson({ task, cases, sql, network, system, kinds = {} }) {
   const { demo, guided } = task.lesson;
-  const kind = task.evaluator.id === 'virtual.sql' ? sqlKind(task, cases, sql) : workspaceKind(task, cases, network);
+  const kind = kinds[task.evaluator.id] ? kinds[task.evaluator.id](task, cases) : task.evaluator.id === 'virtual.sql' ? sqlKind(task, cases, sql) : workspaceKind(task, cases, network, system);
 
   const introduce = stage => stage === 'guided' ? [{ type: 'stage', stage }, say('今度は一緒にやってみよう。'), say(guided[0].prompt)]
     : stage === 'solo' ? [{ type: 'stage', stage }, say('ここからは1人で進めてみて。困ったらヒントを聞いてね。')] : [{ type: 'stage', stage }];
@@ -174,13 +184,13 @@ export function createLesson({ task, cases, sql, network }) {
         if (!working) return refuse('INVALID_TRANSITION');
         if (state.submissions >= MAX_SUBMISSIONS) return refuse('LIMIT_EXCEEDED');
         const { passed, comments } = await kind.evaluate(state.work);
-        return { code: 'OK', state: { ...state, stage: 'submitted', submissions: state.submissions + 1, report: { passed, comments } }, events: [{ type: 'stage', stage: 'submitted' }] };
+        return { code: 'OK', state: { ...state, stage: 'submitted', submissions: state.submissions + 1, report: { passed, comments, ...(state.report && { before: state.report.comments }) } }, events: [{ type: 'stage', stage: 'submitted' }] };
       }
       case 'review': {
         if (stage !== 'submitted') return refuse('INVALID_TRANSITION');
         const to = state.report.passed ? 'approved' : 'revision';
         const comments = state.report.passed ? [task.review.approved] : state.report.comments;
-        return { code: 'OK', state: { ...state, stage: to }, events: [...comments.map(item => say(item, task.review.reviewer)), { type: 'stage', stage: to }] };
+        return { code: 'OK', state: { ...state, stage: to }, events: [...(state.report.passed ? [] : progressOf(state.report.before, comments)), ...comments.map(item => say(item, task.review.reviewer)), { type: 'stage', stage: to }] };
       }
       case 'restart':
         if (stage === 'guided') return { code: 'OK', state: enter(state, 'guided'), events: introduce('guided') };
@@ -206,7 +216,8 @@ export function createLesson({ task, cases, sql, network }) {
       const reported = ['submitted', 'revision', 'approved'].includes(state?.stage);
       return state?.version === 1 && STAGES.includes(state.stage) && count(state.step) && state.step < limit && count(state.hints)
         && count(state.submissions) && state.submissions <= MAX_SUBMISSIONS
-        && (reported ? typeof state.report?.passed === 'boolean' && Array.isArray(state.report.comments) && state.report.comments.every(item => typeof item === 'string') : true)
+        && (reported ? typeof state.report?.passed === 'boolean' && Array.isArray(state.report.comments) && state.report.comments.every(item => typeof item === 'string')
+          && (state.report.before === undefined || (Array.isArray(state.report.before) && state.report.before.every(item => typeof item === 'string'))) : true)
         && (state.stage !== 'approved' || state.report.passed) && kind.valid(state);
     },
   };
