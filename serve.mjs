@@ -50,6 +50,7 @@ for (const id of ['CT-01', 'CT-02', 'CT-06', 'CT-08', 'DBE-01', 'DBE-02', 'DBE-0
     routes.set('/' + file, [file, 'application/json; charset=utf-8']);
   }
 }
+routes.set('/fixtures/programmer-curriculum.json', ['fixtures/programmer-curriculum.json', 'application/json; charset=utf-8']);
 routes.set('/fixtures/trial-lessons.json', ['fixtures/trial-lessons.json', 'application/json; charset=utf-8']);
 routes.set('/fixtures/dbe-variants.json', ['fixtures/dbe-variants.json', 'application/json; charset=utf-8']);
 routes.set('/src/virtual/db/vendor/sqlite3.wasm', ['src/virtual/db/vendor/sqlite3.wasm', 'application/wasm']);

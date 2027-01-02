@@ -1,5 +1,81 @@
 // Data-only exercises. The learner selects a finite operation with fixed input fixtures.
 const operations = {
+  'check-dev-setup': input => Object.keys(input.required)
+    .filter(name => input.installed[name] !== input.required[name]).sort(),
+  'find-failing-tests': input => input.cases.filter(test => !Object.is(test.actual, test.expected)).map(test => test.id),
+  'validate-csv-rows': input => input.rows.flatMap(({ sku, quantity }, index) =>
+    typeof sku === 'string' && sku.trim() && /^\d+$/.test(quantity) &&
+      Number.isSafeInteger(Number(quantity)) && Number(quantity) > 0 ? [] : [index + 2]),
+  'business-date': input => {
+    const timestamp = Date.parse(input.iso);
+    return Number.isFinite(timestamp)
+      ? new Date(timestamp + input.offsetMinutes * 60000).toISOString().slice(0, 10)
+      : null;
+  },
+  'merge-independent-fields': input => {
+    const merged = {};
+    const conflicts = [];
+    for (const key of Object.keys(input.base)) {
+      const base = input.base[key];
+      const ours = input.ours[key];
+      const theirs = input.theirs[key];
+      if (ours !== base && theirs !== base && ours !== theirs) conflicts.push(key);
+      else merged[key] = ours !== base ? ours : theirs;
+    }
+    return { merged, conflicts };
+  },
+  'retry-idempotent-request': input => {
+    const processed = new Set();
+    let writes = 0;
+    let retries = 0;
+    for (const request of input.requests) {
+      if (!request.key || processed.has(request.key)) continue;
+      processed.add(request.key);
+      const [first, second] = request.statuses;
+      const retry = [429, 503].includes(first) && second !== undefined;
+      if (retry) retries++;
+      const status = retry ? second : first;
+      if (status >= 200 && status < 300) writes++;
+    }
+    return { writes, retries };
+  },
+  'batch-order-lookups': input => {
+    const customers = new Map(input.customers.map(customer => [customer.id, customer.name]));
+    return { queries: input.orders.length ? 2 : 1, names: input.orders.map(order => customers.get(order.customerId) ?? null) };
+  },
+  'guard-stock-version': input => {
+    let { stock, version } = input;
+    const accepted = [];
+    for (const change of input.updates) {
+      const valid = change.version === version && Number.isInteger(change.quantity) &&
+        change.quantity > 0 && change.quantity <= stock;
+      accepted.push(valid);
+      if (valid) {
+        stock -= change.quantity;
+        version++;
+      }
+    }
+    return { stock, version, accepted };
+  },
+  'authorize-verified-claims': input => {
+    if (!input.signatureVerified || input.issuer !== input.expectedIssuer ||
+        input.audience !== input.expectedAudience || input.expiresAt <= input.now) return 401;
+    return input.scopes.includes(input.requiredScope) ? 200 : 403;
+  },
+  'refactor-order-total': input => input.lines.reduce((total, line) =>
+    total + (line.cancelled ? 0 : line.quantity * line.unitPrice), 0),
+  'diagnose-memory-pressure': input => input.samples.filter(sample => sample.usedMiB >= input.limitMiB)
+    .map(sample => sample.worker),
+  'expire-cache-entries': input => {
+    const entries = new Map();
+    let hits = 0;
+    for (const request of input.requests) {
+      const entry = entries.get(request.key);
+      if (entry && request.time < entry.expiresAt) hits++;
+      else entries.set(request.key, { expiresAt: request.time + input.ttl });
+    }
+    return { hits, misses: input.requests.length - hits };
+  },
   'trim-name': input => input.name.trim(),
   'keep-name': input => input.name,
   'sort-numeric': input => [...input.items].sort((a, b) => a - b),
