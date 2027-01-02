@@ -28,3 +28,5 @@ npm test
 - [DBE 追加検証と 0.8.1 の変更](docs/DBE-ADVANCED.md)
 
 - [プログラマー業務の改訂](docs/PROGRAMMER-CURRICULUM.md)
+- [自主練習](docs/PRACTICE-LAB.md)
+- [引き継ぎ資料](docs/ai-handoff/README.md)

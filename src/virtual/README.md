@@ -137,7 +137,7 @@ CT-01・02・08 のゲームへの接続に使っている（[統合の記録](.
 
 `adapter` は `createWorkspaceAdapter(task, cases, { network })` で業務ごとに作る。エディターの内容も仮想ファイルなので、`workspace` は渡さず `writeFile` と `readFile` を使う。SQL の業務は `evaluateSqlTask(cases, submission, engine, publicOnly)` で、同じ形の結果を返す。履歴は保存の対象外で、アダプターを通すと `history` は今の1行だけになる。
 
-DBE の業務は、Codex がゲームに入れた（DBE-08 を除く。SQL は用意した候補から選ぶ形）。端末の補完と履歴をつなぐ差分案は [`integration/terminal.patch`](integration/terminal.patch)、CT-08 の練習用ファイルの欄と PR の案内を直す差分案は [`integration/training-ui.patch`](integration/training-ui.patch)。
+DBE の業務は、Codex がゲームに入れた（DBE-08 を除く。SQL は用意した候補から選ぶ形）。端末の補完と履歴、CT-08 の入力欄の改善は、ゲームに入れた。CT-06 を結果で判定する差分案は [`integration/free-query.patch`](integration/free-query.patch)（未適用。設計の判断が要る）。画面からの使い方は [自主練習](../../docs/PRACTICE-LAB.md)。
 
 ゲームのサーバーは決めたファイルだけを配信する。`adapter.mjs` などから新しいファイルを読み込むときは `serve.mjs` の一覧にも要る。抜けは `served-modules.test.mjs` で見つかる。
 

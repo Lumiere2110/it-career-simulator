@@ -42,24 +42,7 @@ const report = adapter.evaluate(attempt.terminal);                              
 
 ## 差分案
 
-[`../integration/terminal.patch`](../integration/terminal.patch) は、`main.mjs` の端末に Tab 補完と ↑↓ の履歴を足し、結果を文字で表示する。main の bc4fe89 に当てて、CT-02 をブラウザーで操作して確かめた。ゲーム本体のテスト（`test/`、`test/ui/`）も通る。保存データは変わらない。
-
-```
-git apply src/virtual/integration/terminal.patch
-```
-
-`serve.mjs` の `modules` にも、次の1行が要る（このファイルは改行が CRLF なので、差分には入れていない）。
-
-```js
-  'src/virtual/completion.mjs', 'src/virtual/os/manual.mjs',
-```
-
-[`../integration/training-ui.patch`](../integration/training-ui.patch) は、CT-08 の画面の使いにくい点を2つ直す。変えるのは `main.mjs` だけで、保存データと `serve.mjs` は変わらない。
-
-- 練習用 `menu.txt` の欄に、今のファイルの内容を出す。書きかけの入力は、ほかの操作をしても残る。「今の内容を開く」で、書きかけを捨てて読み直す。
-- 模擬 PR の操作が断られたとき、`REVIEW_REQUIRED` などの記号だけでなく、次にすることを文で出す。
-
-main の bc4fe89 とこのブランチの両方に当て、Chrome と Firefox で CT-08 を合格まで操作して確かめた。`terminal.patch` とは、どちらを先に当ててもよい。当てた後は `tools/browser-check/game.mjs` が、この2点も確かめる。
+端末の補完と履歴、CT-08 の入力欄の改善は、ゲームに入れた。
 
 [`../integration/free-query.patch`](../integration/free-query.patch) は、CT-06 を、検索の書き方ではなく結果で判定する。変えるのは `src/core/virtual-pack.mjs` とそのテスト。**ADR-001 の「プレイヤーの SQL 文字列を評価器へ渡す方式は、検証を終えるまで有効にしない」の見直しになるので、採用は設計の判断が要る。**
 

@@ -3,7 +3,6 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 
 const root = new URL('../', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8');
@@ -12,7 +11,7 @@ const read = path => readFileSync(new URL(path, root), 'utf8');
 async function serve(env) {
   const source = `import { Server } from 'node:http'; const { listen } = Server.prototype;
 Server.prototype.listen = function () { return listen.call(this, 0, '127.0.0.1', () => process.stdout.write('PORT ' + this.address().port + '\\n')); };
-await import(${JSON.stringify(pathToFileURL(new URL('serve.mjs', root).pathname.replace(/^\/(?=\w:)/, '')).href)});`;
+await import(${JSON.stringify(new URL('serve.mjs', root).href)});`;
   const { IT_CAREER_FREE_SQL: _, ...rest } = process.env;
   const child = spawn(process.execPath, ['--input-type=module', '-e', source], { cwd: root, env: { ...rest, ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
   const port = await new Promise((resolve, reject) => {
