@@ -12,6 +12,10 @@ const ERRORS = [
   [/UNIQUE constraint failed: (.+)/, 'UNIQUE_VIOLATION'],
   [/FOREIGN KEY constraint failed()/, 'FOREIGN_KEY_VIOLATION'],
   [/CHECK constraint failed: (.+)/, 'CHECK_VIOLATION'],
+  // 後から列を足すとき。今ある行が、新しい列の条件に反する。
+  [/CHECK constraint failed()$/, 'CHECK_VIOLATION'],
+  [/Cannot add a NOT NULL column()/, 'NOT_NULL_VIOLATION'],
+  [/Cannot add a (UNIQUE|PRIMARY KEY) column/, 'UNSUPPORTED_SQL'],
   [/NOT NULL constraint failed: (.+)/, 'NOT_NULL_VIOLATION'],
   [/datatype mismatch()/, 'TYPE_MISMATCH'],
   [/cannot store (.+)/, 'TYPE_MISMATCH'],
@@ -40,7 +44,7 @@ const INTERNAL = "name NOT LIKE 'sqlite\\_%' ESCAPE '\\'";
 
 export function createDatabase(engine) {
   let connection = engine.open();
-  let events = [];
+  let events = null; // 実行した文の記録。評価のときだけ取る。いつも取ると、長く使ったときにメモリが増え続ける。
   let broken = false;
   const run = (sql, params = [], maxRows = Infinity) => connection.run(sql, params, maxRows);
   const all = sql => run(sql).rows;
@@ -54,7 +58,7 @@ export function createDatabase(engine) {
     try {
       const { columns, rows, truncated, steps } = run(statement.text, params, DB_LIMITS.rows);
       const changes = checked.kind === 'change' ? Number(all('SELECT changes()')[0][0]) : null;
-      events.push({ kind: checked.kind, changes, inTransaction, tables: tables().filter(name =>
+      events?.push({ kind: checked.kind, changes, inTransaction, tables: tables().filter(name =>
         statement.tokens.some(token => token.text.replace(/^["`[]|["`\]]$/g, '').toLowerCase() === name.toLowerCase())) });
       return { code: 'OK', kind: checked.kind, sql: statement.text, columns, rows, truncated, changes, steps };
     } catch (error) {
@@ -112,6 +116,15 @@ export function createDatabase(engine) {
     // 構造と全データを JSON で表せる値にする。値は SQL のリテラルで持つため、大きな整数や BLOB も変わらない。
     dump() {
       if (connection.inTransaction()) return { code: 'TRANSACTION_OPEN', dump: null };
+      // 大きすぎる内容を JavaScript 側に組み立てないよう、先に SQLite の中で長さだけを足す。
+      let size = Number(all('SELECT coalesce(sum(length(sql)), 0) FROM sqlite_schema')[0][0]);
+      const names = size > DB_LIMITS.dumpLength ? [] : tables();
+      for (const name of names) {
+        const columns = run(`PRAGMA table_xinfo(${quoteName(name)})`).rows.filter(row => Number(row[6]) === 0).map(row => row[1]);
+        size += Number(all(`SELECT coalesce(sum(${columns.map(column => `length(quote(${quoteName(column)}))`).join(' + ')}), 0) FROM ${quoteName(name)}`)[0][0]);
+        if (size > DB_LIMITS.dumpLength) break;
+      }
+      if (size > DB_LIMITS.dumpLength) return { code: 'LIMIT_EXCEEDED', dump: null };
       const objects = all(`SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND ${INTERNAL} ORDER BY rowid`);
       const dump = {
         version: DUMP_VERSION,
@@ -167,7 +180,7 @@ export function createDatabase(engine) {
       }
       connection.close();
       connection = next;
-      events = [];
+      if (events) events = [];
       return { code: 'OK' };
     },
 
@@ -180,8 +193,12 @@ export function createDatabase(engine) {
         return [name, { columns, rows, primaryKey }];
       }));
     },
-    events: () => structuredClone(events),
-    clearEvents: () => { events = []; },
+    // recordEvents を呼んでからの、成功した文の記録。
+    recordEvents: () => { events = []; },
+    events() {
+      if (!events) throw new Error('recordEvents を先に呼んでください');
+      return structuredClone(events);
+    },
     close: () => { if (!broken) connection.close(); broken = true; },
   };
   return api;

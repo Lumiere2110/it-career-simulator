@@ -172,9 +172,24 @@ Chromeでは KHR_parallel_shader_compile を利用できた。Firefoxでは拡�
 - [Three.js の compileAsync](https://threejs.org/docs/pages/WebGLRenderer.html#compileAsync)
 - [WebGLの並列シェーダーコンパイル拡張](https://developer.mozilla.org/en-US/docs/Web/API/KHR_parallel_shader_compile)
 
+## PR #36後のタイトル準備時間
+
+新規ブラウザープロセス・一時プロファイル、1280×820、DPR 1、既定画質、即開始の条件で各3回を比較。Chromeの時間計測はフォーカスエミュレーションあり。前面入力の回帰は実フォーカスで実施した。
+
+compileAsync を呼ぶスレッドで、シェーダー準備の同期送信に約23〜36msを観測した。測定した準備開始はタイトル操作可能時刻より前だった。これが前回報告した14〜26msの増加に寄与し得るが、通信やスケジューリングのばらつきと分離して、その差すべての原因とは断定できない。
+
+教材、DB、ケースを一度に起動する試作はブラウザー間で結果が分かれた。採用変更は依存しない初期教材3件、および末尾の教材2件の同時取得に限定した。シェーダーの先行準備とゲームの画質を維持する。
+
+| ブラウザー | タイトル操作可能までの3回 ms | 同中央値 ms | 初回描画処理の中央値 ms | ナビゲーションから初回描画完了の中央値 ms |
+| --- | --- | --- | --- | --- |
+| Firefox | 594, 571, 627 → 459, 427, 536 | 594 → 459 | 95 → 97 | 945 → 915 |
+| Chrome | 504, 922, 860 → 780, 822, 885 | 860 → 822 | 55 → 67 | 952 → 971 |
+
+Chromeは試行間のばらつきが大きく、総時間の改善は確認できていない。シェーダー準備を停止した比較では初回描画処理の中央値がFirefoxで472ms、Chromeで580msとなった。今回採用した変更でも前回の初回描画改善は概ね維持した。
+
 ## 3Dオフィス・NPC・操作体験改善（v3: `antigravity/office-npc-ux-v3`）
 
-Codex の最新 `main`（PR #37/#38 統合済み）を基準に、共通基盤（`src/core/**`, `src/virtual/**`, `src/programmer/**`, `serve.mjs`, `index.html`, `main.mjs`, `fixtures/**`, `package.json`）を一切変更せずに以下を改善した。
+Codex の最新 `main`（PR #37〜#40 および Claude Code PR #44〜#46 統合済み）を基準に、共通基盤（`src/core/**`, `src/virtual/**`, `src/programmer/**`, `serve.mjs`, `index.html`, `main.mjs`, `fixtures/**`, `package.json`）を一切変更せずに以下を改善した。
 
 ### 主な改善内容
 1. **画面遷移の厳格化と全対象回帰テスト**:
@@ -195,13 +210,13 @@ Codex の最新 `main`（PR #37/#38 統合済み）を基準に、共通基盤�
 
 | 計測項目 | 改善前（`origin/main` `af8fa61`） | 改善後（`antigravity/office-npc-ux-v3`） |
 | --- | --- | --- |
-| Chrome 本番有画面 (`office-setup` / `shader-prep` / `first-render`) | 35ms / 42ms / 44ms | **24ms / 25ms / 38ms** |
+| Chrome 本番 (`office-setup` / `shader-prep` / `first-render`) | 35ms / 42ms / 44ms | **24ms / 25ms / 38ms** |
 | Chrome 安定描画 (`avgFrameMs` / `drawCalls` / `triangles`) | 1.24ms / 190 / 3,160 | **1.07ms / 215 / 4,172** |
 | Chrome 本番 3D↔PC 15往復 & JSヒープ | — | **1,299ms / 16.1MB → 13.8MB（増加なし）** |
-| Firefox 本番有画面 (`office-setup` / `shader-prep` / `first-render`) | 21ms / 30ms / 68ms | **20ms / 28ms / 70ms** |
+| Firefox 本番 (`office-setup` / `shader-prep` / `first-render`) | 21ms / 30ms / 68ms | **20ms / 28ms / 70ms** |
 | Firefox 安定描画 (`warmFps` / `warmAvgFrameMs`) | 50fps / 0.96ms | **50fps / 0.82ms** |
 
-### Codex 向け統合手順（任意：外部会話JSON配信）
+### 統合手順（任意：外部会話JSON配信）
 既存の `serve.mjs` を変更しなくても組み込みデフォルト会話で 0 エラー動作する。Gemini 編集用の外部 JSON を本番配信する場合は `serve.mjs` に以下 1 行を追加する。
 
 ```diff

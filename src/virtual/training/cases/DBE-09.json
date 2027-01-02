@@ -236,6 +236,29 @@
           "feedback": "貸出履歴が変わっています。"
         }
       ]
+    },
+    {
+      "id": "many-members",
+      "visible": false,
+      "setup": [
+        "CREATE TABLE members (member_id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL);",
+        "CREATE UNIQUE INDEX members_email ON members (email);",
+        "CREATE TABLE loans (loan_id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL REFERENCES members (member_id), title TEXT NOT NULL);",
+        "INSERT INTO members WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 500) SELECT x, CASE WHEN x = 321 THEN 'ueda@example.test' ELSE 'm' || x || '@example.test' END, 'M' || x FROM n;",
+        "INSERT INTO loans WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 900) SELECT x, 1 + x % 500, 'T' FROM n;"
+      ],
+      "checks": [
+        {
+          "type": "state",
+          "sql": "SELECT count(*) AS members, count(deleted_at) AS left_members, max(CASE WHEN deleted_at IS NOT NULL THEN member_id END) AS member_id, (SELECT count(*) FROM active_members) AS active, (SELECT count(*) FROM loans) AS loans FROM members",
+          "columns": ["members", "left_members", "member_id", "active", "loans"],
+          "rows": [
+            [500, 1, 321, 499, 900]
+          ],
+          "options": {},
+          "feedback": "会員が多いデータで、退会にした人数か、履歴の件数が合いません。UPDATE の条件を確かめてください。"
+        }
+      ]
     }
   ]
 }

@@ -1,20 +1,82 @@
 // 研修の評価。提出した SQL の文字列ではなく、新しい DB で動かした結果と状態を比べる。
 import { createDatabase } from '../db/database.mjs';
 import { compareResults, diffContents } from '../db/compare.mjs';
+import { splitStatements } from '../db/statements.mjs';
 
 // JSON では複数行の文字列を行の配列で書ける。
 export const text = value => Array.isArray(value) ? value.join('\n') : value;
 
 export const pass = { passed: true, reason: null };
-export const reject = reason => ({ passed: false, reason });
+// feedback を渡すと、ケースに書いた指摘の代わりに使う。
+export const reject = (reason, feedback) => ({ passed: false, reason, feedback });
 const expectedRows = check => ({ columns: check.columns, rows: check.rows });
 
+// 一番外側の検索に ORDER BY があるか。ないと、たまたま並んでいても、データや索引しだいで順番が変わる。
+function hasOrder(sql) {
+  const [{ tokens }] = splitStatements(sql);
+  let depth = 0;
+  return tokens.some((token, i) => {
+    if (token.text === '(') depth += 1;
+    if (token.text === ')') depth -= 1;
+    return depth === 0 && token.upper === 'ORDER' && tokens[i + 1]?.upper === 'BY';
+  });
+}
+
+// 前後の行を見るウィンドウ関数のうち、並び順を決めていないもの。
+// ORDER BY がなくても、ほかの計算のための並べ替えが残っていると、たまたま正しい値になる。結果を比べるだけでは見つからない。
+const NEIGHBOURS = ['LAG', 'LEAD', 'FIRST_VALUE', 'LAST_VALUE', 'NTH_VALUE'];
+const nameOf = token => token.text.replace(/^(["`[])([^]*)["`\]]$/, '$2').toLowerCase();
+function unorderedWindow(sql) {
+  return splitStatements(sql).some(({ tokens: all }) => {
+    const tokens = all.filter(token => token.type !== 'space');
+    const closing = open => { let depth = 0; for (let n = open; n < tokens.length; n += 1) { if (tokens[n].text === '(') depth += 1; if (tokens[n].text === ')' && (depth -= 1) === 0) return n; } return tokens.length; };
+    // 「名前 AS (」の形は WITH にもあるが、OVER から名前で引いたときだけ使うので、混ざらない。
+    const named = new Map(tokens.flatMap((token, n) => tokens[n + 1]?.upper === 'AS' && tokens[n + 2]?.text === '(' ? [[nameOf(token), n + 2]] : []));
+    // OVER の後ろの、区切りと並び順の式。名前で引き継いだ分も合わせる。
+    const windowAt = (at, seen = []) => {
+      const empty = { PARTITION: [], ORDER: [] };
+      if (tokens[at]?.text !== '(') { const name = tokens[at] && nameOf(tokens[at]); return named.has(name) && !seen.includes(name) ? windowAt(named.get(name), [...seen, name]) : empty; }
+      const inherits = !['PARTITION', 'ORDER', 'ROWS', 'RANGE', 'GROUPS', ')'].includes(tokens[at + 1]?.upper ?? tokens[at + 1]?.text);
+      const lists = inherits ? windowAt(at + 1, seen) : empty;
+      let list = null;
+      let depth = 0;
+      for (let n = at + 1; n < closing(at); n += 1) {
+        const { text: value, upper } = tokens[n];
+        if (depth === 0 && Object.hasOwn(lists, upper) && tokens[n + 1]?.upper === 'BY') { list = lists[upper]; list.push([]); n += 1; continue; }
+        if (depth === 0 && ['ROWS', 'RANGE', 'GROUPS'].includes(upper)) break;
+        if (value === '(') depth += 1;
+        if (value === ')') depth -= 1;
+        if (depth === 0 && value === ',') list?.push([]);
+        else if (!(depth === 0 && ['ASC', 'DESC', 'NULLS', 'FIRST', 'LAST'].includes(upper))) list?.at(-1).push(nameOf(tokens[n]));
+      }
+      return lists;
+    };
+    // 区切りと同じ列や定数では、区切りの中の順番は決まらない。
+    const ordered = at => {
+      const { PARTITION, ORDER } = windowAt(at);
+      const partition = PARTITION.map(words => words.join(' '));
+      return ORDER.map(words => words.join(' ')).some(term => !partition.includes(term) && !/^(-? ?\d+|null|'[^]*')$/.test(term));
+    };
+    return tokens.some((token, n) => {
+      if (!NEIGHBOURS.includes(token.upper) || tokens[n + 1]?.text !== '(') return false;
+      const over = closing(n + 1) + 1;
+      return tokens[over]?.upper === 'OVER' && !ordered(over + 1);
+    });
+  });
+}
+
 const checks = {
+  // LAG などで前後の行を見るとき、並び順を指定したか。
+  window_order: ({ run }) => run.results.some(item => item.sql && unorderedWindow(item.sql)) ? reject('ORDER_NOT_GUARANTEED') : pass,
+
   // 提出した SQL の最後の検索結果
   result(context, check) {
     const last = context.run.results.findLast(item => item.kind === 'query');
     if (!last) return reject('NO_RESULT');
     const { equal, reason } = compareResults(last, expectedRows(check), check.options);
+    if (equal && check.options?.rowOrder && check.rows.length > 1 && !hasOrder(last.sql)) {
+      return reject('ORDER_NOT_GUARANTEED', '今のデータでは順番どおりに見えますが、ORDER BY がないと並び順は保証されません。いちばん外側の検索に付けてください。');
+    }
     return equal ? pass : reject(reason);
   },
 
@@ -123,7 +185,7 @@ export function evaluateSql({ cases, submission, engine, extension = {} }) {
       const setup = item.setup ? database.execute(text(item.setup)) : { code: 'OK' };
       if (setup.code !== 'OK') throw new Error(`invalid case ${item.id}: ${setup.results.at(-1)?.message}`);
       const before = database.contents();
-      database.clearEvents();
+      database.recordEvents();
       const run = item.sessions ? extension.runSessions(item, submission, database) : runSequence(item, pick, database);
       if (run.code !== 'OK') {
         return report(false, run.code, run.feedback ? run.feedback : item.visible
@@ -133,8 +195,8 @@ export function evaluateSql({ cases, submission, engine, extension = {} }) {
       if (run.inTransaction) return report(false, 'TRANSACTION_OPEN', '取引が開いたままです。COMMIT か ROLLBACK で終えてください。');
       const context = { database, before, run, events: database.events() };
       for (const check of item.checks) {
-        const { passed, reason } = available[check.type](context, check);
-        if (!passed) return report(false, reason, check.feedback);
+        const { passed, reason, feedback = check.feedback } = available[check.type](context, check);
+        if (!passed) return report(false, reason, feedback);
       }
       return report(true);
     } finally {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { createClock } from '../../src/virtual/db/engine-wasm.mjs';
 import { createDatabase } from '../../src/virtual/db/database.mjs';
 import { nodeEngine } from './support/node-engine.mjs';
 import { loadEngine, wasmEngine } from './support/wasm-engine.mjs';
@@ -82,4 +83,23 @@ test('result cell bytes are bounded before appending rows, across statements', (
       assert.ok(bytes <= 1024 * 1024);
     }
   } finally { db.close(); }
+});
+
+test('時計は、止まっていた時間を数えない', () => {
+  let real = 0;
+  const now = createClock(() => real);
+  for (let n = 0; n < 50; n += 1) { real += 10; now(); }
+  real += 60_000;
+  assert.equal(now(), 700);
+});
+
+test('条件付きの列を後から足せる。今の行が条件に反するときだけ断る', async () => {
+  const { createDatabase } = await import('../../src/virtual/db/database.mjs');
+  const { wasmEngine } = await import('./support/wasm-engine.mjs');
+  const database = createDatabase(wasmEngine);
+  database.execute('CREATE TABLE t (id INTEGER PRIMARY KEY, v INTEGER); INSERT INTO t VALUES (1, 5)');
+  assert.equal(database.execute("ALTER TABLE t ADD COLUMN kind TEXT NOT NULL DEFAULT 'a' CHECK (kind IN ('a', 'b'))").code, 'OK');
+  assert.equal(database.execute('ALTER TABLE t ADD COLUMN w INTEGER DEFAULT 0 CHECK (w > 0)').code, 'CHECK_VIOLATION');
+  for (const sql of ['PRAGMA quick_check', "SELECT * FROM pragma_quick_check('t')"]) assert.equal(database.execute(sql).code, 'FORBIDDEN_SQL', sql);
+  database.close();
 });

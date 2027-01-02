@@ -347,6 +347,44 @@
           "feedback": "別の商品で価格が変わります。「,」が2つある価格や 0 円も確かめてください。"
         }
       ]
+    },
+    {
+      "id": "many-products",
+      "visible": false,
+      "sequence": [
+        {
+          "step": "expand"
+        },
+        {
+          "sql": "UPDATE products SET price_yen = 5, price_text = '特価 5円' WHERE product_id = 500",
+          "feedback": "新アプリが、price_text と price_yen の両方に書き込めません。"
+        },
+        {
+          "step": "backfill"
+        },
+        {
+          "step": "backfill"
+        },
+        {
+          "step": "contract"
+        }
+      ],
+      "setup": [
+        "CREATE TABLE products (product_id INTEGER PRIMARY KEY, name TEXT NOT NULL, price_text TEXT NOT NULL);",
+        "INSERT INTO products WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 900) SELECT x, 'P' || x, CASE WHEN x % 2 = 0 THEN x || '円' ELSE (x / 100 + 1) || ',' || substr('000' || x, -3) || '円' END FROM n;"
+      ],
+      "checks": [
+        {
+          "type": "state",
+          "sql": "SELECT count(*) AS products, sum(price_yen) AS total, min(price_yen) AS lowest, max(price_yen) AS highest FROM products",
+          "columns": ["products", "total", "lowest", "highest"],
+          "rows": [
+            [900, 2654955, 2, 9899]
+          ],
+          "options": {},
+          "feedback": "商品が多いデータで、移行の後の件数か価格の合計が合いません。埋める SQL は、2回動かしても同じ結果になる必要があります。"
+        }
+      ]
     }
   ]
 }

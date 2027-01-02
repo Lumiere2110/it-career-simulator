@@ -34,6 +34,9 @@ function pairLines(a, b) {
   return pairs;
 }
 
+// 一致した行の組 [a の番号, b の番号]。小さい順。
+export const matchLines = (a, b) => [...pairLines(a, b)];
+
 export function unifiedDiff(name, before, after) {
   const a = toLines(before ?? '');
   const b = toLines(after ?? '');
@@ -54,7 +57,7 @@ export function unifiedDiff(name, before, after) {
     let end = at;
     while (end < rows.length && keep.has(end)) end += 1;
     const hunk = rows.slice(at, end);
-    const range = (start, count) => `${count ? start + 1 : start},${count}`;
+    const range = (start, count) => `${count ? start + 1 : start}${count === 1 ? '' : ',' + count}`;
     const oldCount = hunk.filter(row => row.sign !== '+').length;
     const newCount = hunk.filter(row => row.sign !== '-').length;
     output += `@@ -${range(hunk[0].i, oldCount)} +${range(hunk[0].j, newCount)} @@\n`;
@@ -68,36 +71,69 @@ export function unifiedDiff(name, before, after) {
 
 const closed = text => (text === '' || text.endsWith('\n') ? text : text + '\n');
 
+// 競合した範囲を、両側で同じ行のところで細かく分ける。
+function refine(a, b) {
+  if (!a.length || !b.length) return [{ conflict: true, a, b }];
+  const parts = [];
+  let [i, j] = [0, 0];
+  for (const [x, y] of [...pairLines(a, b), [a.length, b.length]]) {
+    if (x > i || y > j) parts.push({ conflict: true, a: a.slice(i, x), b: b.slice(j, y) });
+    if (x < a.length) parts.push({ same: true, a: [a[x]], b: [b[y]] });
+    [i, j] = [x + 1, y + 1];
+  }
+  return parts;
+}
+
+// 近い競合（間が3行以下）は、Git と同じく1つにまとめる。
+function gather(parts) {
+  const result = [];
+  for (let n = 0; n < parts.length; n += 1) {
+    let end = n + 1;
+    while (end < parts.length && parts[end].same) end += 1;
+    const last = result.at(-1);
+    if (!parts[n].same) { result.push({ ...parts[n] }); continue; }
+    const gap = parts.slice(n, end);
+    const lines = gap.flatMap(part => part.a);
+    if (last?.conflict && parts[end]?.conflict && lines.length <= 3) {
+      last.a = [...last.a, ...lines, ...parts[end].a];
+      last.b = [...last.b, ...lines, ...parts[end].b];
+      n = end;
+    } else { result.push({ same: true, a: lines, b: lines }); n = end - 1; }
+  }
+  return result;
+}
+
 export function mergeText(base, ours, theirs, labels) {
   const o = toLines(base);
   const a = toLines(ours);
   const b = toLines(theirs);
   const inA = pairLines(o, a);
   const inB = pairLines(o, b);
-  let conflict = false;
-  let text = '';
-  let io = 0;
-  let ia = 0;
-  let ib = 0;
+  const parts = [];
+  let [io, ia, ib] = [0, 0, 0];
   for (;;) {
     let next = io;
     while (next < o.length && !(inA.has(next) && inB.has(next))) next += 1;
     const last = next === o.length;
-    const endA = last ? a.length : inA.get(next);
-    const endB = last ? b.length : inB.get(next);
-    const partO = o.slice(io, next).join('');
-    const partA = a.slice(ia, endA).join('');
-    const partB = b.slice(ib, endB).join('');
-    if (partA === partB || partB === partO) text += partA;
-    else if (partA === partO) text += partB;
-    else {
-      conflict = true;
-      text += `<<<<<<< ${labels.ours}\n${closed(partA)}=======\n${closed(partB)}>>>>>>> ${labels.theirs}\n`;
+    const partO = o.slice(io, next);
+    const partA = a.slice(ia, last ? a.length : inA.get(next));
+    const partB = b.slice(ib, last ? b.length : inB.get(next));
+    const [textO, textA, textB] = [partO, partA, partB].map(lines => lines.join(''));
+    if (textA !== textO || textB !== textO) {
+      if (textA === textB || textB === textO) parts.push({ a: partA });
+      else if (textA === textO) parts.push({ a: partB });
+      else parts.push(...refine(partA, partB));
     }
-    if (last) return { text, conflict };
-    text += o[next];
+    if (last) break;
+    parts.push({ same: true, a: [o[next]], b: [o[next]] });
     io = next + 1;
-    ia = endA + 1;
-    ib = endB + 1;
+    ia = inA.get(next) + 1;
+    ib = inB.get(next) + 1;
   }
+  const merged = gather(parts);
+  return {
+    conflict: merged.some(part => part.conflict),
+    text: merged.map(part => part.conflict
+      ? `<<<<<<< ${labels.ours}\n${closed(part.a.join(''))}=======\n${closed(part.b.join(''))}>>>>>>> ${labels.theirs}\n` : part.a.join('')).join(''),
+  };
 }

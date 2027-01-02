@@ -4,7 +4,8 @@ import { t as initSqlite } from './vendor/sqlite3.mjs';
 export const ENGINE_LIMITS = { memoryBytes: 64 * 1024 * 1024, milliseconds: 1000, valueBytes: 1_000_000, resultBytes: 1024 * 1024 };
 
 const PAGE = 65536;
-const READ_PRAGMAS = ['table_info', 'table_xinfo', 'index_list', 'index_info', 'foreign_key_list', 'foreign_key_check', 'integrity_check'];
+// quick_check は、CHECK や NOT NULL の付いた列を ALTER TABLE で足すとき、SQLite 自身が内部で使う。利用者が直接使うことは statements.mjs が断る。
+const READ_PRAGMAS = ['quick_check', 'table_info', 'table_xinfo', 'index_list', 'index_info', 'foreign_key_list', 'foreign_key_check', 'integrity_check'];
 const DENIED_FUNCTIONS = ['load_extension', 'readfile', 'writefile', 'edit', 'randomblob', 'zeroblob', 'fts3_tokenizer'];
 
 // 大きな整数は、値が変わらないように文字列で返す。
@@ -12,6 +13,12 @@ const readable = value => typeof value === 'bigint'
   ? (Number.isSafeInteger(Number(value)) ? Number(value) : String(value)) : value;
 const encoder = new TextEncoder();
 const sizeOf = value => typeof value === 'string' ? encoder.encode(value).length : value?.byteLength ?? 8;
+
+// SQL の時間制限に使う時計。端末が眠る・タブが凍結するなどで計算が止まっていた時間は数えない。
+export function createClock(read) {
+  let [last, total] = [read(), 0];
+  return () => { const now = read(); total += Math.min(now - last, 200); last = now; return total; };
+}
 
 // wasm は sqlite3.wasm の中身。now は単調に増えるミリ秒の時計。
 export async function createWasmEngine({ wasm, now, limits = ENGINE_LIMITS }) {

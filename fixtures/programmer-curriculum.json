@@ -1,0 +1,1268 @@
+[
+  {
+    "id": "PG-01",
+    "title": "開発環境構築",
+    "instructions": "新しいPCで、プロジェクトに必要な道具がそろっているかを調べる確認ツールです。required（必要な版）と installed（入っている版）を比べ、直す必要のある道具の名前を名前順に返します。入っていない道具も、版が少しでも違う道具も対象です。余分に入っている道具は問題にしません。\n\n実装の候補（operation に ID を書きます）:\n・check-dev-setup … 必要な版と完全に一致しない道具を挙げる\n・check-major-version … 入っていないか、版の最初の数字が違う道具を挙げる\n・list-missing-tools … 入っていない道具だけを挙げる",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "check-dev-setup",
+      "list-missing-tools",
+      "check-major-version"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "「公開ケースを見る」で、入力と期待結果を仕様と見比べます。候補ごとに、その入力でどうなるかを紙に書いてみてください。自由なコードは実行せず、用意された実装から選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "「入っていれば動く」とは限りません。チーム全員が同じ版を使うと、自分のPCだけで起きる不具合を防げます。"
+      },
+      {
+        "mode": "independent",
+        "text": "公開テストに合格しても、非公開ケースで落ちることがあります。仕様の文を1つずつ取り上げ、候補がそれを満たすかを確かめてから提出してください。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "「入っていれば動く」とは限りません。チーム全員が同じ版を使うと、自分のPCだけで起きる不具合を防げます。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "required": {
+            "git": "2.50.0",
+            "node": "26.1.0"
+          },
+          "installed": {
+            "git": "2.50.0"
+          }
+        },
+        "expected": [
+          "node"
+        ]
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "required": {
+            "node": "26.1.0",
+            "npm": "11.0.0"
+          },
+          "installed": {
+            "node": "26.0.3",
+            "npm": "11.0.0"
+          }
+        },
+        "expected": [
+          "node"
+        ],
+        "feedback": "版の途中の数字だけが違う道具を見逃しています。"
+      },
+      {
+        "id": "case-3",
+        "public": false,
+        "input": {
+          "required": {
+            "git": "2.50.0"
+          },
+          "installed": {
+            "git": "2.50.0",
+            "python": "3.14.0"
+          }
+        },
+        "expected": [],
+        "feedback": "余分に入っている道具は、直す対象ではありません。"
+      }
+    ]
+  },
+  {
+    "id": "PG-03",
+    "title": "単体テスト",
+    "instructions": "単体テストの結果を集計します。actual（実際の値）と expected（期待した値）が、型も含めて同じでないテストの id を、並び順のまま返します。\n\n実装の候補（operation に ID を書きます）:\n・find-failing-tests … 型も値も同じでなければ失敗とする\n・find-falsy-results … 実際の値が 0・空・false なら失敗とする\n・find-loose-mismatches … 文字と数の違いは無視して比べる",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "find-failing-tests",
+      "find-loose-mismatches",
+      "find-falsy-results"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "「公開ケースを見る」で、入力と期待結果を仕様と見比べます。候補ごとに、その入力でどうなるかを紙に書いてみてください。自由なコードは実行せず、用意された実装から選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "\"3\" と 3 は、画面では同じに見えても別の値です。0 や false が正しい答えのテストもあります。"
+      },
+      {
+        "mode": "independent",
+        "text": "公開テストに合格しても、非公開ケースで落ちることがあります。仕様の文を1つずつ取り上げ、候補がそれを満たすかを確かめてから提出してください。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "\"3\" と 3 は、画面では同じに見えても別の値です。0 や false が正しい答えのテストもあります。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "cases": [
+            {
+              "id": "sum",
+              "actual": 5,
+              "expected": 5
+            },
+            {
+              "id": "tax",
+              "actual": 0,
+              "expected": 10
+            }
+          ]
+        },
+        "expected": [
+          "tax"
+        ]
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "cases": [
+            {
+              "id": "count",
+              "actual": "3",
+              "expected": 3
+            },
+            {
+              "id": "name",
+              "actual": "A",
+              "expected": "A"
+            }
+          ]
+        },
+        "expected": [
+          "count"
+        ],
+        "feedback": "文字の \"3\" と数の 3 を、同じ値として扱っています。"
+      },
+      {
+        "id": "case-3",
+        "public": false,
+        "input": {
+          "cases": [
+            {
+              "id": "empty",
+              "actual": 0,
+              "expected": 0
+            },
+            {
+              "id": "closed",
+              "actual": false,
+              "expected": false
+            }
+          ]
+        },
+        "expected": [],
+        "feedback": "0 や false が正しい答えのテストまで、失敗にしています。"
+      }
+    ]
+  },
+  {
+    "id": "PG-05",
+    "title": "CSVバリデーション",
+    "instructions": "取引先から届いた商品 CSV を取り込む前に検査します。sku（商品コード）が空白だけの行と、quantity（数量）が1以上の整数でない行の、行番号を返します。1行目は見出しなので、最初のデータは2行目です。数量は半角の数字だけを認め、小数・記号・空白が混ざったものは誤りとします。\n\n実装の候補（operation に ID を書きます）:\n・validate-csv-loose-number … 商品コードを調べ、数量は数に変換できて正ならよいとする\n・validate-csv-quantity-only … 数量だけを調べる\n・validate-csv-rows … 商品コードと、数字だけの数量の両方を調べる",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "validate-csv-rows",
+      "validate-csv-quantity-only",
+      "validate-csv-loose-number"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "「公開ケースを見る」で、入力と期待結果を仕様と見比べます。候補ごとに、その入力でどうなるかを紙に書いてみてください。自由なコードは実行せず、用意された実装から選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "CSV の値はすべて文字です。「数に変換できる」と「整数として書かれている」は違います。"
+      },
+      {
+        "mode": "independent",
+        "text": "公開テストに合格しても、非公開ケースで落ちることがあります。仕様の文を1つずつ取り上げ、候補がそれを満たすかを確かめてから提出してください。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "CSV の値はすべて文字です。「数に変換できる」と「整数として書かれている」は違います。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "rows": [
+            {
+              "sku": "A-1",
+              "quantity": "3"
+            },
+            {
+              "sku": "A-2",
+              "quantity": "0"
+            }
+          ]
+        },
+        "expected": [
+          3
+        ]
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "rows": [
+            {
+              "sku": "  ",
+              "quantity": "2"
+            },
+            {
+              "sku": "B-1",
+              "quantity": "4"
+            }
+          ]
+        },
+        "expected": [
+          2
+        ],
+        "feedback": "商品コードが空白だけの行を見逃しています。"
+      },
+      {
+        "id": "case-3",
+        "public": false,
+        "input": {
+          "rows": [
+            {
+              "sku": "C-1",
+              "quantity": "1.5"
+            },
+            {
+              "sku": "C-2",
+              "quantity": "1e3"
+            },
+            {
+              "sku": "C-3",
+              "quantity": " 7"
+            },
+            {
+              "sku": "C-4",
+              "quantity": "-2"
+            }
+          ]
+        },
+        "expected": [
+          2,
+          3,
+          4,
+          5
+        ],
+        "feedback": "小数や「1e3」、空白の混ざった数量を受け入れています。"
+      }
+    ]
+  },
+  {
+    "id": "PG-07",
+    "title": "日付処理バグ修正",
+    "instructions": "「朝9時より前の注文が、前日の売上になる」という不具合の修正です。iso は世界標準時（UTC）の日時、offsetMinutes は店舗の時差（分）です。店舗の時刻での日付を YYYY-MM-DD で返します。読み取れない日時なら null を返します。\n\n実装の候補（operation に ID を書きます）:\n・business-date … 時差を分の単位で足してから日付を取り出す\n・business-date-hours … 時差を1時間の単位に切り捨てて足す\n・utc-date … 届いた日時の先頭10文字を日付にする",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "business-date",
+      "utc-date",
+      "business-date-hours"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "「公開ケースを見る」で、入力と期待結果を仕様と見比べます。候補ごとに、その入力でどうなるかを紙に書いてみてください。自由なコードは実行せず、用意された実装から選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "日本は UTC より 540 分進んでいます。時差が30分単位の地域もあります。"
+      },
+      {
+        "mode": "independent",
+        "text": "公開テストに合格しても、非公開ケースで落ちることがあります。仕様の文を1つずつ取り上げ、候補がそれを満たすかを確かめてから提出してください。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "日本は UTC より 540 分進んでいます。時差が30分単位の地域もあります。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "iso": "2026-04-01T03:00:00Z",
+          "offsetMinutes": 540
+        },
+        "expected": "2026-04-01"
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "iso": "2026-03-31T15:30:00Z",
+          "offsetMinutes": 540
+        },
+        "expected": "2026-04-01",
+        "feedback": "日本の午前0時から9時までの注文が、前日になっています。"
+      },
+      {
+        "id": "case-3",
+        "public": false,
+        "input": {
+          "iso": "2026-04-01T18:40:00Z",
+          "offsetMinutes": 330
+        },
+        "expected": "2026-04-02",
+        "feedback": "時差が30分単位の地域で、日付がずれています。"
+      },
+      {
+        "id": "case-4",
+        "public": false,
+        "input": {
+          "iso": "2026-01-01T02:00:00Z",
+          "offsetMinutes": -300
+        },
+        "expected": "2025-12-31",
+        "feedback": "時差を引く地域で、日付がずれています。"
+      },
+      {
+        "id": "case-5",
+        "public": false,
+        "input": {
+          "iso": "不明",
+          "offsetMinutes": 540
+        },
+        "expected": null,
+        "feedback": "読み取れない日時は null にする決まりです。"
+      }
+    ]
+  },
+  {
+    "id": "PG-08",
+    "title": "Gitコンフリクト解消",
+    "instructions": "同じ設定ファイルを2人が変えました。base は分かれる前、ours は自分、theirs は相手の内容です。片方だけが変えた項目は、その変更を merged に入れます。2人とも同じ値に変えた項目も、その値を入れます。別々の値に変えた項目は勝手に決めず、merged に入れずに conflicts へ項目名を入れます。\n\n実装の候補（operation に ID を書きます）:\n・merge-independent-fields … 項目ごとに、分かれる前の値と比べて決める\n・prefer-ours … 自分の内容をそのまま使う\n・prefer-theirs … 相手の内容をそのまま使う",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "merge-independent-fields",
+      "prefer-ours",
+      "prefer-theirs"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "「公開ケースを見る」で、入力と期待結果を仕様と見比べます。候補ごとに、その入力でどうなるかを紙に書いてみてください。自由なコードは実行せず、用意された実装から選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "「自分のほうを採用」で終わらせると、相手の変更が消えます。分かれる前の値が、どちらが変えたかを教えてくれます。"
+      },
+      {
+        "mode": "independent",
+        "text": "公開テストに合格しても、非公開ケースで落ちることがあります。仕様の文を1つずつ取り上げ、候補がそれを満たすかを確かめてから提出してください。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "「自分のほうを採用」で終わらせると、相手の変更が消えます。分かれる前の値が、どちらが変えたかを教えてくれます。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "base": {
+            "color": "blue",
+            "lang": "ja"
+          },
+          "ours": {
+            "color": "green",
+            "lang": "ja"
+          },
+          "theirs": {
+            "color": "blue",
+            "lang": "ja"
+          }
+        },
+        "expected": {
+          "merged": {
+            "color": "green",
+            "lang": "ja"
+          },
+          "conflicts": []
+        }
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "base": {
+            "color": "blue",
+            "title": "A"
+          },
+          "ours": {
+            "color": "green",
+            "title": "A"
+          },
+          "theirs": {
+            "color": "blue",
+            "title": "B"
+          }
+        },
+        "expected": {
+          "merged": {
+            "color": "green",
+            "title": "B"
+          },
+          "conflicts": []
+        },
+        "feedback": "片方だけが変えた項目の変更が、消えています。"
+      },
+      {
+        "id": "case-3",
+        "public": false,
+        "input": {
+          "base": {
+            "port": 80,
+            "name": "x"
+          },
+          "ours": {
+            "port": 8080,
+            "name": "y"
+          },
+          "theirs": {
+            "port": 443,
+            "name": "y"
+          }
+        },
+        "expected": {
+          "merged": {
+            "name": "y"
+          },
+          "conflicts": [
+            "port"
+          ]
+        },
+        "feedback": "2人が別々の値に変えた項目は、自動で決めずに知らせます。"
+      }
+    ]
+  },
+  {
+    "id": "PG-09",
+    "title": "API再試行・べき等性",
+    "instructions": "注文 API への要求をまとめて処理します。key は要求ごとの識別番号、statuses は1回目と2回目の応答です。同じ key の要求は2回目以降を無視し、key のない要求は受け付けません。1回目が 429（混雑）か 503（一時停止）のときだけ、1回だけ再試行します。成功（200番台）した件数を writes、再試行した回数を retries で返します。\n\n実装の候補（operation に ID を書きます）:\n・retry-all-errors … 重複を除き、失敗はすべて再試行する\n・retry-idempotent-request … 識別番号で重複を除き、一時的な失敗だけを再試行する\n・retry-without-key … 識別番号を見ずに、一時的な失敗を再試行する",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "retry-idempotent-request",
+      "retry-without-key",
+      "retry-all-errors"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "「公開ケースを見る」で、入力と期待結果を仕様と見比べます。候補ごとに、その入力でどうなるかを紙に書いてみてください。自由なコードは実行せず、用意された実装から選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "通信が切れると、利用者は同じ注文をもう一度送ります。内容が誤っている 400 は、送り直しても成功しません。"
+      },
+      {
+        "mode": "independent",
+        "text": "公開テストに合格しても、非公開ケースで落ちることがあります。仕様の文を1つずつ取り上げ、候補がそれを満たすかを確かめてから提出してください。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "通信が切れると、利用者は同じ注文をもう一度送ります。内容が誤っている 400 は、送り直しても成功しません。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "requests": [
+            {
+              "key": "a",
+              "statuses": [
+                503,
+                201
+              ]
+            },
+            {
+              "key": "b",
+              "statuses": [
+                200
+              ]
+            }
+          ]
+        },
+        "expected": {
+          "writes": 2,
+          "retries": 1
+        }
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "requests": [
+            {
+              "key": "a",
+              "statuses": [
+                201
+              ]
+            },
+            {
+              "key": "a",
+              "statuses": [
+                201
+              ]
+            },
+            {
+              "key": "",
+              "statuses": [
+                201
+              ]
+            }
+          ]
+        },
+        "expected": {
+          "writes": 1,
+          "retries": 0
+        },
+        "feedback": "同じ注文を2回登録したか、識別番号のない要求を受け付けています。"
+      },
+      {
+        "id": "case-3",
+        "public": false,
+        "input": {
+          "requests": [
+            {
+              "key": "c",
+              "statuses": [
+                400,
+                200
+              ]
+            },
+            {
+              "key": "d",
+              "statuses": [
+                429,
+                200
+              ]
+            }
+          ]
+        },
+        "expected": {
+          "writes": 1,
+          "retries": 1
+        },
+        "feedback": "内容の誤り（400）まで再試行しています。"
+      }
+    ]
+  },
+  {
+    "id": "PG-10",
+    "title": "N+1問題",
+    "instructions": "注文一覧に顧客名を出す画面が遅い、という相談です。注文を1回で取り、顧客もまとめて1回で取ります。発行した検索の回数を queries、注文と同じ順の顧客名を names で返します。注文が0件なら顧客の検索はしません。顧客が見つからない注文も一覧に残し、名前は null にします。\n\n実装の候補（operation に ID を書きます）:\n・batch-order-lookups … 必要な顧客をまとめて1回で取り、注文ごとに当てはめる\n・inner-join-orders … 顧客が見つかった注文だけを、まとめて取る\n・lookup-per-order … 注文1件ごとに顧客を検索する",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "batch-order-lookups",
+      "lookup-per-order",
+      "inner-join-orders"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "「公開ケースを見る」で、入力と期待結果を仕様と見比べます。候補ごとに、その入力でどうなるかを紙に書いてみてください。自由なコードは実行せず、用意された実装から選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "注文が100件なら、1件ごとの検索は101回になります。速くした結果、行が消えていないかも確かめてください。"
+      },
+      {
+        "mode": "independent",
+        "text": "公開テストに合格しても、非公開ケースで落ちることがあります。仕様の文を1つずつ取り上げ、候補がそれを満たすかを確かめてから提出してください。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "注文が100件なら、1件ごとの検索は101回になります。速くした結果、行が消えていないかも確かめてください。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "orders": [
+            {
+              "id": 1,
+              "customerId": 7
+            }
+          ],
+          "customers": [
+            {
+              "id": 7,
+              "name": "青木"
+            }
+          ]
+        },
+        "expected": {
+          "queries": 2,
+          "names": [
+            "青木"
+          ]
+        }
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "orders": [
+            {
+              "id": 1,
+              "customerId": 7
+            },
+            {
+              "id": 2,
+              "customerId": 8
+            },
+            {
+              "id": 3,
+              "customerId": 7
+            }
+          ],
+          "customers": [
+            {
+              "id": 7,
+              "name": "青木"
+            },
+            {
+              "id": 8,
+              "name": "井上"
+            }
+          ]
+        },
+        "expected": {
+          "queries": 2,
+          "names": [
+            "青木",
+            "井上",
+            "青木"
+          ]
+        },
+        "feedback": "注文の件数に合わせて、検索の回数が増えています。"
+      },
+      {
+        "id": "case-3",
+        "public": false,
+        "input": {
+          "orders": [
+            {
+              "id": 1,
+              "customerId": 9
+            },
+            {
+              "id": 2,
+              "customerId": 7
+            }
+          ],
+          "customers": [
+            {
+              "id": 7,
+              "name": "青木"
+            }
+          ]
+        },
+        "expected": {
+          "queries": 2,
+          "names": [
+            null,
+            "青木"
+          ]
+        },
+        "feedback": "顧客が見つからない注文が、一覧から消えています。"
+      },
+      {
+        "id": "case-4",
+        "public": false,
+        "input": {
+          "orders": [],
+          "customers": []
+        },
+        "expected": {
+          "queries": 1,
+          "names": []
+        },
+        "feedback": "注文が0件なら、顧客の検索は要りません。"
+      }
+    ]
+  },
+  {
+    "id": "PG-11",
+    "title": "在庫更新の競合",
+    "instructions": "2人が同時に同じ商品を買うと、在庫の数が合わなくなります。更新の要求には、読んだときの version が付いています。今の version と同じで、数量が1以上かつ在庫以下なら受け付け、在庫を減らして version を1増やします。それ以外は断り、何も変えません。最後の stock と version、要求ごとの受付結果 accepted を返します。\n\n実装の候補（operation に ID を書きます）:\n・check-stock-only … 在庫の数だけを確かめて更新する\n・guard-stock-version … version と在庫の両方を確かめてから更新する\n・overwrite-stock … 確かめずに在庫を減らす",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "guard-stock-version",
+      "check-stock-only",
+      "overwrite-stock"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "「公開ケースを見る」で、入力と期待結果を仕様と見比べます。候補ごとに、その入力でどうなるかを紙に書いてみてください。自由なコードは実行せず、用意された実装から選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "後から来た更新は、古い在庫の数を見て計算されています。在庫が足りていても、読み直してもらう必要があります。"
+      },
+      {
+        "mode": "independent",
+        "text": "公開テストに合格しても、非公開ケースで落ちることがあります。仕様の文を1つずつ取り上げ、候補がそれを満たすかを確かめてから提出してください。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "後から来た更新は、古い在庫の数を見て計算されています。在庫が足りていても、読み直してもらう必要があります。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "stock": 5,
+          "version": 1,
+          "updates": [
+            {
+              "version": 1,
+              "quantity": 2
+            }
+          ]
+        },
+        "expected": {
+          "stock": 3,
+          "version": 2,
+          "accepted": [
+            true
+          ]
+        }
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "stock": 5,
+          "version": 1,
+          "updates": [
+            {
+              "version": 1,
+              "quantity": 2
+            },
+            {
+              "version": 1,
+              "quantity": 1
+            }
+          ]
+        },
+        "expected": {
+          "stock": 3,
+          "version": 2,
+          "accepted": [
+            true,
+            false
+          ]
+        },
+        "feedback": "古い version の更新を受け付けています。"
+      },
+      {
+        "id": "case-3",
+        "public": false,
+        "input": {
+          "stock": 1,
+          "version": 4,
+          "updates": [
+            {
+              "version": 4,
+              "quantity": 2
+            },
+            {
+              "version": 4,
+              "quantity": 1
+            }
+          ]
+        },
+        "expected": {
+          "stock": 0,
+          "version": 5,
+          "accepted": [
+            false,
+            true
+          ]
+        },
+        "feedback": "在庫より多い数量を受け付けたか、断ったときにも version を進めています。"
+      }
+    ]
+  },
+  {
+    "id": "PG-12",
+    "title": "JWT認証・認可",
+    "instructions": "API の入口で、JWT（署名付きの通行証）の検査結果から応答を決めます。署名が確かめられていない、発行者か宛先が違う、期限（expiresAt）が now 以前、のどれかなら 401 です。本人と確かめられても、必要な権限（requiredScope）がなければ 403、あれば 200 を返します。署名の検証そのものは、済んだ結果が signatureVerified に入っています。\n\n実装の候補（operation に ID を書きます）:\n・authenticate-only … 本人と確かめられたら、権限を調べずに通す\n・authorize-verified-claims … 署名・発行者・宛先・期限を確かめてから、権限を調べる\n・trust-decoded-claims … 中身が読めれば、署名を確かめずに権限を調べる",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "authorize-verified-claims",
+      "trust-decoded-claims",
+      "authenticate-only"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "「公開ケースを見る」で、入力と期待結果を仕様と見比べます。候補ごとに、その入力でどうなるかを紙に書いてみてください。自由なコードは実行せず、用意された実装から選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "JWT の中身は、誰でも読めて書き換えられます。信用できるのは、署名を確かめた後だけです。「誰か」と「何をしてよいか」も別の検査です。"
+      },
+      {
+        "mode": "independent",
+        "text": "公開テストに合格しても、非公開ケースで落ちることがあります。仕様の文を1つずつ取り上げ、候補がそれを満たすかを確かめてから提出してください。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "JWT の中身は、誰でも読めて書き換えられます。信用できるのは、署名を確かめた後だけです。「誰か」と「何をしてよいか」も別の検査です。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "signatureVerified": true,
+          "issuer": "login",
+          "expectedIssuer": "login",
+          "audience": "shop",
+          "expectedAudience": "shop",
+          "expiresAt": 200,
+          "now": 100,
+          "scopes": [
+            "order:read"
+          ],
+          "requiredScope": "order:read"
+        },
+        "expected": 200
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "signatureVerified": false,
+          "issuer": "login",
+          "expectedIssuer": "login",
+          "audience": "shop",
+          "expectedAudience": "shop",
+          "expiresAt": 200,
+          "now": 100,
+          "scopes": [
+            "admin"
+          ],
+          "requiredScope": "admin"
+        },
+        "expected": 401,
+        "feedback": "署名を確かめていない通行証を受け入れています。"
+      },
+      {
+        "id": "case-3",
+        "public": false,
+        "input": {
+          "signatureVerified": true,
+          "issuer": "login",
+          "expectedIssuer": "login",
+          "audience": "shop",
+          "expectedAudience": "shop",
+          "expiresAt": 200,
+          "now": 100,
+          "scopes": [
+            "order:read"
+          ],
+          "requiredScope": "order:write"
+        },
+        "expected": 403,
+        "feedback": "必要な権限のない利用者を通しています。"
+      },
+      {
+        "id": "case-4",
+        "public": false,
+        "input": {
+          "signatureVerified": true,
+          "issuer": "login",
+          "expectedIssuer": "login",
+          "audience": "shop",
+          "expectedAudience": "shop",
+          "expiresAt": 100,
+          "now": 100,
+          "scopes": [
+            "order:read"
+          ],
+          "requiredScope": "order:read"
+        },
+        "expected": 401,
+        "feedback": "期限の切れた通行証を受け入れています。"
+      }
+    ]
+  },
+  {
+    "id": "PG-13",
+    "title": "リファクタリング",
+    "instructions": "長くなった注文合計の計算を、短く書き直します。リファクタリングなので、結果は今までと同じでなければなりません。今の仕様は、取り消された明細（cancelled が true）を除き、数量×単価を合計することです。明細がなければ 0 です。\n\n実装の候補（operation に ID を書きます）:\n・refactor-all-lines … すべての明細の、数量×単価を合計する\n・refactor-order-total … 取り消しを除き、数量×単価を合計する\n・refactor-unit-prices … 取り消しを除き、単価を合計する",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "refactor-order-total",
+      "refactor-all-lines",
+      "refactor-unit-prices"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "「公開ケースを見る」で、入力と期待結果を仕様と見比べます。候補ごとに、その入力でどうなるかを紙に書いてみてください。自由なコードは実行せず、用意された実装から選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "短くなっても、条件が1つ消えていたら不具合です。書き直す前に、今の動きをテストで固定しておくと安心です。"
+      },
+      {
+        "mode": "independent",
+        "text": "公開テストに合格しても、非公開ケースで落ちることがあります。仕様の文を1つずつ取り上げ、候補がそれを満たすかを確かめてから提出してください。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "短くなっても、条件が1つ消えていたら不具合です。書き直す前に、今の動きをテストで固定しておくと安心です。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "lines": [
+            {
+              "quantity": 1,
+              "unitPrice": 300,
+              "cancelled": false
+            },
+            {
+              "quantity": 1,
+              "unitPrice": 200,
+              "cancelled": false
+            }
+          ]
+        },
+        "expected": 500
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "lines": [
+            {
+              "quantity": 2,
+              "unitPrice": 300,
+              "cancelled": false
+            },
+            {
+              "quantity": 1,
+              "unitPrice": 900,
+              "cancelled": true
+            }
+          ]
+        },
+        "expected": 600,
+        "feedback": "取り消された明細を足したか、数量を掛け忘れています。"
+      },
+      {
+        "id": "case-3",
+        "public": false,
+        "input": {
+          "lines": []
+        },
+        "expected": 0
+      }
+    ]
+  },
+  {
+    "id": "PG-14",
+    "title": "メモリ不足障害",
+    "instructions": "夜間処理がメモリ不足で止まりました。samples は測った順の、worker（処理の名前）と usedMiB（使用量）です。上限 limitMiB に達したか超えた処理の名前を、測った順にすべて返します。\n\n実装の候補（operation に ID を書きます）:\n・diagnose-highest-only … 一番多く使った処理だけを挙げる\n・diagnose-memory-pressure … 上限に達した処理をすべて挙げる\n・diagnose-over-limit … 上限を超えた処理だけを挙げる",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "diagnose-memory-pressure",
+      "diagnose-highest-only",
+      "diagnose-over-limit"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "「公開ケースを見る」で、入力と期待結果を仕様と見比べます。候補ごとに、その入力でどうなるかを紙に書いてみてください。自由なコードは実行せず、用意された実装から選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "上限ちょうどでも、次の確保に失敗します。一番目立つ処理だけを直しても、ほかの処理がまた止まるかもしれません。"
+      },
+      {
+        "mode": "independent",
+        "text": "公開テストに合格しても、非公開ケースで落ちることがあります。仕様の文を1つずつ取り上げ、候補がそれを満たすかを確かめてから提出してください。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "上限ちょうどでも、次の確保に失敗します。一番目立つ処理だけを直しても、ほかの処理がまた止まるかもしれません。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "limitMiB": 512,
+          "samples": [
+            {
+              "worker": "mail",
+              "usedMiB": 120
+            },
+            {
+              "worker": "report",
+              "usedMiB": 600
+            }
+          ]
+        },
+        "expected": [
+          "report"
+        ]
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "limitMiB": 512,
+          "samples": [
+            {
+              "worker": "image",
+              "usedMiB": 700
+            },
+            {
+              "worker": "mail",
+              "usedMiB": 100
+            },
+            {
+              "worker": "report",
+              "usedMiB": 600
+            }
+          ]
+        },
+        "expected": [
+          "image",
+          "report"
+        ],
+        "feedback": "上限を超えた処理が、ほかにもあります。"
+      },
+      {
+        "id": "case-3",
+        "public": false,
+        "input": {
+          "limitMiB": 512,
+          "samples": [
+            {
+              "worker": "batch",
+              "usedMiB": 512
+            }
+          ]
+        },
+        "expected": [
+          "batch"
+        ],
+        "feedback": "上限ちょうどまで使った処理を見逃しています。"
+      },
+      {
+        "id": "case-4",
+        "public": false,
+        "input": {
+          "limitMiB": 512,
+          "samples": [
+            {
+              "worker": "mail",
+              "usedMiB": 300
+            }
+          ]
+        },
+        "expected": [],
+        "feedback": "上限に達していない処理は、原因ではありません。"
+      }
+    ]
+  },
+  {
+    "id": "PG-15",
+    "title": "キャッシュ改善",
+    "instructions": "商品情報のキャッシュ（一時的な控え）が古いまま表示される、という不具合です。requests は時刻 time の順に並んでいます。控えは、作った時刻から ttl が過ぎるまで使えます。ちょうど ttl が過ぎた時刻では使えず、作り直します。控えを読んでも期限は延ばしません。控えを使えた回数 hits と、使えなかった回数 misses を返します。\n\n実装の候補（operation に ID を書きます）:\n・cache-extend-on-hit … 読むたびに、期限を延ばす\n・cache-forever … 一度作った控えを、ずっと使う\n・expire-cache-entries … 作った時刻から数えて、期限が来たら作り直す",
+    "evaluator": "career-rule",
+    "allowedOperations": [
+      "expire-cache-entries",
+      "cache-forever",
+      "cache-extend-on-hit"
+    ],
+    "starter": "{\n  \"kind\": \"career-rule\",\n  \"operation\": \"\"\n}",
+    "guidance": [
+      {
+        "mode": "demonstration",
+        "text": "「公開ケースを見る」で、入力と期待結果を仕様と見比べます。候補ごとに、その入力でどうなるかを紙に書いてみてください。自由なコードは実行せず、用意された実装から選んで評価します。"
+      },
+      {
+        "mode": "pair",
+        "text": "よく読まれる商品ほど、読むたびに期限を延ばすと、いつまでも古いままになります。"
+      },
+      {
+        "mode": "independent",
+        "text": "公開テストに合格しても、非公開ケースで落ちることがあります。仕様の文を1つずつ取り上げ、候補がそれを満たすかを確かめてから提出してください。"
+      }
+    ],
+    "dialogue": [
+      {
+        "id": "ask",
+        "label": "上司に相談する",
+        "reply": "よく読まれる商品ほど、読むたびに期限を延ばすと、いつまでも古いままになります。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "case-1",
+        "public": true,
+        "input": {
+          "ttl": 10,
+          "requests": [
+            {
+              "key": "p1",
+              "time": 0
+            },
+            {
+              "key": "p1",
+              "time": 5
+            },
+            {
+              "key": "p2",
+              "time": 6
+            }
+          ]
+        },
+        "expected": {
+          "hits": 1,
+          "misses": 2
+        }
+      },
+      {
+        "id": "case-2",
+        "public": false,
+        "input": {
+          "ttl": 10,
+          "requests": [
+            {
+              "key": "p1",
+              "time": 0
+            },
+            {
+              "key": "p1",
+              "time": 10
+            }
+          ]
+        },
+        "expected": {
+          "hits": 0,
+          "misses": 2
+        },
+        "feedback": "期限が来た控えを使っています。"
+      },
+      {
+        "id": "case-3",
+        "public": false,
+        "input": {
+          "ttl": 10,
+          "requests": [
+            {
+              "key": "p1",
+              "time": 0
+            },
+            {
+              "key": "p1",
+              "time": 8
+            },
+            {
+              "key": "p1",
+              "time": 12
+            }
+          ]
+        },
+        "expected": {
+          "hits": 1,
+          "misses": 2
+        },
+        "feedback": "読んだときに期限を延ばしたため、古い控えが残っています。"
+      }
+    ]
+  }
+]

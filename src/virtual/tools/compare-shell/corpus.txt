@@ -1,0 +1,96 @@
+ls
+ls -a dir
+ls -R dir
+ls dir/*.txt
+ls nothing
+ls -d dir
+echo *.txt dir/?.txt [a-c]*.conf nope*
+echo "a  b" c'd'e "$PPIDx"y
+echo -n hi; echo -e 'a\tb\nc'; echo -ne 'x\n'
+printf '%s-%s\n' a b c; printf '%05d|%-6s|%6.2f|%x\n' 42 ab 3.14159 255
+printf 'plain\n'; printf '%d\n' abc; printf '%%\n'
+cat words | head -n 3 | tail -n 1
+head -2 words; tail -n +7 words; head -n -6 words; tail -c 5 noeol; head -c 4 words
+head -n 1 words nums
+cat -n noeol
+grep apple words
+grep -n -i banana words; grep -c apple words; grep -v a words; grep -l apple words nums
+grep -rn alpha dir; grep -r ERROR dir | sort; grep -rl alpha dir | sort
+grep -E 'a(p|n)+' words; grep -o 'an' words; grep -w apple words; grep -x apple words
+grep -A1 -B1 cherry words; grep -C1 split words; grep -q zzz words; echo $?
+grep -e apple -e cherry words; grep '^$' words | wc -l; grep '[[:upper:]]' words; grep -F 'a.p' words
+grep 'a\{2\}' words; grep 'p\+' words; grep -E 'x{2}|e$' words; grep '\bsplit\b' words; grep apple missing words
+sort words; sort -r words; sort -u words; sort -n nums; sort -rn nums; sort -t, -k4 -n people.csv
+sort -t, -k3,3 -k4,4nr people.csv; sort -k2 words; sort -f words; sort -t, -k3,3 -s people.csv; sort -u -t, -k3,3 people.csv
+sort words | uniq -c; sort words | uniq -d; sort words | uniq -u; uniq nums
+cut -d, -f2 people.csv; cut -d, -f2-3 people.csv; cut -d, -f-2,4 people.csv; cut -c1-3 words; cut -d= -f2 app.conf; cut -s -d= -f2 app.conf
+tr a-z A-Z <words; tr -d 'aeiou' <words; tr -s ' ' <words; tr -cd '0-9\n' <access.log; echo abc | tr abc x
+wc words; wc -l words nums; wc -c < words; cat words | wc; wc -w words; wc -l < noeol
+sed 's/a/X/' words; sed 's/a/X/g' words; sed 's/a/X/2' words; sed -n '2,4p' words; sed '/apple/d' words; sed '$d' words; sed 2q words
+sed -n '/one/,/three/p' noeol; sed 's/three/3/' noeol; sed -E 's/([a-z]+) ([a-z]+)/\2 \1/' words; sed 's/\(a\)\(p*\)/[\2\1]/' words
+sed '1i top' noeol; sed '2a mid' noeol; sed '2c new' noeol; sed 'y/abc/xyz/' words; sed -n '$=' words; sed '/^$/d;s/^ *//' words; sed -n '/apple/!p' words; sed 's#/#:#g' access.log
+sed '2,3c both' noeol; sed -n '/dev/{s/dev/DEV/;p}' people.csv; sed 's/.*/<&>/' noeol; sed '0~2d' words; sed '1~3p' -n words; sed 's/x*/-/g' noeol; sed -e 1d -e 's/w/W/' noeol; sed 's/e$/E/;n;s/o/0/g' noeol
+awk '{print $1}' access.log; awk -F, 'NR>1{print $2,$4}' people.csv; awk -F, '$3=="dev"{n++;s+=$4}END{print n,s/n}' people.csv
+awk '{c[$1]++}END{for(k in c)print k,c[k]}' access.log | sort; awk '$4>=400' access.log; awk 'NR==2,NR==4' words; awk '/apple/{print NR": "$0}' words; awk 'END{print NR}' words
+awk -F, -v OFS=';' '{$1=$1;print}' people.csv; awk '{print length($0)}' words; awk '{print toupper(substr($0,1,3))}' words; awk 'BEGIN{printf "%.2f %d %s\n",3.14159,42.9,"x"}'
+awk '{gsub(/[aeiou]/,"_");print}' words; awk '{n=split($3,p,"/");print n,p[2]}' access.log; awk 'BEGIN{for(i=1;i<=3;i++)x=x i;print x}'; awk -F: '{print NF}' app.conf; awk '{print $NF}' access.log
+awk 'BEGIN{x["a"]=1;if("a" in x)print "y";delete x["a"];if(!("a" in x))print "n"}'; awk '{s+=$1}END{print s}' nums; awk 'BEGIN{print 1e6,0.1+0.2,1/3,100000000,2^10,7%3,-7%3}'; awk '{print ($5>100?"big":"small")}' access.log
+awk 'BEGIN{i=5;while(i-->0)printf i" ";print ""}'; awk '$1 ~ /2$/ && !/login/' access.log; awk 'NF' words; awk 'BEGIN { print index("hello","l"), substr("hello",2,3), match("foobar",/o+/), RSTART, RLENGTH }'; awk '{$2="";print}' access.log; awk 'BEGIN{print length("日本")}' | cat; awk 'BEGIN { exit 4 }'
+awk -F'[=:]' '{print $2}' app.conf; awk '{ if ($4 == 200) ok++; else ng++ } END { print ok, ng }' access.log; awk 'BEGIN{do{i++}while(i<4);print i; print i++ + ++i}'; awk 'BEGIN { print 10 " " 3+4 "x" -1; print 1==1.0, "a"<"b", "10"<"9", 10<9 }'
+diff dir/a.txt dir/b.txt; diff words nums; diff words words; diff -q dir/a.txt dir/b.txt; diff noeol dir/a.txt; cmp dir/a.txt dir/b.txt; cmp -s words words; echo $?
+diff -r dir dir; mkdir d2; cp dir/a.txt d2; diff -r dir d2
+x=5; echo $((x*2+1)) $((x/2)) $((x%3)) $(( (x>3) && (x<9) )) $((-7/2)) $((2+3*4))
+a=hello; echo ${#a} ${a:-x} ${b:-def} ${b:+y} ${a%lo} ${a#he} "${a%%l*}" "${a##*l}"; f=dir/sub/c.log; echo ${f##*/} ${f%/*} ${f%.log}.txt
+for i in 1 2 3; do if [ $i -eq 2 ]; then continue; fi; echo $i; done; for f in dir/*; do [ -d "$f" ] && echo "d $f"; done
+i=0; while [ $i -lt 3 ]; do i=$((i+1)); echo $i; done; until [ $i -eq 0 ]; do i=$((i-1)); done; echo $i
+case apple in a*) echo A;; *) echo B;; esac; case x in y|x) echo yx;; esac; case "" in "") echo empty;; esac
+f() { local v=1; echo "$1 $v"; return 4; }; f a; echo $? "$v"
+set -- a "b c" d; echo $# "$2"; shift; echo "$*"; for x; do echo "<$x>"; done; printf '[%s]' "$@"; echo
+v="a b  c"; echo $v; echo "$v"; for w in $v; do echo $w; done; IFS=,; l=a,b,,c; for w in $l; do echo "<$w>"; done
+cat <<EOF
+x $((1+1)) $(echo in) \$y "q"
+EOF
+echo a && echo b || echo c; false && echo b || echo c; ! true; echo $?; true | false; echo $?; false; echo $?
+set -e; echo one; false; echo two
+set -o pipefail; false | true; echo $?
+set -u; echo $undefined_name; echo after
+echo out >o1; echo more >>o1; cat o1; cat <o1 | wc -l; ls nothing 2>/dev/null; echo $?; ls nothing >o2 2>&1; wc -l <o2; { echo a; echo b; } >o3; cat o3; echo err >&2
+mkdir -p p/q/r; touch p/q/f1 p/q/f2; find p | sort; rmdir p/q/r; rm -r p; ls p; mkdir p p/x; rmdir p
+mkdir t1; cp words t1/w; mv t1/w t1/v; ls t1; cp -r t1 t2; ls t2; cp t1 t3; rm t1; rm -rf t1 t2; ls t1; cp words nums t9
+find dir -name '*.txt' | sort; find dir -type d | sort; find . -name '*.log' -exec cat {} \;; find dir -type f -name '*.txt' -exec wc -l {} + | sort; find dir -maxdepth 1 | sort; find . -empty | sort; find dir ! -name '*.txt' -type f | sort; find dir -name a.txt -o -name c.log | sort
+find dir -name '*.txt' | sort | xargs cat; echo a b c | xargs -n 1 echo x; printf 'a\nb\n' | xargs -I {} echo "[{}]"; echo | xargs echo none; echo a b | xargs
+basename dir/sub/c.log .log; dirname dir/sub/c.log; basename /; dirname a; dirname /a/b/; basename a/b/
+seq 3; seq 2 5; seq 10 -3 1; seq -w 8 10; seq -s, 1 4
+[ -f words ] && echo f; [ -d words ] || echo nd; [ a = b ]; echo $?; [ 3 -gt 2 -a 1 -lt 2 ] && echo and; test -z "" && echo z; [ -n "$nope" ] || echo empty; [ ! -e zz ] && echo none; [ x -eq 1 ]; echo $?
+bash s.sh a 'b c' d; echo $?; sh s.sh; bash -c 'echo $0 $1; exit 7' n m; echo $?
+echo "$(cat noeol)" | tail -1; n=$(grep -c apple words); echo "n=$n"; echo $(echo a; echo b)
+read a b <<EOF
+one two three
+EOF
+echo "$a|$b"; while read -r l; do echo "[$l]"; done < noeol; while IFS=, read -r i n d g; do echo "$n:$g"; done < people.csv
+echo 'single $x "y"'; echo "a\"b\\c\$d"; echo a\ b; echo "tab	x" | cut -f2; echo ~nouser; echo {a}; echo 'it'\''s'
+tee o5 <dir/a.txt; cat o5; echo z | tee -a o5 >/dev/null; wc -l o5; sort o5 -o o5; cat o5
+cat words nothing | head -1; nosuchcmd; echo $?; cd nothing; echo $?; cat dir; cat
+sort -t, -k4,4n -k2,2 people.csv | tail -n +2 | cut -d, -f2 | tr '\n' ' '; echo
+cut -d' ' -f4 access.log | sort | uniq -c | sort -rn; awk '{print $1}' access.log | sort | uniq -c | sort -k1,1nr -k2 | head -n 1
+sha256sum words | cut -c1-20; sha256sum words >sums; sha256sum -c sums; cmp words nothing
+echo "a:b:c" | (IFS=: read x y z; echo $z $x); ( x=1; cd dir; pwd | sed 's/.*w/w/' ); x=q; ( x=2 ); echo $x; { x=3; }; echo $x
+a=1 b=$a; echo $b; a=5 bash -c 'echo $a'; echo $a; export E=9; bash -c 'echo $E'; unset E; echo "[$E]"; readonly_=1; env | grep -c '^E='
+if grep -q apple words; then echo yes; elif false; then echo no; else echo other; fi; if false; then :; fi; echo $?
+for i in $(seq 1 3); do for j in a b; do [ $j = b ] && break; echo $i$j; done; done; while true; do break; done; echo end
+echo ${x:=set} $x; echo ${y-unset} ${#y}; z=; echo "${z-unset}" "${z:-empty}"; p=a.b.c; echo ${p%.*} ${p%%.*} ${p#*.} ${p##*.}
+mkdir cp1; cp -r dir/. cp1/; ls -A cp1 cp1/sub; cp -a dir/. cp2; ls -A cp2; cp -r dir/./ cp1; ls -A cp1; cp -r dir cp1; ls -A cp1
+tar -cf ex1.tar --exclude=dir/sub dir; tar -tf ex1.tar; tar -cf ex2.tar --exclude='*/sub' dir; tar -tf ex2.tar; tar -cf ex3.tar --exclude=sub --exclude='*.txt' dir; tar -tf ex3.tar
+find dir -type f -print0 | sort -z | xargs -0 -r -n 1 echo; find . -name 'my*' -print0 | sort -z | xargs -0 cat
+find dir -type f -name '*.txt' | sort | while read -r file; do echo "$(grep -c a "$file") $(basename "$file")"; done; for f in 'my file.txt'; do y=$(echo "$f" | cut -c1-2); mkdir -p "ar/$y"; cp "$f" "ar/$y/"; done; ls -R ar
+printf '%s\n' 'a=1' 'b = 2' | sed 's/ *= */=/' | while IFS='=' read -r k v; do echo "$k:$v"; done; printf 'x y\n' | sed -E 's/^ +//; /x/a added'; printf 'U=1\nE=2\n' | sed 's|^E=|N=3\n&|'
+tail -n 1 dir/*.txt; grep -rl alpha dir | sort; grep -m1 -o 'r[a-z]*' words; awk '$1 >= "a" && $2 != "" {print $2, $1}' words
+echo {1..5} {a,b}{1,2} {01..10..3} {e..a} {1..10..4} {a,b{c,d}} {,x}y {-2..2} {"a b",c} f{,.bak} {a} {} {a..} "{a,b}" x{1,2
+for i in {1..3}; do echo n$i; done; a=q; a1=w; echo $a{1,2} ${a}{1,2} {$a,z}
+echo $((2**3)) $((2**3**2)) $((2*3**2)) $((2**0))
+x=aXbXc; echo ${x/X/-} ${x//X/-} ${x//X} ${x/[a-z]/_} "${x//X/ }"; x=abcdef; echo ${x:2} ${x:1:3} ${x: -2} ${x:0:-1} ${x:9}; x=aBc; echo ${x^} ${x^^} ${x,,} ${x,}
+printf '\xe3\x81\x82\n'; printf '\343\201\202\n'; echo -e '\xe3\x81\x82'; printf 'あ\tb\r\n' | cat -A; cat -b words; cat -A noeol
+nl words; nl -b a -w 3 -s '. ' words; tac words; tac noeol; paste -d, nums words; paste -s -d: words; paste - - <nums
+od -t x1 noeol; printf 'あ\n' | od -c; printf '' | od -c; seq 20 | od -A d -c; seq 3 | od -A n -t x1
+file words empty dir; printf 'a\r\nb\n' >crlf; file crlf; printf 'a\r\nb' >mix; printf '\nあ\n' >>mix; file mix noeol; file s.sh
+mkdir -pv v/y/x v/w; rmdir -v v/w; rm -rv v; printf '%s\n' a b | xargs -I{} echo '<{}>'
