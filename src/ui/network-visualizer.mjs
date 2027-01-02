@@ -2,6 +2,7 @@
 // Ethernet / ARP / MAC学習 / IP / ルーティング / TTL / VLANタグ / NAT変換 / ACL判定 / TCP接続 / DNS / DHCP を同期表示。
 import * as IPv4 from '../network/ipv4.mjs';
 import { diffNetworkConfig, EDUCATIONAL_MODEL_LIMITATIONS } from '../network/model.mjs';
+import { NetworkSimulator } from '../network/simulator.mjs';
 
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -368,6 +369,16 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
                 </div>
               </div>
             `).join('')}
+            <div style="background:#fff; border:1px solid var(--border); border-radius:4px; padding:6px; margin-top:6px; font-size:11px;">
+              <strong>＋ 新規ケーブル接続</strong>
+              <select class="select" style="width:100%; margin-top:4px;" data-conn-a aria-label="接続元ポート">
+                ${devs.flatMap(d => (d.interfaces || []).map(i => `<option value="${esc(d.id)}::${esc(i.name)}">${esc(d.id)}:${esc(i.name)}</option>`)).join('')}
+              </select>
+              <select class="select" style="width:100%; margin-top:4px;" data-conn-b aria-label="接続先ポート">
+                ${devs.flatMap(d => (d.interfaces || []).map(i => `<option value="${esc(d.id)}::${esc(i.name)}">${esc(d.id)}:${esc(i.name)}</option>`)).join('')}
+              </select>
+              <button type="button" class="btn btn-primary btn-xs" style="width:100%; margin-top:4px;" data-conn-add>ケーブルを接続</button>
+            </div>
           </div>
           <div class="app-main">
             ${dev ? `
@@ -447,6 +458,37 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
                   ${(dev.nat.dnatRules || []).map((dr, di) => `<div style="margin-top:6px;"><code>${esc(dr.id)}</code> ${esc(dr.publicIp)}:${dr.publicPort}→${esc(dr.insideIp)}:${dr.insidePort} <button type="button" class="btn btn-secondary btn-xs" data-dnat-toggle="${di}">${dr.enabled ? '無効化' : '有効化'}</button></div>`).join('')}
                 </div>
               ` : ''}
+              ${(dev.type === 'router' || dev.type === 'l3-switch' || dev.type === 'firewall') ? `
+                <div class="card">
+                  <h4>静的ルーティング（Static Routes）</h4>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
+                    <input class="input" style="width:140px;" data-rt-cidr placeholder="宛先CIDR (例: 10.80.2.0/24)" />
+                    <input class="input" style="width:130px;" data-rt-nh placeholder="次ホップIP" />
+                    <button type="button" class="btn btn-primary btn-xs" data-rt-add>ルート追加</button>
+                  </div>
+                  <div style="font-family:var(--font-mono); font-size:12px;">${(dev.staticRoutes || []).map((r, ri) => `<div><code>${esc(r.destCidr)}</code> via <code>${esc(r.nextHop)}</code> <button type="button" class="btn btn-subtle btn-xs" data-rt-del="${ri}">削除</button></div>`).join('') || '(登録なし)'}</div>
+                </div>
+              ` : ''}
+              ${dev.ospf ? `
+                <div class="card">
+                  <h4>OSPF設定（教育用論理モデル）</h4>
+                  <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                    <label><input type="checkbox" data-ospf-en ${dev.ospf.enabled ? 'checked' : ''} /> OSPF有効</label>
+                    <label style="font-size:12px;">Area <input class="input" type="number" style="width:70px;" data-ospf-area value="${dev.ospf.area ?? 0}" /></label>
+                    <button type="button" class="btn btn-primary btn-xs" data-ospf-save>適用</button>
+                  </div>
+                </div>
+              ` : ''}
+              ${dev.stp ? `
+                <div class="card">
+                  <h4>STP設定（教育用論理モデル）</h4>
+                  <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                    <label style="font-size:12px;">Bridge Priority <input class="input" type="number" step="4096" style="width:92px;" data-stp-prio value="${dev.stp.bridgePriority ?? 32768}" /></label>
+                    <button type="button" class="btn btn-primary btn-xs" data-stp-save>適用</button>
+                    <span class="badge badge-info">${dev.stp.isRoot ? 'Root Bridge' : `Root: ${esc(dev.stp.rootBridgeId || '-')}`}</span>
+                  </div>
+                </div>
+              ` : ''}
             ` : ''}
           </div>
         </div>
@@ -509,7 +551,29 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
     } else {
       const initSnap = bridge.getNetworkProgress().initialSnapshotByJob[job?.id] || job?.initialTopology;
       const diffs = diffNetworkConfig(initSnap, sim.exportConfig());
+      let beforeProbe = null;
+      let afterProbe = null;
+      if (initSnap && job?.defaultProbe?.srcDeviceId && job?.defaultProbe?.dstIp) {
+        try {
+          beforeProbe = new NetworkSimulator(initSnap).tracePacket(job.defaultProbe);
+          afterProbe = sim.tracePacket(job.defaultProbe);
+        } catch {
+          beforeProbe = null;
+        }
+      }
       body = `
+        ${beforeProbe && afterProbe ? `
+          <div class="card">
+            <h4>障害発生時（初期状態）と現在の疎通結果比較</h4>
+            <table class="data-table">
+              <thead><tr><th>時点</th><th>結果</th><th>停止機器 / 理由</th></tr></thead>
+              <tbody>
+                <tr><td>初期状態（障害発生時）</td><td><span class="badge ${beforeProbe.delivered ? 'badge-ok' : 'badge-err'}">${beforeProbe.delivered ? '疎通成立' : '疎通不可'}</span></td><td>${esc(beforeProbe.delivered ? '正常到達' : `${beforeProbe.stoppedAtDevice || '-'}: ${beforeProbe.stoppedReason || '-'}`)}</td></tr>
+                <tr><td>現在の構成</td><td><span class="badge ${afterProbe.delivered ? 'badge-ok' : 'badge-err'}">${afterProbe.delivered ? '疎通成立' : '疎通不可'}</span></td><td>${esc(afterProbe.delivered ? '正常到達（復旧済み）' : `${afterProbe.stoppedAtDevice || '-'}: ${afterProbe.stoppedReason || '-'}`)}</td></tr>
+              </tbody>
+            </table>
+          </div>
+        ` : ''}
         <div class="card">
           <h4>設定変更前後の比較（${diffs.length}件の変更）</h4>
           ${diffs.length ? `<ul>${diffs.map(d => `<li><code>[${esc(d.kind)}]</code> ${esc(d.summary)}</li>`).join('')}</ul>` : '<p style="font-size:12.5px; color:var(--text-sub);">初期状態から変更はありません。</p>'}
@@ -608,6 +672,61 @@ export function createNetworkVisualizer({ bridge, onToast, onChange }) {
       sim.disconnectCable(b.dataset.linkDel);
       onChange?.();
     }));
+    container.querySelector('[data-conn-add]')?.addEventListener('click', () => {
+      const aVal = container.querySelector('[data-conn-a]')?.value || '';
+      const bVal = container.querySelector('[data-conn-b]')?.value || '';
+      const [aDev, aIf] = aVal.split('::');
+      const [bDev, bIf] = bVal.split('::');
+      if (!aDev || !bDev || (aDev === bDev && aIf === bIf)) {
+        onToast?.('異なる2つのポートを選択してください。', 'warn');
+        return;
+      }
+      try {
+        sim.connectCable(aDev, aIf, bDev, bIf);
+        onToast?.(`ケーブルを接続しました（${aDev}:${aIf} ⇔ ${bDev}:${bIf}）。`, 'ok');
+        onChange?.();
+      } catch (err) {
+        onToast?.(`ケーブル接続エラー: ${err.message}`, 'warn');
+      }
+    });
+    container.querySelector('[data-rt-add]')?.addEventListener('click', () => {
+      const dev = sim.getDevice(ui.selectedDeviceId);
+      const destCidr = container.querySelector('[data-rt-cidr]')?.value.trim();
+      const nextHop = container.querySelector('[data-rt-nh]')?.value.trim();
+      if (!dev || !destCidr || !IPv4.isValidIPv4(nextHop)) {
+        onToast?.('有効な宛先CIDRと次ホップIPを入力してください。', 'warn');
+        return;
+      }
+      dev.staticRoutes = [...(dev.staticRoutes || []), { destCidr, nextHop }];
+      onToast?.(`静的ルート ${destCidr} via ${nextHop} を追加しました。`, 'ok');
+      onChange?.();
+    });
+    container.querySelectorAll('[data-rt-del]').forEach(b => b.addEventListener('click', () => {
+      const dev = sim.getDevice(ui.selectedDeviceId);
+      if (dev?.staticRoutes) {
+        dev.staticRoutes.splice(Number(b.dataset.rtDel), 1);
+        onChange?.();
+      }
+    }));
+    container.querySelector('[data-ospf-save]')?.addEventListener('click', () => {
+      const dev = sim.getDevice(ui.selectedDeviceId);
+      if (dev?.ospf) {
+        dev.ospf.enabled = container.querySelector('[data-ospf-en]').checked;
+        dev.ospf.area = Number(container.querySelector('[data-ospf-area]').value) || 0;
+        sim.recomputeControlPlane();
+        onToast?.(`${dev.id} のOSPF設定を更新しました。`, 'ok');
+        onChange?.();
+      }
+    });
+    container.querySelector('[data-stp-save]')?.addEventListener('click', () => {
+      const dev = sim.getDevice(ui.selectedDeviceId);
+      if (dev?.stp) {
+        dev.stp.bridgePriority = Number(container.querySelector('[data-stp-prio]').value) || 32768;
+        sim.recomputeControlPlane();
+        onToast?.(`${dev.id} のSTP優先度を更新しました。`, 'ok');
+        onChange?.();
+      }
+    });
     container.querySelector('[data-save-dev]')?.addEventListener('click', () => {
       sim.renameDevice(ui.selectedDeviceId, container.querySelector('[data-dev-name]').value);
       sim.moveDevice(ui.selectedDeviceId, Number(container.querySelector('[data-dev-x]').value), Number(container.querySelector('[data-dev-y]').value));

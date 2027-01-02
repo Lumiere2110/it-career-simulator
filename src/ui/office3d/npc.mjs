@@ -11,6 +11,8 @@ function createHumanoid(geometry, { shirtHex, pantsHex, hairHex, tieHex = null, 
   const hairMat = new THREE.MeshStandardMaterial({ color: hairHex, roughness: 0.78 });
   const shoeMat = new THREE.MeshStandardMaterial({ color: 0x27303c, roughness: 0.5 });
   const badgeMat = new THREE.MeshStandardMaterial({ color: badgeHex, roughness: 0.45 });
+  const docMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85 });
+  const clipMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55 });
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
   const browMat = new THREE.MeshBasicMaterial({ color: hairHex });
   const mouthMat = new THREE.MeshBasicMaterial({ color: 0xb97a63 });
@@ -123,6 +125,17 @@ function createHumanoid(geometry, { shirtHex, pantsHex, hairHex, tieHex = null, 
   const leftArm = makeArm(-1);
   const rightArm = makeArm(1);
 
+  // 資料確認・点検用クリップボード（reading_doc 行動時のみ表示）
+  const clipboard = new THREE.Group();
+  clipboard.position.set(-0.04, -0.26, 0.09);
+  clipboard.rotation.x = -0.75;
+  const boardMesh = new THREE.Mesh(geometry.clipBoard, clipMat);
+  const pageMesh = new THREE.Mesh(geometry.clipPage, docMat);
+  pageMesh.position.z = 0.009;
+  clipboard.add(boardMesh, pageMesh);
+  clipboard.visible = false;
+  rightArm.elbow.add(clipboard);
+
   // 左右脚ピボット（着席曲げ・歩行スイング用）
   const makeLeg = side => {
     const hip = new THREE.Group();
@@ -146,7 +159,7 @@ function createHumanoid(geometry, { shirtHex, pantsHex, hairHex, tieHex = null, 
   const leftLeg = makeLeg(-1);
   const rightLeg = makeLeg(1);
 
-  return { root, body, headPivot, leftArm, rightArm, leftLeg, rightLeg };
+  return { root, body, headPivot, leftArm, rightArm, leftLeg, rightLeg, clipboard };
 }
 
 function lerpAngle(a, b, t) {
@@ -157,28 +170,30 @@ function lerpAngle(a, b, t) {
 export function createOfficeNpcs(scene, interactablesOut) {
   // Leave materials and transforms on each rig; the unmodified vertices are shared.
   const geometry = {
-    hips: new THREE.BoxGeometry(0.36, 0.16, 0.22),
-    torso: new THREE.BoxGeometry(0.42, 0.52, 0.24),
-    collar: new THREE.BoxGeometry(0.18, 0.08, 0.18),
-    badge: new THREE.BoxGeometry(0.06, 0.085, 0.014),
-    tie: new THREE.BoxGeometry(0.055, 0.32, 0.018),
-    neck: new THREE.CylinderGeometry(0.055, 0.06, 0.08, 8),
-    head: new THREE.SphereGeometry(0.135, 14, 12),
-    hair: new THREE.SphereGeometry(0.143, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58),
-    hairBack: new THREE.BoxGeometry(0.24, 0.15, 0.14),
-    ear: new THREE.SphereGeometry(0.024, 6, 6),
+    hips: new THREE.BoxGeometry(0.35, 0.15, 0.21),
+    torso: new THREE.CylinderGeometry(0.19, 0.175, 0.52, 10),
+    collar: new THREE.BoxGeometry(0.17, 0.075, 0.17),
+    badge: new THREE.BoxGeometry(0.055, 0.08, 0.014),
+    tie: new THREE.BoxGeometry(0.05, 0.31, 0.018),
+    neck: new THREE.CylinderGeometry(0.052, 0.058, 0.08, 8),
+    head: new THREE.SphereGeometry(0.132, 14, 12),
+    hair: new THREE.SphereGeometry(0.14, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    hairBack: new THREE.BoxGeometry(0.23, 0.145, 0.135),
+    ear: new THREE.SphereGeometry(0.022, 6, 6),
     eye: new THREE.SphereGeometry(0.013, 6, 6),
     brow: new THREE.BoxGeometry(0.036, 0.009, 0.008),
-    mouth: new THREE.BoxGeometry(0.044, 0.009, 0.008),
+    mouth: new THREE.BoxGeometry(0.042, 0.009, 0.008),
     glassesBar: new THREE.BoxGeometry(0.056, 0.007, 0.008),
     glassesLens: new THREE.BoxGeometry(0.052, 0.026, 0.004),
     glassesBridge: new THREE.BoxGeometry(0.032, 0.007, 0.008),
-    upperArm: new THREE.BoxGeometry(0.11, 0.3, 0.11),
-    lowerArm: new THREE.BoxGeometry(0.095, 0.26, 0.095),
-    hand: new THREE.BoxGeometry(0.08, 0.08, 0.08),
-    thigh: new THREE.BoxGeometry(0.14, 0.42, 0.14),
-    shin: new THREE.BoxGeometry(0.12, 0.38, 0.12),
-    shoe: new THREE.BoxGeometry(0.12, 0.07, 0.22),
+    upperArm: new THREE.CylinderGeometry(0.056, 0.048, 0.3, 8),
+    lowerArm: new THREE.CylinderGeometry(0.046, 0.038, 0.26, 8),
+    hand: new THREE.SphereGeometry(0.042, 8, 6),
+    thigh: new THREE.CylinderGeometry(0.072, 0.06, 0.42, 8),
+    shin: new THREE.CylinderGeometry(0.058, 0.048, 0.38, 8),
+    shoe: new THREE.BoxGeometry(0.115, 0.07, 0.22),
+    clipBoard: new THREE.BoxGeometry(0.2, 0.26, 0.012),
+    clipPage: new THREE.BoxGeometry(0.175, 0.23, 0.005),
   };
   const npcs = [];
 
@@ -231,16 +246,16 @@ export function createOfficeNpcs(scene, interactablesOut) {
     state: 'seated_typing',
   });
 
-  // 3. 同僚B（鈴木・DB/インフラ担当）：中央通路〜検証ラボ前を巡回歩行し、話しかけられると立ち止まって向き直る
+  // 3. 同僚B（鈴木・DB/インフラ担当）：チーム席〜サーバールーム前〜検証ラボ前〜上司席付近を巡回し、各地点で資料点検（reading_doc）を行う
   const dbRig = createHumanoid(geometry, {
     shirtHex: 0x3e5470, pantsHex: 0x2a3444, hairHex: 0x292524, tieHex: 0x2563eb, badgeHex: 0x0284c7,
   });
   const waypoints = [
-    { x: 1.6, z: -2.6, pause: 3.2 },
-    { x: 1.6, z: 1.8, pause: 2.5 },
-    { x: 0.4, z: 4.1, pause: 3.5 },
-    { x: -2.2, z: 1.2, pause: 2.4 },
-    { x: -1.6, z: -2.4, pause: 2.8 },
+    { x: 1.6, z: -2.6, pause: 3.6, action: 'reading_doc', lookYaw: Math.PI },
+    { x: 2.3, z: 1.8, pause: 3.4, action: 'reading_doc', lookYaw: Math.PI / 2 },
+    { x: 0.4, z: 4.1, pause: 3.8, action: 'reading_doc', lookYaw: 0 },
+    { x: -3.8, z: 2.6, pause: 2.8, action: 'idle', lookYaw: -Math.PI / 2 },
+    { x: -1.6, z: -2.4, pause: 2.8, action: 'reading_doc', lookYaw: Math.PI },
   ];
   dbRig.root.position.set(waypoints[0].x, 0, waypoints[0].z);
   scene.add(dbRig.root);
@@ -259,6 +274,7 @@ export function createOfficeNpcs(scene, interactablesOut) {
   });
 
   function applySeatedTyping(rig, elapsed, phase = 0) {
+    rig.clipboard.visible = false;
     rig.body.position.y = -0.34;
     rig.leftLeg.hip.rotation.x = -1.45;
     rig.leftLeg.knee.rotation.x = 1.45;
@@ -271,7 +287,30 @@ export function createOfficeNpcs(scene, interactablesOut) {
     rig.headPivot.rotation.x = 0.08 + Math.sin(elapsed * 1.4 + phase) * 0.03;
   }
 
+  function applyReadingDoc(rig, elapsed, phase = 0, seated = false) {
+    rig.clipboard.visible = true;
+    if (seated) {
+      rig.body.position.y = -0.34;
+      rig.leftLeg.hip.rotation.x = -1.45;
+      rig.leftLeg.knee.rotation.x = 1.45;
+      rig.rightLeg.hip.rotation.x = -1.45;
+      rig.rightLeg.knee.rotation.x = 1.45;
+    } else {
+      rig.body.position.y = Math.sin(elapsed * 1.8 + phase) * 0.008;
+      rig.leftLeg.hip.rotation.x = 0;
+      rig.leftLeg.knee.rotation.x = 0;
+      rig.rightLeg.hip.rotation.x = 0;
+      rig.rightLeg.knee.rotation.x = 0;
+    }
+    rig.rightArm.shoulder.rotation.x = -0.62 + Math.sin(elapsed * 1.2 + phase) * 0.03;
+    rig.rightArm.elbow.rotation.x = -0.88;
+    rig.leftArm.shoulder.rotation.x = -0.35 + Math.cos(elapsed * 1.5 + phase) * 0.04;
+    rig.leftArm.elbow.rotation.x = -0.65;
+    rig.headPivot.rotation.x = 0.24 + Math.sin(elapsed * 1.6 + phase) * 0.04;
+  }
+
   function applyStandingIdle(rig, elapsed, phase = 0, alertMode = false) {
+    rig.clipboard.visible = false;
     rig.body.position.y = Math.sin(elapsed * 2.2 + phase) * 0.012;
     rig.leftLeg.hip.rotation.x = 0;
     rig.leftLeg.knee.rotation.x = 0;
@@ -285,6 +324,7 @@ export function createOfficeNpcs(scene, interactablesOut) {
   }
 
   function applyTalkingGesture(rig, elapsed, phase = 0, seated = false) {
+    rig.clipboard.visible = false;
     if (seated) {
       rig.body.position.y = -0.34;
       rig.leftLeg.hip.rotation.x = -1.45;
@@ -307,6 +347,7 @@ export function createOfficeNpcs(scene, interactablesOut) {
   }
 
   function applyWalkCycle(rig, elapsed) {
+    rig.clipboard.visible = false;
     const stride = Math.sin(elapsed * 6.2);
     rig.body.position.y = Math.abs(Math.cos(elapsed * 6.2)) * 0.025;
     rig.leftLeg.hip.rotation.x = stride * 0.48;
@@ -342,9 +383,12 @@ export function createOfficeNpcs(scene, interactablesOut) {
           rig.headPivot.rotation.y = 0;
           rig.root.rotation.y = lerpAngle(rig.root.rotation.y, isNear ? facePlayerYaw : npc.baseYaw, Math.min(1, dt * 6));
         } else {
-          npc.state = 'seated_typing';
-          applySeatedTyping(rig, elapsed, 0.2);
-          rig.headPivot.rotation.y = 0;
+          // 通常勤務：PC作業と資料確認を自然に切り替え
+          const readingCycle = (elapsed % 16) > 10.5;
+          npc.state = readingCycle ? 'reading_doc' : 'seated_typing';
+          if (readingCycle) applyReadingDoc(rig, elapsed, 0.2, true);
+          else applySeatedTyping(rig, elapsed, 0.2);
+          rig.headPivot.rotation.y = readingCycle ? Math.sin(elapsed * 0.9) * 0.14 : 0;
           rig.root.rotation.y = lerpAngle(rig.root.rotation.y, npc.baseYaw, Math.min(1, dt * 5));
         }
       } else if (npc.role === 'colleague_pg') {
@@ -354,8 +398,10 @@ export function createOfficeNpcs(scene, interactablesOut) {
           const relYaw = ((facePlayerYaw - npc.baseYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
           rig.headPivot.rotation.y = Math.max(-0.9, Math.min(0.9, relYaw));
         } else {
-          npc.state = 'seated_typing';
-          applySeatedTyping(rig, elapsed, 1.5);
+          const readingCycle = ((elapsed + 5) % 18) > 12;
+          npc.state = readingCycle ? 'reading_doc' : 'seated_typing';
+          if (readingCycle) applyReadingDoc(rig, elapsed, 1.5, true);
+          else applySeatedTyping(rig, elapsed, 1.5);
           if (isNear) {
             const relYaw = ((facePlayerYaw - npc.baseYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
             rig.headPivot.rotation.y = Math.max(-0.85, Math.min(0.85, relYaw));
@@ -375,10 +421,16 @@ export function createOfficeNpcs(scene, interactablesOut) {
           rig.headPivot.rotation.y = 0;
           rig.root.rotation.y = lerpAngle(rig.root.rotation.y, facePlayerYaw, Math.min(1, dt * 6.5));
         } else if (npc.pauseTimer > 0) {
-          npc.state = 'idle';
+          const curWp = npc.waypoints[(npc.wpIndex + npc.waypoints.length - 1) % npc.waypoints.length];
+          const isReading = curWp?.action === 'reading_doc';
+          npc.state = isReading ? 'reading_doc' : 'idle';
           npc.pauseTimer -= dt;
-          applyStandingIdle(rig, elapsed, 2.3, false);
-          rig.headPivot.rotation.y = Math.sin(elapsed * 0.8) * 0.18;
+          if (isReading) applyReadingDoc(rig, elapsed, 2.3, false);
+          else applyStandingIdle(rig, elapsed, 2.3, false);
+          if (Number.isFinite(curWp?.lookYaw)) {
+            rig.root.rotation.y = lerpAngle(rig.root.rotation.y, curWp.lookYaw, Math.min(1, dt * 4));
+          }
+          rig.headPivot.rotation.y = Math.sin(elapsed * 0.8) * 0.16;
         } else {
           npc.state = 'walking';
           const target = npc.waypoints[npc.wpIndex];

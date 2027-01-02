@@ -7,6 +7,9 @@
     "git-branch-merge.json",
     "os-process-memory.json",
     "net-arp-routing.json",
+    "net-vlan-trunk.json",
+    "net-acl-return.json",
+    "net-nat-dns-dhcp.json",
     "db-index-join.json"
   ]
 }

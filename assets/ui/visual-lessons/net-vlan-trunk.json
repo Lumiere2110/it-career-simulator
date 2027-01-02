@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 1,
+  "id": "vl-net-vlan-trunk",
+  "domain": "network",
+  "title": "ネットワーク：VLAN分割と802.1Qトランクの仕組み",
+  "summary": "同一スイッチ内のアクセスポート分離と、スイッチ間を802.1Qタグ付きトランクで延伸する際に『許可VLAN漏れ』があると通信が落ちる理由を体験します。",
+  "initialState": {
+    "nodes": [
+      { "id": "pc10a", "label": "営業A (VLAN 10)", "value": "10.40.10.11", "x": 95, "y": 75, "active": true },
+      { "id": "swa", "label": "SW-A", "value": "fa0/1:V10 / gi0/1:Trunk", "x": 270, "y": 115 },
+      { "id": "swb", "label": "SW-B", "value": "gi0/1:Trunk / fa0/1:V10", "x": 450, "y": 115 },
+      { "id": "pc10b", "label": "営業B (VLAN 10)", "value": "10.40.10.12", "x": 625, "y": 75 },
+      { "id": "pc20b", "label": "開発B (VLAN 20)", "value": "10.40.10.22", "x": 625, "y": 175 }
+    ],
+    "edges": [
+      { "from": "pc10a", "to": "swa", "label": "Access V10" },
+      { "from": "swa", "to": "swb", "label": "802.1Q Trunk" },
+      { "from": "swb", "to": "pc10b", "label": "Access V10" },
+      { "from": "swb", "to": "pc20b", "label": "Access V20" }
+    ],
+    "variables": { "送信元VLAN": "VLAN 10", "トランク許可": "10, 20", "802.1Qタグ": "待機中" }
+  },
+  "interactiveTargets": [
+    { "id": "swa", "label": "SW-A（送信側スイッチ）", "description": "アクセスポート fa0/1 から受けたフレームに VLAN 10 の 802.1Q タグを付与してトランクへ送出します。" },
+    { "id": "swb", "label": "SW-B（受信側スイッチ）", "description": "トランクの許可リストに VLAN 10 が含まれる場合のみ受け入れ、タグを外して VLAN 10 のアクセスポートへ転送します。" }
+  ],
+  "parameters": [
+    { "key": "trunkAllowVlan10", "label": "SW-BトランクのVLAN 10許可", "type": "select", "default": "allow", "options": ["allow", "block"] }
+  ],
+  "experimentRules": [
+    {
+      "paramKey": "trunkAllowVlan10",
+      "equals": "block",
+      "statePatch": {
+        "nodes": [
+          { "id": "pc10a", "label": "営業A (VLAN 10)", "value": "フレーム送出", "x": 95, "y": 75 },
+          { "id": "swa", "label": "SW-A", "value": "タグV10付与", "x": 270, "y": 115, "active": true },
+          { "id": "swb", "label": "SW-Bで破棄", "value": "allowed=[20]のみ", "x": 450, "y": 115, "tone": "err" },
+          { "id": "pc10b", "label": "営業B (未到達)", "value": "10.40.10.12", "x": 625, "y": 75 },
+          { "id": "pc20b", "label": "開発B (VLAN 20)", "value": "VLAN分離維持", "x": 625, "y": 175 }
+        ],
+        "variables": { "送信元VLAN": "VLAN 10", "トランク許可": "20 のみ", "結果": "SW-B入口でフレーム破棄" }
+      },
+      "outcomeNote": "SW-B 側トランクの allowedVlans に VLAN 10 が含まれていないため、タグ付きフレームがスイッチ間リンクの出口/入口で破棄されます。"
+    },
+    {
+      "paramKey": "trunkAllowVlan10",
+      "equals": "allow",
+      "statePatch": {
+        "nodes": [
+          { "id": "pc10a", "label": "営業A (VLAN 10)", "value": "フレーム送出", "x": 95, "y": 75 },
+          { "id": "swa", "label": "SW-A", "value": "タグV10付与", "x": 270, "y": 115, "active": true },
+          { "id": "swb", "label": "SW-B", "value": "タグ除去→fa0/1", "x": 450, "y": 115, "active": true },
+          { "id": "pc10b", "label": "営業B 到達OK", "value": "10.40.10.12", "x": 625, "y": 75, "tone": "ok" },
+          { "id": "pc20b", "label": "開発B (分離済)", "value": "届かない(正常)", "x": 625, "y": 175 }
+        ],
+        "variables": { "送信元VLAN": "VLAN 10", "トランク許可": "10, 20", "結果": "同一VLAN 10のみ到達成功" }
+      },
+      "outcomeNote": "両スイッチのトランクで VLAN 10 を許可しているため営業Bへ届き、異VLANの開発Bへは届きません。"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "title": "1. アクセスポート受信と802.1Qタグ付与",
+      "caption": "営業Aはタグなしフレームを送ります。SW-Aは所属VLAN 10の802.1Qタグを付けてトランクへ流します。",
+      "focusTargetId": "swa",
+      "statePatch": {
+        "edges": [
+          { "from": "pc10a", "to": "swa", "label": "Untagged", "active": true },
+          { "from": "swa", "to": "swb", "label": "802.1Q Tag=10", "active": true },
+          { "from": "swb", "to": "pc10b", "label": "Access V10" },
+          { "from": "swb", "to": "pc20b", "label": "Access V20" }
+        ],
+        "variables": { "送信元VLAN": "VLAN 10", "トランク許可": "10, 20", "802.1Qタグ": "VID=10 付与" }
+      }
+    },
+    {
+      "id": "s2",
+      "title": "2. トランク通過とタグ除去（同一VLANのみ配送）",
+      "caption": "SW-BはタグのVID=10を確認してタグを外し、VLAN 10の営業Bへ転送します。VLAN 20の開発Bには転送しません。",
+      "focusTargetId": "pc10b",
+      "statePatch": {
+        "nodes": [
+          { "id": "pc10a", "label": "営業A (VLAN 10)", "value": "10.40.10.11", "x": 95, "y": 75 },
+          { "id": "swa", "label": "SW-A", "value": "通過済", "x": 270, "y": 115 },
+          { "id": "swb", "label": "SW-B", "value": "タグ除去", "x": 450, "y": 115 },
+          { "id": "pc10b", "label": "営業B 到達OK", "value": "10.40.10.12", "x": 625, "y": 75, "tone": "ok" },
+          { "id": "pc20b", "label": "開発B (VLAN 20)", "value": "L2分離維持", "x": 625, "y": 175 }
+        ],
+        "edges": [
+          { "from": "pc10a", "to": "swa", "label": "Access V10" },
+          { "from": "swa", "to": "swb", "label": "802.1Q Tag=10" },
+          { "from": "swb", "to": "pc10b", "label": "Untagged配送", "active": true },
+          { "from": "swb", "to": "pc20b", "label": "分離" }
+        ],
+        "variables": { "送信元VLAN": "VLAN 10", "トランク許可": "10, 20", "802.1Qタグ": "除去してPCへ配送" }
+      }
+    }
+  ],
+  "prediction": {
+    "prompt": "SW-AとSW-BのアクセスポートはどちらもVLAN 10なのに通信できないとき、スイッチ間トランクで真っ先に疑う設定は何ですか？",
+    "options": [
+      { "id": "allowed", "label": "トランクポートの許可VLANリスト（allowedVlans）にVLAN 10が含まれているか" },
+      { "id": "dns", "label": "DNSサーバーにAレコードが登録されているか" }
+    ],
+    "correctOptionId": "allowed",
+    "explanation": "スイッチ間トランクの片側でも許可VLANが欠けていると、802.1Qタグ付きフレームがL2で破棄されます。"
+  },
+  "checkQuestions": [
+    {
+      "id": "q1",
+      "prompt": "VLAN 10 と VLAN 20 の端末同士が通信したい場合、必要な機器・機能はどれですか？",
+      "options": [
+        { "id": "l3", "label": "ルーターまたはL3スイッチによるVLAN間ルーティング" },
+        { "id": "cable", "label": "L2スイッチのケーブルを2本に増やすこと" }
+      ],
+      "correctOptionId": "l3",
+      "explanation": "VLANはL2ブロードキャストドメインを分離するため、異なるVLAN間の通信にはL3ルーティングが必要です。"
+    }
+  ]
+}

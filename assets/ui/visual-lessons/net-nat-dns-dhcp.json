@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "id": "vl-net-nat-dns",
+  "domain": "network",
+  "title": "ネットワーク：NAPT（送信元NAT）と復路逆変換の仕組み",
+  "summary": "社内プライベートIPから外部サーバーへ通信する際、エッジルーターが送信元IPをグローバルIPへ変換し、戻り通信を変換表で元に戻す流れを理解します。",
+  "initialState": {
+    "nodes": [
+      { "id": "pc", "label": "社内PC (Private)", "value": "192.168.60.10", "x": 100, "y": 105, "active": true },
+      { "id": "nat", "label": "境界RTR (NAPT)", "value": "内:.60.1 / 外:203.0.113.2", "x": 330, "y": 105 },
+      { "id": "ext", "label": "外部Web (Global)", "value": "203.0.113.50:443", "x": 560, "y": 105 }
+    ],
+    "edges": [
+      { "from": "pc", "to": "nat", "label": "Inside (Private)" },
+      { "from": "nat", "to": "ext", "label": "Outside (Global)" }
+    ],
+    "variables": { "送信元IP": "192.168.60.10", "宛先IP": "203.0.113.50", "NAPT状態": "有効" }
+  },
+  "interactiveTargets": [
+    { "id": "nat", "label": "NAPTルーター", "description": "Inside→Outsideで送信元プライベートIPを203.0.113.2へ書き換え、変換表に記録して復路で逆変換します。" },
+    { "id": "ext", "label": "外部Webサーバー", "description": "プライベートIP(192.168.x.x)への戻り経路を持たないため、グローバルIP宛てに応答を返します。" }
+  ],
+  "parameters": [
+    { "key": "naptEnabled", "label": "送信元NAPT (SNAT)", "type": "select", "default": "on", "options": ["on", "off"] }
+  ],
+  "experimentRules": [
+    {
+      "paramKey": "naptEnabled",
+      "equals": "off",
+      "statePatch": {
+        "nodes": [
+          { "id": "pc", "label": "社内PC", "value": "192.168.60.10", "x": 100, "y": 105 },
+          { "id": "nat", "label": "NAPT無効で停止", "value": "Private IP流出防止", "x": 330, "y": 105, "tone": "err" },
+          { "id": "ext", "label": "外部Web (未到達)", "value": "203.0.113.50", "x": 560, "y": 105 }
+        ],
+        "variables": { "送信元IP": "192.168.60.10 (未変換)", "結果": "外部へ転送不可（SNAT無効）" }
+      },
+      "outcomeNote": "NAPTが無効だとプライベートIPのまま外部セグメントへ出られず、仮に届いても外部から社内IPへ戻せません。"
+    },
+    {
+      "paramKey": "naptEnabled",
+      "equals": "on",
+      "statePatch": {
+        "nodes": [
+          { "id": "pc", "label": "社内PC 受信OK", "value": "逆変換で受信", "x": 100, "y": 105, "tone": "ok" },
+          { "id": "nat", "label": "NAPT変換＆復元", "value": "192.168.60.10 ⇔ 203.0.113.2", "x": 330, "y": 105, "active": true },
+          { "id": "ext", "label": "外部Web 応答OK", "value": "203.0.113.2へ返信", "x": 560, "y": 105, "tone": "ok" }
+        ],
+        "variables": { "往路変換": "192.168.60.10 → 203.0.113.2", "復路逆変換": "203.0.113.2 → 192.168.60.10", "結果": "通信成立" }
+      },
+      "outcomeNote": "往路でグローバルIPへ書き換え、復路でNAT変換表を参照して元の社内PCへ復元します。"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "title": "1. 往路：送信元IPをプライベートからグローバルへ変換",
+      "caption": "境界ルーターは送信元 192.168.60.10 を外部IFの 203.0.113.2 に書き換え、ポート対応表を記録します。",
+      "focusTargetId": "nat",
+      "statePatch": {
+        "edges": [
+          { "from": "pc", "to": "nat", "label": "src=192.168.60.10", "active": true },
+          { "from": "nat", "to": "ext", "label": "src=203.0.113.2 (NAPT)", "active": true }
+        ],
+        "variables": { "変換前": "192.168.60.10:51000", "変換後": "203.0.113.2:40001", "NATテーブル": "登録済" }
+      }
+    },
+    {
+      "id": "s2",
+      "title": "2. 復路：外部からの応答を変換表で社内PCへ戻す",
+      "caption": "外部Webは 203.0.113.2 宛てに応答します。ルーターが宛先を 192.168.60.10 へ逆変換して社内PCへ届けます。",
+      "focusTargetId": "pc",
+      "statePatch": {
+        "nodes": [
+          { "id": "pc", "label": "社内PC 到達OK", "value": "192.168.60.10", "x": 100, "y": 105, "tone": "ok" },
+          { "id": "nat", "label": "境界RTR (逆変換)", "value": "dst→192.168.60.10", "x": 330, "y": 105 },
+          { "id": "ext", "label": "外部Web", "value": "応答送出済", "x": 560, "y": 105 }
+        ],
+        "edges": [
+          { "from": "pc", "to": "nat", "label": "dst=192.168.60.10", "active": true },
+          { "from": "nat", "to": "ext", "label": "dst=203.0.113.2", "active": true }
+        ],
+        "variables": { "応答宛先(外)": "203.0.113.2:40001", "復元宛先(内)": "192.168.60.10:51000", "結果": "HTTPS疎通成立" }
+      }
+    }
+  ],
+  "prediction": {
+    "prompt": "NAPT経由で外部Webへ接続したとき、外部Webサーバー側から見える『送信元IPアドレス』はどれですか？",
+    "options": [
+      { "id": "global", "label": "境界ルーターの外部グローバルIP（203.0.113.2）" },
+      { "id": "private", "label": "社内PCのプライベートIP（192.168.60.10）のまま" }
+    ],
+    "correctOptionId": "global",
+    "explanation": "NAPTが送信元IPとポート番号を書き換えるため、外部サーバーからはルーターのグローバルIPに見えます。"
+  },
+  "checkQuestions": [
+    {
+      "id": "q1",
+      "prompt": "逆に『外部の顧客PCから公開IP(203.0.113.10:80)へアクセスし、DMZの社内Web(172.16.20.10:80)へ届ける』変換方式は何ですか？",
+      "options": [
+        { "id": "dnat", "label": "DNAT（宛先NAT / ポートフォワーディング）" },
+        { "id": "dhcp", "label": "DHCPリース" }
+      ],
+      "correctOptionId": "dnat",
+      "explanation": "公開IP宛ての通信を内部DMZサーバーへ転送するには、宛先IP/ポートを変換するDNATを使用します。"
+    }
+  ]
+}

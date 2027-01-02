@@ -157,6 +157,11 @@ test('Task 3 & 4: NPC会話選択肢・ホワイトボード・本棚・実状�
   callbacks.onInteract({ kind: 'rack', id: 'server_rack_a' });
   assert.match(byId('office-dialogue-text').textContent, /実状態連動中/);
   assert.equal(callbacks.getStatus().hasFault, true);
+
+  // 6. 実障害検知時は上司・DB同僚の会話にも実状態に応じた案内が付加され、PCへは強制遷移しない
+  callbacks.onInteract({ kind: 'mentor', id: 'npc_mentor' });
+  assert.match(byId('office-dialogue-text').textContent, /実機検知/);
+  assert.equal(hidden('desktop-view'), true);
 });
 
 test('Task 3: Gemini外部会話JSON（assets/ui/npc-dialogues.json）のスキーマ検証と安全なフォールバック', async () => {

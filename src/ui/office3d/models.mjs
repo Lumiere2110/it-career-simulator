@@ -98,10 +98,12 @@ function buildOfficeChair(mats, x, z, rotY = 0) {
     wheel.position.set(Math.cos(a) * 0.26, 0.025, Math.sin(a) * 0.26);
     g.add(wheel);
   }
-  // 座面・背もたれ・肘掛け
+  // 座面・背もたれ・腰部ランバー・ヘッドレスト・肘掛け
   addBox(g, 0.48, 0.075, 0.46, mats.chairFabric, 0, 0.46, 0);
-  addBox(g, 0.44, 0.52, 0.065, mats.chairFabric, 0, 0.76, -0.22);
-  addBox(g, 0.05, 0.2, 0.05, mats.steelMid, 0, 0.54, -0.22, false);
+  addBox(g, 0.44, 0.5, 0.06, mats.chairFabric, 0, 0.75, -0.22);
+  addBox(g, 0.42, 0.09, 0.04, mats.steelMid, 0, 0.64, -0.255, false);
+  addBox(g, 0.28, 0.12, 0.055, mats.chairFabric, 0, 1.07, -0.23, false);
+  addBox(g, 0.05, 0.24, 0.05, mats.aluminum, 0, 0.56, -0.23, false);
   // 肘掛け左右
   for (const sx of [-0.25, 0.25]) {
     addBox(g, 0.04, 0.18, 0.04, mats.steelDark, sx, 0.55, -0.02, false);
@@ -133,17 +135,28 @@ function buildWorkstationProps(mats, parent, { dualMonitor = true, withPhone = t
     parent.add(mon);
   }
 
-  // デスクマット・キーボード・マウス
+  // デスクマット・キーボード・丸型マウス
   addBox(parent, 0.32, 0.005, 0.78, mats.mousepad, 0.19, topY + 0.003, zOffset + 0.06, false, true);
   addBox(parent, 0.16, 0.022, 0.42, mats.plasticDark, 0.18, topY + 0.014, zOffset - 0.04, false);
   addBox(parent, 0.13, 0.012, 0.38, mats.steelMid, 0.18, topY + 0.026, zOffset - 0.04, false);
-  addBox(parent, 0.1, 0.026, 0.064, mats.plasticDark, 0.19, topY + 0.015, zOffset + 0.28, false);
+  const mouseMesh = new THREE.Mesh(sharedGeometry(mats.plasticDark, THREE.CylinderGeometry, 0.032, 0.036, 0.024, 10), mats.plasticDark);
+  mouseMesh.scale.set(1.45, 1, 0.9);
+  mouseMesh.position.set(0.19, topY + 0.016, zOffset + 0.28);
+  parent.add(mouseMesh);
 
-  // マグカップ（実務オフィスの自然な生活感）
+  // マグカップ＆ペン立て・デスクLEDライト（実務オフィスの自然な小物）
   if (withMug) {
     const mug = new THREE.Mesh(sharedGeometry(mats.mugCeramic, THREE.CylinderGeometry, 0.038, 0.035, 0.09, 10), mats.mugCeramic);
     mug.position.set(0.32, topY + 0.045, zOffset - 0.42);
     parent.add(mug);
+    const penCup = new THREE.Mesh(sharedGeometry(mats.steelMid, THREE.CylinderGeometry, 0.036, 0.036, 0.1, 8), mats.steelMid);
+    penCup.position.set(-0.34, topY + 0.05, zOffset + 0.86);
+    parent.add(penCup);
+    // スリムなデスクLEDライト
+    addBox(parent, 0.12, 0.016, 0.12, mats.steelDark, -0.44, topY + 0.008, zOffset - 0.86, false);
+    addBox(parent, 0.02, 0.42, 0.02, mats.aluminum, -0.44, topY + 0.22, zOffset - 0.86, false);
+    addBox(parent, 0.22, 0.018, 0.045, mats.aluminum, -0.34, topY + 0.43, zOffset - 0.86, false);
+    addBox(parent, 0.18, 0.008, 0.03, mats.ledLightPanel, -0.34, topY + 0.418, zOffset - 0.86, false, false);
   }
 
   // 社内IP電話機
@@ -438,12 +451,15 @@ export function buildOfficeEnvironment(scene, textures) {
   addWall(0.24, 3.3, 16.2, 11.0, 1.65, 0);
   addWall(22.2, 3.3, 0.24, 0, 1.65, 8.0);
 
-  // 西壁（窓付き）: 下腰壁 + 上垂れ壁 + 窓枠 + ガラス + 外部青空パネル
+  // 西壁（窓付き）: 下腰壁 + 上垂れ壁 + 窓枠 + ブラインド上部スラット + ガラス + 外部青空パネル
   addWall(0.24, 0.95, 16.2, -11.0, 0.475, 0);
   addWall(0.24, 0.7, 16.2, -11.0, 2.95, 0);
   for (const wz of [-7.8, -2.6, 2.6, 7.8]) {
     addWall(0.28, 1.7, 0.42, -11.0, 1.8, wz, mats.wallAccent);
   }
+  // アルミ窓桟＆上部ブラインド（リアリティ向上）
+  addBox(root, 0.1, 0.045, 15.2, mats.aluminum, -10.9, 0.97, 0, false);
+  addBox(root, 0.1, 0.18, 15.2, mats.plasticLight, -10.88, 2.52, 0, false);
   const westGlass = new THREE.Mesh(new THREE.PlaneGeometry(15.2, 1.7), mats.glass);
   westGlass.rotation.y = Math.PI / 2;
   westGlass.position.set(-10.95, 1.8, 0);
@@ -459,12 +475,24 @@ export function buildOfficeEnvironment(scene, textures) {
   for (const wx of [-10.8, -4.0, 3.6, 10.8]) {
     addWall(0.42, 1.7, 0.28, wx, 1.8, -8.0, mats.wallAccent);
   }
+  addBox(root, 21.2, 0.045, 0.1, mats.aluminum, 0, 0.97, -7.9, false);
+  addBox(root, 21.2, 0.18, 0.1, mats.plasticLight, 0, 2.52, -7.88, false);
   const northGlass = new THREE.Mesh(new THREE.PlaneGeometry(21.2, 1.7), mats.glass);
   northGlass.position.set(0, 1.8, -7.95);
   root.add(northGlass);
   const northSky = new THREE.Mesh(new THREE.PlaneGeometry(24, 5.5), mats.skyBackdrop);
   northSky.position.set(0, 2.0, -9.8);
   root.add(northSky);
+
+  // 壁掛けオフィス時計（中央通路・南側柱上）
+  const clockFrame = new THREE.Mesh(sharedGeometry(mats.steelDark, THREE.CylinderGeometry, 0.22, 0.22, 0.04, 18), mats.steelDark);
+  clockFrame.rotation.x = Math.PI / 2;
+  clockFrame.position.set(-3.4, 2.68, 7.36);
+  root.add(clockFrame);
+  const clockFace = new THREE.Mesh(sharedGeometry(mats.paper, THREE.CylinderGeometry, 0.19, 0.19, 0.045, 18), mats.paper);
+  clockFace.rotation.x = Math.PI / 2;
+  clockFace.position.set(-3.4, 2.68, 7.35);
+  root.add(clockFace);
 
   // --- 3. 室内の間仕切り壁・ガラスパーティション・柱 ---
   for (const w of OFFICE_WALLS) {
@@ -648,8 +676,23 @@ export function buildOfficeEnvironment(scene, textures) {
   addBox(ups, 0.14, 0.06, 0.02, mats.ledCyan, 0.1, 0.96, -0.37, false, false);
   root.add(ups);
 
-  // 頭上ケーブルトレイ
+  // 頭上ケーブルトレイ＋サーバールーム保守用コンソールカート
   addBox(root, 0.45, 0.06, 5.8, mats.steelMid, 9.4, 2.65, 3.8, false);
+  const cart = new THREE.Group();
+  cart.position.set(8.6, 0, 6.9);
+  addBox(cart, 0.62, 0.04, 0.46, mats.steelMid, 0, 0.88, 0, false);
+  addBox(cart, 0.56, 0.03, 0.4, mats.steelDark, 0, 0.35, 0, false);
+  for (const [cx, cz] of [[-0.27, -0.19], [0.27, -0.19], [-0.27, 0.19], [0.27, 0.19]]) {
+    addBox(cart, 0.035, 0.86, 0.035, mats.aluminum, cx, 0.44, cz, false);
+  }
+  // コンソール用ノートPC
+  addBox(cart, 0.32, 0.018, 0.22, mats.plasticDark, 0, 0.91, 0, false);
+  addBox(cart, 0.32, 0.22, 0.015, mats.plasticDark, 0, 1.02, 0.1, false);
+  const cartScr = new THREE.Mesh(sharedGeometry(mats.screenGlow, THREE.PlaneGeometry, 0.28, 0.18), mats.screenGlow);
+  cartScr.rotation.y = Math.PI;
+  cartScr.position.set(0, 1.02, 0.09);
+  cart.add(cartScr);
+  root.add(cart);
 
   // (F) ネットワーク機器検証スペース
   const labBench = buildLabWorkbench(mats, 0.0, 6.5, statusLeds);

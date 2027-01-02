@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Scene } from '../../src/ui/vendor/three.module.min.mjs';
 import { createOfficeNpcs } from '../../src/ui/office3d/npc.mjs';
-import { ALL_NE_JOBS, applyGeminiNetworkCurriculum } from '../../src/network/jobs/index.mjs';
+import { ALL_NE_JOBS, applyGeminiNetworkCurriculum, validateGeminiNetworkCurriculum } from '../../src/network/jobs/index.mjs';
+import { NetworkSimulator } from '../../src/network/simulator.mjs';
 
 import {
   DEFAULT_KEY_BINDINGS,
@@ -137,4 +138,37 @@ test('Task 3 & 4: NPC会話アニメーション・本棚インタラクショ�
   assert.equal(overlaid.find(j => j.id === 'NE-03').provisional, false);
   // 元カタログは非破壊
   assert.equal(ALL_NE_JOBS.find(j => j.id === 'NE-03').provisional, true);
+
+  // Task 5: Gemini教材バリデーター（正常通過・未知ID/プロトタイプ汚染拒否）
+  assert.equal(validateGeminiNetworkCurriculum([{ id: 'NE-03', title: 'ok' }]).valid, true);
+  assert.equal(validateGeminiNetworkCurriculum([{ id: 'NE-999', title: 'bad' }]).valid, false);
+});
+
+test('Task 4 & 5: NPC資料閲覧サイクル(reading_doc)・巡回、およびNE-14/15外部GW整合による実ACL評価', () => {
+  const scene = new Scene();
+  const targets = [];
+  const controller = createOfficeNpcs(scene, targets);
+  // プレイヤーが離れている時間帯に資料閲覧サイクルへ入りクリップボードを表示する
+  controller.update(0.1, 12.0, { x: 8.0, z: -4.0 }, { hasFault: false }, null);
+  const mentor = controller.npcs.find(n => n.id === 'npc_mentor');
+  assert.equal(mentor.state, 'reading_doc');
+  assert.equal(mentor.rig.clipboard.visible, true);
+  // 会話開始時は資料を閉じてプレイヤーへ向き直る
+  controller.update(0.1, 12.2, { x: -6.0, z: 3.2 }, { hasFault: false }, 'npc_mentor');
+  assert.equal(mentor.state, 'talking');
+  assert.equal(mentor.rig.clipboard.visible, false);
+  controller.dispose();
+
+  // NE-14 / NE-15: 外部PCのGWがDMZ-FW(203.0.113.10)を指しているため、DB向けACL誤許可が確実に検知される
+  for (const jobId of ['NE-14', 'NE-15']) {
+    const job = ALL_NE_JOBS.find(j => j.id === jobId);
+    const sim = new NetworkSimulator(job.initialTopology);
+    const fw = sim.getDevice('DMZ-FW');
+    fw.acl.rules[0].enabled = false; // DENY-DB を無効化
+    fw.acl.rules.push({ id: 'BAD-ALLOW-DB', direction: 'in', action: 'permit', protocol: 'TCP', srcCidr: '203.0.113.0/24', dstCidr: '172.16.30.10/32', dstPort: 5432, enabled: true });
+    const srcId = jobId === 'NE-14' ? 'EXT-PC' : 'EXT-CLIENT';
+    const dbTrace = sim.tracePacket({ srcDeviceId: srcId, dstIp: '172.16.30.10', protocol: 'TCP', dstPort: 5432 });
+    assert.equal(dbTrace.delivered, true, `${jobId}: external DB traffic must traverse DMZ-FW ACL when permitted`);
+    assert.equal(job.evaluate(sim).passed, false, `${jobId}: permitting external DB access must fail evaluation`);
+  }
 });

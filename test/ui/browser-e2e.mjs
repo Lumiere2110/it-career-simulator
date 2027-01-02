@@ -295,7 +295,7 @@ async function main() {
     assert.equal(desktopFlow.ct06, true);
     assert.equal(desktopFlow.ne02Pass, true);
     assert.equal(desktopFlow.hasHdr, true);
-    assert.equal(desktopFlow.vlCount, 6);
+    assert.ok(desktopFlow.vlCount >= 9, `Expected >=9 visual lessons, got ${desktopFlow.vlCount}`);
     assert.equal(desktopFlow.backToOffice, true);
 
     // 5. IndexedDB保存 ＋ グラフィック設定保存 → リロード → 復元 + 800x600 小画面検証

@@ -191,14 +191,26 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
   function renderNpcConversation(npcId, ctx) {
     const catalog = resolveDialogueCatalog();
     const npc = catalog.npcs[npcId] || DEFAULT_NPC_DIALOGUES.npcs[npcId] || DEFAULT_NPC_DIALOGUES.npcs.npc_mentor;
+    const topology = parseLiveTopology(ctx, root);
+    const hasFault = hasTopologyLinkOrIfDown(topology);
     const vars = { taskTitle: ctx?.task?.title || '', phase: ctx?.phase || '研修' };
+    const statusPrefix = (nodeId) => {
+      if (nodeId !== 'root') return '';
+      if (hasFault && (npcId === 'npc_mentor' || npcId === 'npc_colleague_db')) {
+        return '【実機検知】リンクまたはIFのDOWNを確認しています。サーバールームやネットワーク管理で物理状態から切り分けましょう。 ';
+      }
+      if (ctx?.phase === '共通研修' && npcId === 'npc_mentor') {
+        return '共通研修フェーズだね。研修室のホワイトボードも参考にしながら進めてみて。 ';
+      }
+      return '';
+    };
     const showNode = nodeId => {
       const node = nodeId && nodeId !== 'root' ? npc.nodes?.[nodeId] : null;
       const rawText = node
         ? (vars.taskTitle && node.textWithTask ? node.textWithTask : node.textNoTask ?? node.text ?? '')
         : (vars.taskTitle && npc.greetingWithTask ? npc.greetingWithTask : npc.greetingNoTask ?? npc.greeting ?? '');
       interactionTitle.textContent = npc.roleLabel ? `${npc.name} — ${npc.roleLabel}` : npc.name;
-      interactionText.textContent = resolveDialogueText(rawText, vars);
+      interactionText.textContent = statusPrefix(nodeId) + resolveDialogueText(rawText, vars);
       const choices = node ? (node.choices ?? []) : (npc.choices ?? []);
       interactionBody.replaceChildren();
       if (choices.length) {
