@@ -67,7 +67,29 @@ async function verifyOfficeFallback(evaluate) {
   assert.equal(workspaceAvailable, true);
 }
 
-export async function runProductionOfficeContract({ navigate, evaluate, preload }) {
+async function playOffice(evaluate, input) {
+  const canvas = await evaluate(`(() => {
+    const bounds = document.querySelector('#office-canvas').getBoundingClientRect();
+    return { x: Math.floor(bounds.x + bounds.width / 2), y: Math.floor(bounds.y + bounds.height / 2) };
+  })()`);
+  await input.click(canvas);
+  for (let attempt = 0; attempt < 30; attempt++) {
+    if (await evaluate('document.pointerLockElement?.id === "office-canvas"')) break;
+    await delay(50);
+  }
+  const locked = await evaluate('document.pointerLockElement?.id === "office-canvas"');
+  assert.ok(locked, 'Pointer Lock unavailable: ' + JSON.stringify(await evaluate('({focused: document.hasFocus(), visibility: document.visibilityState, active: document.activeElement.id, hit: document.elementFromPoint(' + canvas.x + ',' + canvas.y + ')?.id})')));
+  await input.move({ x: canvas.x + 55, y: canvas.y + 18 });
+  await input.hold('s', 300);
+  await input.key('Escape');
+  for (let attempt = 0; attempt < 30; attempt++) {
+    if (await evaluate('document.pointerLockElement === null')) break;
+    await delay(50);
+  }
+  assert.equal(await evaluate('document.pointerLockElement === null'), true);
+}
+
+export async function runProductionOfficeContract({ navigate, evaluate, preload, input }) {
   const server = spawn(process.execPath, [fileURLToPath(new URL('../../serve.mjs', import.meta.url))], {
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
@@ -88,6 +110,7 @@ export async function runProductionOfficeContract({ navigate, evaluate, preload 
     })()`;
     async function openNewGame() {
       await navigate(url);
+      if (process.env.OFFICE_PROFILE || input) await delay(800);
       for (let attempt = 0; attempt < 50; attempt++) {
         if (await evaluate(startGame)) return;
         await delay(100);
@@ -96,6 +119,18 @@ export async function runProductionOfficeContract({ navigate, evaluate, preload 
     }
     await openNewGame();
     assert.equal(await evaluate('Boolean(document.querySelector("#office-canvas").getContext("webgl2"))'), true);
+    if (process.env.OFFICE_PROFILE || input) await delay(1000);
+    if (input) {
+      await evaluate('document.title = "ITCS Office Playtest"');
+      for (let attempt = 0; attempt < 30 && !await evaluate('document.hasFocus()'); attempt++) await delay(500);
+      await playOffice(evaluate, input);
+      await evaluate('document.title = "IT Career Simulator"');
+    }
+    if (process.env.OFFICE_PROFILE || input) {
+      console.log('PRODUCTION_OFFICE_STARTUP:', JSON.stringify(await evaluate(
+        'performance.getEntriesByType("measure").filter(entry => entry.name.startsWith("office-")).map(entry => [entry.name, Math.round(entry.duration)])',
+      )));
+    }
     await verifyOfficeDesktopRoundTrip(evaluate);
     await preload(`(() => {
       const getContext = HTMLCanvasElement.prototype.getContext;
