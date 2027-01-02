@@ -5,7 +5,7 @@ import os from 'node:os';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { runProductionOfficeContract } from './office-production-contract.mjs';
+import { installOfficeWebGLProbe, runProductionOfficeContract } from './office-production-contract.mjs';
 import { createPreviewServer } from '../../src/ui/serve-preview.mjs';
 
 function findFirefox() {
@@ -127,8 +127,14 @@ async function main() {
     await bidi.send('session.new', { capabilities: {} });
     await bidi.send('session.subscribe', { events: ['log.entryAdded'] });
     const tree = await bidi.send('browsingContext.getTree', {});
-    const ctx = tree.contexts.find(item => item.url === "about:blank")?.context ?? (await bidi.send("browsingContext.create", { type: "tab" })).context;
+    const ctx = process.env.OFFICE_HEADED
+      ? (await bidi.send('browsingContext.create', { type: 'window' })).context
+      : tree.contexts.find(item => item.url === 'about:blank')?.context ??
+        (await bidi.send('browsingContext.create', { type: 'tab' })).context;
 
+    if (process.env.OFFICE_PROFILE) {
+      await bidi.send('script.addPreloadScript', { functionDeclaration: installOfficeWebGLProbe.toString() });
+    }
     await bidi.send('browsingContext.setViewport', { context: ctx, viewport: { width: 1280, height: 820 } });
     await bidi.send('browsingContext.navigate', { context: ctx, url, wait: 'complete' });
 
@@ -146,6 +152,9 @@ async function main() {
     })()`);
     await new Promise(r => setTimeout(r, 600));
 
+    if (process.env.OFFICE_PROFILE) {
+      console.log('FIREFOX_PREVIEW_WEBGL_CALLS:', JSON.stringify(await bidi.evalJs(ctx, 'window.readOfficeWebGLProbe?.()')));
+    }
     const officeCheck = await bidi.evalJs(ctx, `(() => {
       const o = globalThis.__ITCS_PROD__.office3D;
       const s = o.getFrameStats();
@@ -252,7 +261,14 @@ async function main() {
     assert.deepEqual(ffErrors, [], `Firefox console errors: ${ffErrors.join('; ')}`);
 
     await runProductionOfficeContract({
-      navigate: async url => { await bidi.send('browsingContext.activate', { context: ctx }); await bidi.send('browsingContext.navigate', { context: ctx, url, wait: 'complete' }); },
+      navigate: async url => {
+        await bidi.send('browsingContext.navigate', { context: ctx, url, wait: 'complete' });
+        await bidi.send('browsingContext.activate', { context: ctx });
+        if (process.env.OFFICE_HEADED) {
+          const state = await bidi.evalJs(ctx, '({ focused: document.hasFocus(), active: document.activeElement?.tagName, visible: document.visibilityState })');
+          console.log('FIREFOX_PRODUCTION_FOCUS:', JSON.stringify(state));
+        }
+      },
       evaluate: expr => bidi.evalJs(ctx, expr),
       preload: source => bidi.send('script.addPreloadScript', { functionDeclaration: '() => { ' + source + ' }' }),
       input: process.env.OFFICE_HEADED ? {
@@ -267,8 +283,8 @@ async function main() {
         hold: (value, duration) => bidi.send('input.performActions', { context: ctx, actions: [{
           type: 'key', id: 'keyboard', actions: [{ type: 'keyDown', value }, { type: 'pause', duration }, { type: 'keyUp', value }],
         }] }),
-        key: () => bidi.send('input.performActions', { context: ctx, actions: [{
-          type: 'key', id: 'keyboard', actions: [{ type: 'keyDown', value: '\uE00C' }, { type: 'keyUp', value: '\uE00C' }],
+        key: key => bidi.send('input.performActions', { context: ctx, actions: [{
+          type: 'key', id: 'keyboard', actions: [{ type: 'keyDown', value: key === 'Escape' ? '\uE00C' : key }, { type: 'keyUp', value: key === 'Escape' ? '\uE00C' : key }],
         }] }),
       } : null,
     });
