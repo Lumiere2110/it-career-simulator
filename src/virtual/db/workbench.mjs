@@ -10,7 +10,9 @@ import { diffContents } from './compare.mjs';
 import { formatCsv, parseCsv } from './csv.mjs';
 import { createDatabase } from './database.mjs';
 import { describeCode, diagnose, planTree } from './diagnose.mjs';
+import { definitionsText, diffEr, erDiagram, layoutEr, reviewIndexes, tableDefinitions } from './design.mjs';
 import { erModel } from './er.mjs';
+import { previewChange } from './impact.mjs';
 import { classify, splitStatements } from './statements.mjs';
 
 export const WORKBENCH_LIMITS = { databases: 8, history: 200, backups: 20, pageSize: 200, historySql: 2000, totalBackupLength: 4 * 1024 * 1024 };
@@ -118,6 +120,8 @@ export function createWorkbench(engine, definitions = {}) {
 
     // SQL ---------------------------------------------------------------
     execute: on((item, sql, params) => run(item, sql, params)),
+    // 変更を実行せずに、何行が変わるかと、注意する点を調べる。
+    preview: on((item, sql) => previewChange(item.database, sql)),
     history: on(item => ({ code: 'OK', entries: structuredClone(item.history) })),
     clearHistory: on(item => { item.history = []; return { code: 'OK' }; }),
     transaction: on(item => ({ code: 'OK', open: item.database.execute('SELECT 1').inTransaction, savepoints: [...item.savepoints] })),
@@ -135,6 +139,15 @@ export function createWorkbench(engine, definitions = {}) {
     // 設計の情報 --------------------------------------------------------
     catalog: on(item => ({ code: 'OK', ...catalogOf(item.database) })),
     er: on(item => ({ code: 'OK', ...erModel(item.database.schema()) })),
+    // ER 図を描くためのデータ。多重度、置く場所の案、最初の状態との差を含む。
+    diagram: settled(item => {
+      const model = erDiagram(item.database.schema());
+      const old = createDatabase(engine);
+      try { return old.restore(item.initial).code === 'OK' ? { code: 'OK', ...model, layout: layoutEr(model), changes: diffEr(erDiagram(old.schema()), model) } : fail('INVALID_SAVE'); } finally { old.close(); }
+    }),
+    // テーブル定義書。notes は人が書く説明。missing は、まだ説明のない表と列。
+    definitions: on((item, notes) => { const made = tableDefinitions(catalogOf(item.database), notes); return { code: 'OK', ...made, text: definitionsText(made) }; }),
+    indexes: on(item => ({ code: 'OK', findings: reviewIndexes(catalogOf(item.database)) })),
 
     // レコード ----------------------------------------------------------
     records: editing((item, table, { page = 0, size = 50, orderBy, descending = false } = {}) => {
