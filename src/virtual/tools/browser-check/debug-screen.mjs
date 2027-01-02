@@ -1,54 +1,12 @@
 // CT-09 の補助演習（テストとデバッグ）を、端末とエディターの操作で確かめる。画面は確認専用で、ゲームの画面ではない。
-import { createWorkspaceAdapter } from '../../adapter.mjs';
-import { completeLine, createHistory } from '../../completion.mjs';
 import { linux } from '../../os/kernel.mjs';
 import { LABS } from '../../training/labs.mjs';
-import { createLesson } from '../../training/lesson.mjs';
-import { add, drive, field } from './screen.mjs';
+import { driveWorkspace } from './workspace-screen.mjs';
 
 const { task, cases } = LABS['CT-09-LAB'];
-// 表示のために状態を読む窓口。練習と本番では、環境の ID が違う。
-const reader = (id, workspace) => createWorkspaceAdapter({ id, starter: { scenarioVersion: task.starter.scenarioVersion, workspace } }, { condition: { id: 'view', kind: 'cwd_equals', path: workspace.cwd }, feedback: {} }, { system: linux });
-const readers = { practice: reader(task.id + '-practice', task.lesson.practice), work: reader(task.id, task.starter.workspace) };
-
-function createScreen() {
-  const history = createHistory();
-  return {
-    create: () => createLesson({ task, cases, system: linux }),
-    title: () => task.title,
-    body(root, { state, result, training, working, operate }) {
-      const place = training ? 'practice' : 'work';
-      const [adapter, saved] = [readers[place], state[place]];
-      const shown = result?.events.filter(item => item.type === 'demo').map(item => `$ ${item.line}\n${item.output}`).join('\n');
-      add(root, 'pre', shown || (result?.data?.stdout ?? ''), { id: 'stdout' });
-      add(root, 'pre', result?.data?.stderr ?? '', { id: 'stderr' });
-      add(root, 'p', String(result?.data?.exitCode ?? ''), { id: 'exit' });
-      if (!working) return;
-
-      const line = field(root, '端末', 'input', { name: 'line', autocomplete: 'off' });
-      line.addEventListener('keydown', event => {
-        if (event.key === 'Tab' && line.value) { event.preventDefault(); const done = completeLine(line.value, adapter.inspect(saved), line.selectionStart); line.value = done.line; line.setSelectionRange(done.cursor, done.cursor); }
-        if (event.key === 'ArrowUp') { event.preventDefault(); line.value = history.previous(line.value); }
-        if (event.key === 'ArrowDown') { event.preventDefault(); line.value = history.next(line.value); }
-      });
-      add(root, 'button', '実行', { type: 'button', onclick: () => { history.add(line.value); operate('command', line.value); } });
-
-      const { cwd, nodes } = adapter.inspect(saved);
-      const file = field(root, 'ファイル', 'select', { name: 'file' });
-      add(file, 'option', '選んでください', { value: '' });
-      for (const node of nodes.filter(item => item.type === 'file' && item.path.startsWith(cwd + '/'))) add(file, 'option', node.path.slice(cwd.length + 1), { value: node.path });
-      const text = field(root, '内容', 'textarea', { name: 'text' });
-      file.addEventListener('change', () => { text.value = file.value ? adapter.readFile(saved, file.value).data.text : ''; });
-      add(root, 'button', '保存', { type: 'button', onclick: () => operate('writeFile', file.value, text.value) });
-    },
-  };
-}
 
 export async function checkDebugScreen({ check, expect }) {
-  const { open, close, show, find, type, key, select, press, says } = drive(createScreen());
-  const run = async line => { type('line', line); await press('実行'); };
-  // エディターで開き、一部を書き換えて保存する。
-  const edit = async (path, change) => { select('file', path); const before = find('text').value; const after = change(before); if (before === after) throw new Error(`${path} に、直す所がありません: ${before.slice(0, 80)}`); type('text', after); await press('保存'); };
+  const { open, close, show, find, type, key, select, press, says, run, edit } = driveWorkspace({ task, cases, system: linux });
   const app = '/home/trainee/app';
   const demo = '/home/trainee/demo';
 

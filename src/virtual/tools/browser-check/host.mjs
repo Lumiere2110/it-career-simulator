@@ -52,6 +52,7 @@ const expected = JSON.stringify({
     const cases = load('cases', id);
     return { id, cases, submissions: [...right, ...wrong.map(item => item[0])].map(submission => ({ submission, report: evaluateSqlTask(cases, submission, engine, false, databaseExtension) })) };
   }),
+  training: ['CT-01', 'CT-02', 'CT-08'].map(id => ({ task: load('tasks', id), cases: load('cases', id) })),
   lesson: { task: load('tasks', 'CT-06'), cases: load('cases', 'CT-06'), answers: submissions['CT-06'].right[0] },
   workspace: { task: load('tasks', 'CT-02'), cases: load('cases', 'CT-02'), lines: ['grep ERROR /srv/app/logs/app.log > errors.txt', 'mkdir review',
     'cp /srv/app/conf/web.conf /srv/app/conf/batch/night.conf review', 'chmod u+x /srv/app/scripts/backup.sh'] },
