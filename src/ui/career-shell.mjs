@@ -54,10 +54,10 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
     const changed = mode !== view;
     mode = view;
     for (const name of ['title', 'office', 'desktop']) byId(name + '-view').classList.toggle('hidden', name !== view);
-    syncOfficeActivity();
     if (view !== 'office' && document.pointerLockElement === canvas) document.exitPointerLock();
     if (changed && view === 'office') (office ? canvas : byId('office-open-pc')).focus();
     if (changed && view === 'desktop') byId('desktop-to-office').focus();
+    syncOfficeActivity();
     if (view !== 'desktop') {
       byId('app-launcher').classList.add('hidden');
       visual?.stopPlay();
@@ -167,6 +167,8 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
   settings.checked = office?.getSettings().reducedMotion ?? false;
   settings.disabled = !office;
   settings.onchange = () => office?.updateSettings({ reducedMotion: settings.checked });
+  canvas.addEventListener('focus', syncOfficeActivity);
+  canvas.addEventListener('pointerdown', syncOfficeActivity, { capture: true });
   window.addEventListener('blur', syncOfficeActivity);
   window.addEventListener('focus', syncOfficeActivity);
   document.addEventListener('visibilitychange', syncOfficeActivity);
