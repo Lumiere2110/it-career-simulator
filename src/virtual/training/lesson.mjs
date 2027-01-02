@@ -10,7 +10,8 @@
 //   let state = lesson.create();
 //   const { code, state: next, events, data } = await lesson.act(state, { type: 'next' });
 //
-// 操作: next（実演を1つ進める）、skip（実演か誘導を飛ばす）、operate { name, args }（作業）、hint、submit、review、restart。
+// 操作: next（実演を1つ進める）、skip（実演か誘導を飛ばす）、operate { name, args }（作業）、check（提出の前の動作確認）、hint、submit、review、restart。
+// check は、SQL なら見本のデータで動かし、端末なら primer（primer.mjs）の確かめ方のうち、まだのものを伝える。提出の回数には入らない。
 // できごと: say { speaker, text }、demo { line, output }、step_done { id }、stage { stage }。
 import { createWorkspaceAdapter, evaluateSqlTask } from '../adapter.mjs';
 import { adviceFor } from './advice.mjs';
@@ -94,6 +95,12 @@ function sqlKind(task, cases, sql) {
       }
       return done;
     },
+    // 見本のデータだけで確かめる。ほかのデータで正しいかは言わない。
+    async check(saved) {
+      const { code, report } = await sql.evaluate(cases, JSON.parse(saved), true);
+      if (!report) return { ready: false, items: [], notes: [adviceFor(code)] };
+      return { ready: report.passed, items: report.cases.map(({ id, passed }) => ({ id, passed })), notes: report.passed ? ['見本のデータでは合っているよ。値が空のときや、境目の値でも正しいか、提出の前に考えてみよう。'] : report.comments };
+    },
     async evaluate(saved) {
       const { code, report } = await sql.evaluate(cases, JSON.parse(saved));
       return report ?? { passed: false, code, comments: [adviceFor('TIME_LIMIT')] };
@@ -121,9 +128,20 @@ function progressOf(before, now) {
   return [say([fixed ? `前回の指摘のうち、${fixed}件は直っているね。` : '', fresh ? `前回はなかった指摘が、${fresh}件あるよ。直したときに、ほかの所へ影響していないかな。` : ''].join(''))];
 }
 
-export function createLesson({ task, cases, sql, network, system, kinds = {} }) {
+export function createLesson({ task, cases, sql, network, system, kinds = {}, primer = null, confirmed = null }) {
   const { demo, guided } = task.lesson;
   const kind = kinds[task.evaluator.id] ? kinds[task.evaluator.id](task, cases) : task.evaluator.id === 'virtual.sql' ? sqlKind(task, cases, sql) : workspaceKind(task, cases, network, system);
+
+  // 端末の確認項目。primer と confirmed（primer.mjs）を渡したときだけ使う。
+  const checklist = primer?.checks?.length && confirmed ? primer.checks : null;
+  const canCheck = Boolean(kind.check || checklist);
+  async function check(state) {
+    if (kind.check) return kind.check(state.work);
+    const done = state.confirmed ?? [];
+    const items = checklist.map(({ id, label, how }) => ({ id, label, how, passed: done.includes(id) }));
+    const left = items.filter(item => !item.passed);
+    return { ready: !left.length, items, notes: left.length ? [`${left[0].label}を、${left[0].how} で見てみよう。`] : ['ひととおり確かめたね。依頼の文と、見えた結果を1つずつ比べてから提出しよう。'] };
+  }
 
   const introduce = stage => stage === 'guided' ? [{ type: 'stage', stage }, say('今度は一緒にやってみよう。'), say(guided[0].prompt)]
     : stage === 'solo' ? [{ type: 'stage', stage }, say('ここからは1人で進めてみて。困ったらヒントを聞いてね。')] : [{ type: 'stage', stage }];
@@ -172,7 +190,13 @@ export function createLesson({ task, cases, sql, network, system, kinds = {} }) 
         const result = await kind.work(state.work, action.name, action.args ?? []);
         if (result.code === 'INVALID_ACTION') return refuse(result.code);
         const keep = result.code === 'OK' || result.kept;
-        return { code: result.code, state: keep ? { ...state, work: result.state } : state, data: result.data ?? null, events: result.code === 'OK' ? [] : [say(adviceFor(result.code))] };
+        const next = keep ? { ...state, work: result.state, ...(checklist && result.code === 'OK' && { confirmed: confirmed(primer, state.confirmed ?? [], action) }) } : state;
+        return { code: result.code, state: next, data: result.data ?? null, events: result.code === 'OK' ? [] : [say(adviceFor(result.code))] };
+      }
+      case 'check': {
+        if (!working || !canCheck) return refuse('INVALID_TRANSITION');
+        const data = await check(state);
+        return { code: 'OK', state, data, events: data.notes.map(item => say(item)) };
       }
       case 'hint': {
         const hints = stage === 'guided' ? [guided[state.step].hint] : working ? task.guidance : [];
@@ -194,7 +218,7 @@ export function createLesson({ task, cases, sql, network, system, kinds = {} }) 
       }
       case 'restart':
         if (stage === 'guided') return { code: 'OK', state: enter(state, 'guided'), events: introduce('guided') };
-        return working ? { code: 'OK', state: { ...state, work: kind.newWork() }, events: [] } : refuse('INVALID_TRANSITION');
+        return working ? { code: 'OK', state: { ...state, work: kind.newWork(), ...(state.confirmed && { confirmed: [] }) }, events: [] } : refuse('INVALID_TRANSITION');
       default:
         return refuse('INVALID_ACTION');
     }
@@ -207,7 +231,7 @@ export function createLesson({ task, cases, sql, network, system, kinds = {} }) 
     view: ({ stage, step }) => ({
       stage, step: step + 1, steps: stage === 'demo' ? demo.length : stage === 'guided' ? guided.length : 0,
       prompt: stage === 'guided' ? guided[step].prompt : stage === 'demo' ? null : text(task.instructions),
-      actions: { demo: ['next', 'skip'], guided: ['operate', 'hint', 'restart', 'skip'], solo: ['operate', 'hint', 'restart', 'submit'], revision: ['operate', 'hint', 'restart', 'submit'], submitted: ['review'], approved: [] }[stage],
+      actions: { demo: ['next', 'skip'], guided: ['operate', 'hint', 'restart', 'skip'], solo: ['operate', ...(canCheck ? ['check'] : []), 'hint', 'restart', 'submit'], revision: ['operate', ...(canCheck ? ['check'] : []), 'hint', 'restart', 'submit'], submitted: ['review'], approved: [] }[stage],
     }),
     // 保存データから戻した状態の検査。
     valid(state) {
@@ -218,6 +242,7 @@ export function createLesson({ task, cases, sql, network, system, kinds = {} }) 
         && count(state.submissions) && state.submissions <= MAX_SUBMISSIONS
         && (reported ? typeof state.report?.passed === 'boolean' && Array.isArray(state.report.comments) && state.report.comments.every(item => typeof item === 'string')
           && (state.report.before === undefined || (Array.isArray(state.report.before) && state.report.before.every(item => typeof item === 'string'))) : true)
+        && (state.confirmed === undefined || (Array.isArray(state.confirmed) && state.confirmed.every(id => checklist?.some(item => item.id === id))))
         && (state.stage !== 'approved' || state.report.passed) && kind.valid(state);
     },
   };

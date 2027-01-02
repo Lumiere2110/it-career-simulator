@@ -31,6 +31,14 @@ export function recordsKind(task, cases) {
       const record = Object.values(JSON.parse(saved).incidents)[0];
       return conditions.filter(([id, done]) => ids.includes(id) && [done].flat().every(item => meets(record, item))).map(([id]) => id);
     },
+    // 書いていない所だけを伝える。原因の選び方が正しいかは、提出するまで言わない。
+    async check(saved) {
+      const record = Object.values(JSON.parse(saved).incidents)[0];
+      const items = [['findings', '記録から分かった事実'], ['temporary', '暫定対応'], ['cause', '原因'], ['evidence', '原因の根拠'], ['permanent', '恒久対応'], ['recovery', '復旧確認'], ['prevention', '再発防止']]
+        .map(([id, label]) => ({ id, label, passed: Boolean(record[id]) && record[id].length !== 0 }));
+      const left = items.filter(item => !item.passed);
+      return { ready: !left.length, items, notes: [left.length ? `まだ書いていない所があるよ: ${left.map(item => item.label).join('、')}` : '全部の欄が埋まっているよ。事実と推測が混ざっていないか、読み直してから提出しよう。'] };
+    },
     async evaluate(saved) {
       const { passed, problems } = reviewIncident(JSON.parse(saved), cases.definition, cases.definition.incidents[0].id);
       return { passed, comments: problems.map(problemText) };

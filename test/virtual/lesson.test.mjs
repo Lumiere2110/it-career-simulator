@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createDatabase } from '../../src/virtual/db/database.mjs';
+import { linux } from '../../src/virtual/os/kernel.mjs';
+import { LABS } from '../../src/virtual/training/labs.mjs';
+import { recordsKind } from '../../src/virtual/training/lesson-records.mjs';
 import { createLesson, directSql } from '../../src/virtual/training/lesson.mjs';
+import { confirmed, onLinux, PRIMERS } from '../../src/virtual/training/primer.mjs';
 import { submissions } from './support/submissions.mjs';
 import { wasmEngine } from './support/wasm-engine.mjs';
 
@@ -11,8 +15,8 @@ const command = line => ({ type: 'operate', name: 'command', args: [line] });
 const write = (path, text) => ({ type: 'operate', name: 'writeFile', args: [path, text] });
 const answer = (step, text) => ({ type: 'operate', name: 'answer', args: [step, text] });
 
-function open(id) {
-  const lesson = createLesson({ task: load('tasks', id), cases: load('cases', id), sql: directSql(wasmEngine, createDatabase) });
+function open(id, options = {}) {
+  const lesson = createLesson({ task: load('tasks', id), cases: load('cases', id), sql: directSql(wasmEngine, createDatabase), ...options });
   let state = lesson.create();
   const log = [];
   return {
@@ -47,9 +51,9 @@ const solo = {
   'CT-06': Object.entries(submissions['CT-06'].right[0]).map(([step, sql]) => answer(step, sql)),
 };
 
-for (const id of Object.keys(guided)) {
-  test(`${id}：実演、誘導、自主作業、提出、修正まで進む`, async () => {
-    const run = open(id);
+for (const [id, title, options] of Object.keys(guided).flatMap(name => [[name, '実演、誘導、自主作業、提出、修正まで進む', () => ({})], ...(name === 'CT-06' ? [] : [[name, '仮想 Linux でも同じ手順で進む', () => ({ task: onLinux(load('tasks', name)), system: linux, primer: PRIMERS[name], confirmed })]])])) {
+  test(`${id}：${title}`, async () => {
+    const run = open(id, options());
     await run.demo();
     assert.equal(run.state.stage, 'guided');
     assert.ok(run.log.some(item => item.type === 'demo'));
@@ -106,4 +110,55 @@ test('壊れた進行状態は受け付けない', async () => {
     assert.equal(run.lesson.valid({ ...good, ...change }), false, JSON.stringify(change).slice(0, 80));
   }
   assert.equal(run.lesson.valid(null), false);
+});
+
+test('提出の前に動作を確かめられる。SQL は見本のデータだけで動かす', async () => {
+  const run = open('CT-06');
+  assert.equal((await run.try({ type: 'check' })).code, 'INVALID_TRANSITION');
+  await run.act({ type: 'skip' }); await run.act({ type: 'skip' });
+  assert.ok(run.lesson.view(run.state).actions.includes('check'));
+  assert.equal((await run.act({ type: 'check' })).data.ready, false);
+  for (const [step, sql] of Object.entries({ ...submissions['CT-06'].right[0], filter: submissions['CT-06'].right[0].filter.replace('>=', '>') })) await run.act(answer(step, sql));
+  const sample = await run.act({ type: 'check' });
+  assert.equal(sample.data.ready, true, '見本では合うが、境目の値では誤る答え');
+  assert.match(said(sample), /境目/);
+  assert.equal(run.state.submissions, 0);
+  await run.act({ type: 'submit' });
+  assert.equal(run.state.report.passed, false);
+});
+
+test('端末では、確かめた項目を覚え、何かを変えると確かめ直しになる', async () => {
+  const run = open('CT-01', { primer: PRIMERS['CT-01'], confirmed });
+  await run.act({ type: 'skip' }); await run.act({ type: 'skip' });
+  const passed = async () => (await run.act({ type: 'check' })).data.items.filter(item => item.passed).map(item => item.id);
+  for (const action of solo['CT-01']) await run.act(action);
+  assert.deepEqual(await passed(), []);
+  await run.act(command('ls documents/2026'));
+  await run.act(command('ls inbox backup'));
+  assert.deepEqual(await passed(), ['moved', 'kept', 'copied']);
+  await run.act(command('touch inbox/new.txt'));
+  assert.deepEqual(await passed(), []);
+  assert.equal(run.lesson.valid({ ...run.state, confirmed: ['other'] }), false);
+  await run.act({ type: 'restart' });
+  await run.act({ type: 'submit' });
+  assert.equal(open('CT-01').lesson.view({ stage: 'solo', step: 0 }).actions.includes('check'), false, '確認項目を渡さない画面では、これまでどおり');
+});
+
+test('報告書では、書いていない欄だけを伝え、原因の正しさは言わない', async () => {
+  const { task, cases } = LABS['CT-10-LAB'];
+  const run = open('CT-06', { task, cases, kinds: { 'virtual.records': recordsKind }, primer: PRIMERS['CT-10-LAB'], confirmed });
+  await run.act({ type: 'skip' }); await run.act({ type: 'skip' });
+  const empty = await run.act({ type: 'check' });
+  assert.equal(empty.data.items.length, 7);
+  assert.ok(empty.data.items.every(item => !item.passed));
+  await run.act({ type: 'operate', name: 'act', args: [{ type: 'incident.finding', text: '10:02 に上限を 5KB に変えていた' }] });
+  assert.deepEqual((await run.act({ type: 'check' })).data.items.filter(item => item.passed).map(item => item.id), ['findings']);
+});
+
+test('用語と、始める理由が、5つの研修にそろっている', () => {
+  for (const id of ['CT-01', 'CT-02', 'CT-06', 'CT-08', 'CT-10-LAB']) {
+    const primer = PRIMERS[id];
+    assert.ok(primer.why && primer.terms.length >= 6 && primer.terms.every(item => item.word && item.meaning && item.example), id);
+    for (const item of primer.checks) assert.match(item.how, item.pattern, `${id} ${item.id}`);
+  }
 });
