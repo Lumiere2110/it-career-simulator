@@ -117,6 +117,7 @@ export function createOfficeShell({ root, getContext, createOffice = createProdu
   const canvas = byId('office-canvas');
   try {
     office = createOffice(canvas, {
+      canPrepareShaders: () => mode === 'title',
       onRoomChange: facility => {
         byId('office-room-badge').textContent = facility.name;
         for (const button of byId('office-room-pills').children) {

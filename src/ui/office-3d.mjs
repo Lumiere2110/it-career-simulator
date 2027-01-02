@@ -39,7 +39,7 @@ export {
   UNSTUCK_SPAWN,
 };
 
-export function createProductionOffice3D(canvas, { onRoomChange, onInteract, getStatus, onSettingsChange } = {}) {
+export function createProductionOffice3D(canvas, { onRoomChange, onInteract, getStatus, onSettingsChange, canPrepareShaders } = {}) {
   const initStart = performance.now();
   let settings = loadSavedOfficeSettings();
   const context = canvas.getContext('webgl2', {
@@ -622,6 +622,24 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
   updateLockBanner();
   performance.measure('office-setup', { start: initStart, end: performance.now() });
 
+  // Start shader work during a title-screen idle period. The office never
+  // waits for the promise, and the normal renderer still handles first use.
+  async function prepareShaders() {
+    if (disposed || active || !canPrepareShaders() || document.hidden || context.isContextLost()) return;
+    const start = performance.now();
+    performance.mark('office-shader-prep-start');
+    try {
+      await renderer.compileAsync(scene, camera);
+      if (!disposed) performance.measure('office-shader-prep', { start, end: performance.now() });
+    } catch {
+      // Fall back to normal compilation on draw if preparation fails.
+    }
+  }
+  if (canPrepareShaders && context.getExtension('KHR_parallel_shader_compile')) {
+    performance.mark('office-parallel-shader-extension');
+  }
+  const preparationIdle = canPrepareShaders ? window.requestIdleCallback?.(prepareShaders) : undefined;
+
 
   function renderFirstFrame() {
     const start = performance.now();
@@ -745,6 +763,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
   function dispose() {
     disposed = true;
     cancelAnimationFrame(rafId);
+    if (preparationIdle !== undefined) window.cancelIdleCallback(preparationIdle);
     exitPointerLockSafe();
     document.removeEventListener('pointerlockchange', onPointerLockChange);
     canvas.removeEventListener('mousedown', onCanvasMouseDown);
