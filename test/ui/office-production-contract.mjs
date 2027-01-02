@@ -46,7 +46,28 @@ export async function verifyOfficeDesktopRoundTrip(evaluate) {
   await evaluate('document.querySelector("#desktop-to-office").click()');
 }
 
-export async function runProductionOfficeContract({ navigate, evaluate }) {
+async function verifyOfficeFallback(evaluate) {
+  const fallback = await evaluate(`(() => ({
+    stageHidden: document.querySelector('#office-stage').classList.contains('hidden'),
+    noticeVisible: !document.querySelector('#office-fallback').classList.contains('hidden'),
+    facilitiesDisabled: Array.from(document.querySelectorAll('[data-go-fac]')).every(button => button.disabled),
+    pcFocused: document.activeElement.id === 'office-open-pc',
+  }))()`);
+  assert.deepEqual(fallback, {
+    stageHidden: true,
+    noticeVisible: true,
+    facilitiesDisabled: true,
+    pcFocused: true,
+  });
+  const workspaceAvailable = await evaluate(`(() => {
+    document.querySelector('#office-open-pc').click();
+    return !document.querySelector('#desktop-view').classList.contains('hidden') &&
+      Boolean(document.querySelector('[data-win-app="tasks"] #app'));
+  })()`);
+  assert.equal(workspaceAvailable, true);
+}
+
+export async function runProductionOfficeContract({ navigate, evaluate, preload }) {
   const server = spawn(process.execPath, [fileURLToPath(new URL('../../serve.mjs', import.meta.url))], {
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
@@ -58,7 +79,6 @@ export async function runProductionOfficeContract({ navigate, evaluate }) {
     ]);
     const url = String(output[0]).trim();
     assert.equal(url, 'http://127.0.0.1:4173/');
-    await navigate(url);
     const startGame = `(() => {
       const button = [...document.querySelectorAll('#title-view button')]
         .find(element => element.textContent.trim() === '新規ゲーム');
@@ -66,13 +86,24 @@ export async function runProductionOfficeContract({ navigate, evaluate }) {
       button.click();
       return true;
     })()`;
-    let started = false;
-    for (let attempt = 0; attempt < 50 && !started; attempt++) {
-      started = await evaluate(startGame);
-      if (!started) await delay(100);
+    async function openNewGame() {
+      await navigate(url);
+      for (let attempt = 0; attempt < 50; attempt++) {
+        if (await evaluate(startGame)) return;
+        await delay(100);
+      }
+      assert.fail('Production title screen did not start a new game');
     }
-    assert.ok(started, 'Production title screen did not start a new game');
+    await openNewGame();
     await verifyOfficeDesktopRoundTrip(evaluate);
+    await preload(`(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (...args) {
+        return this.id === 'office-canvas' ? null : getContext.apply(this, args);
+      };
+    })()`);
+    await openNewGame();
+    await verifyOfficeFallback(evaluate);
   } finally {
     server.kill();
   }
