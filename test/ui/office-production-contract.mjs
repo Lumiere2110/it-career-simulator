@@ -9,6 +9,16 @@ import { setTimeout as delay } from 'node:timers/promises';
 export async function verifyOfficeDesktopRoundTrip(evaluate) {
   assert.equal(await evaluate('document.activeElement.id'), 'office-canvas');
 
+  const dialogue = await evaluate(`(() => {
+    document.querySelector('#office-mentor').click();
+    const panel = document.querySelector('#office-dialogue');
+    const visible = !panel.classList.contains('hidden');
+    const desktopHidden = document.querySelector('#desktop-view').classList.contains('hidden');
+    document.querySelector('#office-dialogue-close').click();
+    return { visible, desktopHidden, closed: panel.classList.contains('hidden'), focus: document.activeElement.id };
+  })()`);
+  assert.deepEqual(dialogue, { visible: true, desktopHidden: true, closed: true, focus: 'office-canvas' });
+
   const desktop = await evaluate(`(() => {
     document.querySelector('#office-open-pc').click();
     return {

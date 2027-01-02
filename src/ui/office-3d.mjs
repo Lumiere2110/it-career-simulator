@@ -124,7 +124,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
   let lastRoomId = '';
   let aimedTarget = null;
   let talkingNpcId = null;
-  let pcTransition = null; // PC操作開始時の自然なカメラ遷移
+  let interactionPanelOpen = false; // 会話・設備確認中は移動入力を停止する
   let teleportTransition = null;
   let rafId = 0;
   let disposed = false;
@@ -232,7 +232,6 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
 
   function recoverToSafeSpawn() {
     teleportTransition = null;
-    pcTransition = null;
     player.x = UNSTUCK_SPAWN.x;
     player.z = UNSTUCK_SPAWN.z;
     player.yaw = UNSTUCK_SPAWN.yaw;
@@ -248,7 +247,6 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
   function teleportToFacility(roomId) {
     const f = OFFICE_FACILITIES.find(r => r.id === roomId);
     if (!f) return;
-    pcTransition = null;
     player.vx = 0;
     player.vz = 0;
     if (settings.reducedMotion || settings.cameraMode === 'fixed' || !active) {
@@ -261,7 +259,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
     } else {
       teleportTransition = {
         sx: player.x, sz: player.z, syaw: player.yaw, spitch: player.pitch,
-        tx: f.spawn.x, tz: f.spawn.z, tyaw: f.spawn.yaw, tpitch: f.spawn.pitch ?? -0.05,
+        tx: f.spawn.x, tz: f.spawn.z, tyaw: player.yaw + Math.atan2(Math.sin(f.spawn.yaw - player.yaw), Math.cos(f.spawn.yaw - player.yaw)), tpitch: f.spawn.pitch ?? -0.05,
         t: 0, dur: 0.25,
       };
     }
@@ -309,7 +307,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
 
   // --- Phase 4: 距離＆視線（壁遮蔽チェック付き）Raycaster インタラクション判定 ---
   function updateAimedTarget() {
-    if (!env || !renderer || pcTransition) {
+    if (!env || !renderer || interactionPanelOpen || teleportTransition) {
       aimedTarget = null;
       renderInteractPrompt(null);
       return null;
@@ -355,7 +353,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
   }
 
   function triggerInteraction(target) {
-    if (!target) return false;
+    if (!target || interactionPanelOpen || teleportTransition) return false;
     audio.unlock();
     if (target.kind === 'door') {
       const opened = env?.toggleDoor(target.doorId);
@@ -367,23 +365,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
     if (target.kind === 'mentor' || target.kind === 'colleague') {
       talkingNpcId = target.id;
     }
-    if (target.kind === 'pc') {
-      exitPointerLockSafe();
-      clearInputs();
-      const pcCam = OFFICE_FACILITIES[0].pcCameraTarget;
-      if (settings.reducedMotion || !pcCam) {
-        onInteract?.(target);
-      } else {
-        // PC画面へ自然にズームインしてから仮想デスクトップへ遷移
-        pcTransition = {
-          sx: player.x, sy: player.y, sz: player.z, syaw: player.yaw, spitch: player.pitch,
-          tx: pcCam.x, ty: pcCam.y, tz: pcCam.z, tyaw: pcCam.yaw, tpitch: pcCam.pitch,
-          t: 0, dur: 0.32,
-          onDone: () => onInteract?.(target),
-        };
-      }
-      return true;
-    }
+    // PCを含む操作は視点を変えず、その場で処理する。固定角度への補間は行わない。
     exitPointerLockSafe();
     clearInputs();
     onInteract?.(target);
@@ -392,30 +374,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
 
   // --- Phase 2 & 3: 一人称移動（カメラ基準・斜め正規化・加減速・Shift速歩き・サブステップ当たり判定） ---
   function stepMovement(dt) {
-    if (!active || settingsModal?.isOpen()) return;
-
-    if (pcTransition) {
-      pcTransition.t = Math.min(1, pcTransition.t + dt / pcTransition.dur);
-      const e = 1 - (1 - pcTransition.t) ** 3;
-      camera.position.set(
-        pcTransition.sx + (pcTransition.tx - pcTransition.sx) * e,
-        pcTransition.sy + (pcTransition.ty - pcTransition.sy) * e,
-        pcTransition.sz + (pcTransition.tz - pcTransition.sz) * e,
-      );
-      camera.rotation.set(
-        pcTransition.spitch + (pcTransition.tpitch - pcTransition.spitch) * e,
-        pcTransition.syaw + (pcTransition.tyaw - pcTransition.syaw) * e,
-        0,
-        'YXZ',
-      );
-      if (pcTransition.t >= 1) {
-        const done = pcTransition.onDone;
-        pcTransition = null;
-        // デスクトップ終了後に元のデスク前へ自然復帰できるよう player 座標は維持
-        done?.();
-      }
-      return;
-    }
+    if (!active || settingsModal?.isOpen() || interactionPanelOpen) return;
 
     if (teleportTransition) {
       teleportTransition.t = Math.min(1, teleportTransition.t + dt / teleportTransition.dur);
@@ -506,7 +465,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
   };
 
   const onCanvasMouseDown = e => {
-    if (e.button !== 0 || !active || settingsModal?.isOpen()) return;
+    if (e.button !== 0 || !active || settingsModal?.isOpen() || interactionPanelOpen) return;
     audio.unlock();
     if (settings.cameraMode === 'fixed') {
       if (aimedTarget) triggerInteraction(aimedTarget);
@@ -534,7 +493,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
   const onWindowMouseUp = () => { dragLooking = false; };
 
   const onWindowMouseMove = e => {
-    if (!active || settings.cameraMode === 'fixed' || settingsModal?.isOpen() || pcTransition) return;
+    if (!active || settings.cameraMode === 'fixed' || settingsModal?.isOpen() || interactionPanelOpen) return;
     const sens = 0.0022 * settings.mouseSensitivity;
     if (pointerLocked) {
       // マウススパイク防止クランプ
@@ -555,7 +514,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
   };
 
   const onWindowKeyDown = e => {
-    if (!active || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+    if (!active || interactionPanelOpen || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) return;
     if (settingsModal?.isOpen()) {
       if (e.code === 'Escape') settingsModal.hide();
@@ -566,6 +525,7 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
     const kb = settings.keyBindings;
     if (e.code === kb.interact || e.code === 'KeyF') {
       e.preventDefault();
+      if (e.repeat || e.target?.tagName === 'BUTTON') return;
       if (aimedTarget) triggerInteraction(aimedTarget);
       return;
     }
@@ -732,8 +692,6 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
       audio.setActive(false);
       renderInteractPrompt(null);
     } else {
-      talkingNpcId = null;
-      pcTransition = null;
       syncCameraPose();
       resize();
       prevNow = performance.now();
@@ -768,6 +726,17 @@ export function createProductionOffice3D(canvas, { onRoomChange, onInteract, get
 
   return {
     setActive,
+    setInteractionPanelOpen(open, npcId = null) {
+      interactionPanelOpen = Boolean(open);
+      talkingNpcId = interactionPanelOpen ? npcId : null;
+      clearInputs();
+      if (interactionPanelOpen) {
+        teleportTransition = null;
+        exitPointerLockSafe();
+        aimedTarget = null;
+        renderInteractPrompt(null);
+      }
+    },
     teleportToFacility,
     recoverToSafeSpawn,
     getCurrentFacility,
