@@ -153,6 +153,24 @@ export async function runProductionOfficeContract({ navigate, evaluate, preload,
       )));
     }
     await verifyOfficeDesktopRoundTrip(evaluate);
+    if (process.env.OFFICE_PROFILE_REPEATS) {
+      const samples = [];
+      for (let i = 0; i < 5; i++) {
+        await openNewGame();
+        let sample;
+        for (let attempt = 0; attempt < 50 && !sample; attempt++) {
+          sample = await evaluate('window.readOfficeWebGLProbe?.()');
+          if (!sample) await delay(100);
+        }
+        assert.ok(sample, 'Initial office draw did not finish during the benchmark');
+        samples.push({
+          renderMs: Math.round(sample.renderMs),
+          bufferUploads: sample.groups.geometry?.byMethod.bufferData?.calls ?? 0,
+          drawCalls: sample.groups.draws?.calls ?? 0,
+        });
+      }
+      console.log('OFFICE_FIRST_DRAW_SERIES:', JSON.stringify(samples));
+    }
     await preload(`(() => {
       const getContext = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (...args) {
