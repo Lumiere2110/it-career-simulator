@@ -91,8 +91,11 @@ export function addPracticalCurriculum(pack) {
     tasks.push(next);
   }
   // 基本業務は番号の順に並べる。ほかの業務の位置は変えない。
-  const numbered = tasks.filter(task => stageOf(task.id)).sort((a, b) => a.id < b.id ? -1 : 1);
-  tasks.forEach((task, i) => { if (stageOf(task.id)) tasks[i] = numbered.shift(); });
+  for (const pattern of [/^CT-\d\d$/, /^(?:PG|NE|DBE)-\d\d$/]) {
+    const numbered = tasks.filter(task => pattern.test(task.id)).sort((a, b) => a.id < b.id ? -1 : 1);
+    tasks.forEach((task, i) => { if (pattern.test(task.id)) tasks[i] = numbered.shift(); });
+  }
+  for (const task of tasks) if (task.title.startsWith(task.id)) tasks[tasks.indexOf(task)] = { ...task, title: task.title.slice(task.id.length).replace(/^[：:\s]+/, '') };
   for (const task of tasks) {
     const lesson = STUDY[task.id] ?? {};
     const spec = code.get(task.id)?.spec;
