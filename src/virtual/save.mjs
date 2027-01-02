@@ -4,7 +4,7 @@ import { isWithin, parentOf, utf8Length } from './fs.mjs';
 
 export { utf8Length };
 
-// 3 は、仮想 Linux の状態がある保存データ。ない教材は 2 のまま書き、どちらも読める。
+// 3 は、仮想 Linux か、Git の stash・タグ・履歴の書き換えを使った保存データ。使わなければ 2 のまま書き、どちらも読める。
 export const SCHEMA_VERSION = 2;
 export const SYSTEM_SCHEMA_VERSION = 3;
 export const LIMITS = { saveBytes: 1024 * 1024, entries: 512, textBytes: 64 * 1024, observations: 128 };
@@ -36,13 +36,17 @@ export function serialize({ scenario, revision, state }, network) {
       remote: git.remote && {
         branches: sorted(git.remote.branches), tracking: sorted(git.remote.tracking), pulls: git.remote.pulls,
       },
+      ...(git.extra && { extra: {
+        ...git.extra, tags: sorted(git.extra.tags), remoteTags: sorted(git.extra.remoteTags),
+        stash: git.extra.stash.map(item => ({ ...item, index: tree(item.index), work: tree(item.work), untracked: tree(item.untracked) })),
+      } }),
     },
     network: { provider: network.id, state: state.network },
     observations: state.observations,
     ...(state.system && { system: state.system }),
   };
   return JSON.stringify({
-    schemaVersion: state.system ? SYSTEM_SCHEMA_VERSION : SCHEMA_VERSION, scenarioId: scenario.id, scenarioVersion: scenario.version, revision,
+    schemaVersion: state.system || git?.extra ? SYSTEM_SCHEMA_VERSION : SCHEMA_VERSION, scenarioId: scenario.id, scenarioVersion: scenario.version, revision,
     state: { ...body, texts },
   });
 }
@@ -92,8 +96,10 @@ function readMap(list, checkKey, readValue) {
 }
 
 function readGit(raw, scenario, readText) {
-  const { root } = scenario.git;
-  shape(raw, ['head', 'commitNumber', 'branches', 'index', 'merge', 'conflicts', 'commits', 'remote']);
+  const extended = Object.hasOwn(raw ?? {}, 'extra');
+  const root = scenario.git?.root ?? raw.extra?.root;
+  need(isPath(root) && (Boolean(scenario.git) || extended));
+  shape(raw, ['head', 'commitNumber', 'branches', 'index', 'merge', 'conflicts', 'commits', 'remote', ...(extended ? ['extra'] : [])]);
   need(isCount(raw.commitNumber) && Array.isArray(raw.commits) && Array.isArray(raw.conflicts));
   const isTracked = path => isPath(path) && path !== root && isWithin(root, path);
   const readTree = list => readMap(list, isTracked, readText);
@@ -111,16 +117,16 @@ function readGit(raw, scenario, readText) {
   if (Object.hasOwn(raw.head ?? {}, 'branch')) { shape(raw.head, ['branch']); need(isBranchName(raw.head.branch)); }
   else { shape(raw.head, ['detached']); readId(raw.head.detached); }
   if (raw.merge) { shape(raw.merge, ['id', 'label']); readId(raw.merge.id); need(isText(raw.merge.label)); }
-  else need(raw.merge === null && raw.conflicts.length === 0);
+  else need(raw.merge === null && (extended || raw.conflicts.length === 0));
   need(raw.conflicts.every(isTracked) && new Set(raw.conflicts).size === raw.conflicts.length);
 
-  need((raw.remote === null) === !scenario.git.remote);
+  need(extended && !scenario.git?.remote ? raw.remote === null || Object.hasOwn(scenario.remotes ?? {}, raw.extra.url ?? '') : (raw.remote === null) === !scenario.git.remote);
   let remote = null;
   if (raw.remote) {
     shape(raw.remote, ['branches', 'tracking', 'pulls']);
     remote = {
       branches: readBranches(raw.remote.branches), tracking: readBranches(raw.remote.tracking),
-      pulls: raw.remote.pulls, protected: scenario.git.protected ?? [],
+      pulls: raw.remote.pulls, protected: (scenario.git?.remote ? scenario.git : scenario.remotes[raw.extra.url]).protected ?? [],
     };
     need(Array.isArray(remote.pulls));
     remote.pulls.forEach((pull, i) => {
@@ -142,6 +148,25 @@ function readGit(raw, scenario, readText) {
   return {
     root, commits, branches, head: raw.head, index: readTree(raw.index), merge: raw.merge,
     conflicts: new Set(raw.conflicts), commitNumber: raw.commitNumber, remote,
+    ...(extended && { extra: readExtra(raw.extra, scenario, { readId, readTree }) }),
+  };
+}
+
+function readExtra(raw, scenario, { readId, readTree }) {
+  shape(raw, ['stash', 'tags', 'remoteTags', 'reflog', 'picking', 'original', 'fired', 'root', 'url']);
+  const maybeId = id => id === null || Boolean(readId(id));
+  const readTags = list => readMap(list, isBranchName, tag => { shape(tag, ['id', 'message']); readId(tag.id); need(tag.message === null || isText(tag.message)); return tag; });
+  need(Array.isArray(raw.stash) && Array.isArray(raw.reflog) && Array.isArray(raw.fired) && raw.fired.every(isText) && maybeId(raw.original));
+  need((raw.root === null) === Boolean(scenario.git) && (raw.url === null || isText(raw.url)));
+  for (const item of raw.reflog) { shape(item, ['id', 'action']); readId(item.id); need(isText(item.action)); }
+  if (raw.picking !== null) {
+    shape(raw.picking, ['kind', 'id', 'message', 'author', 'todo', 'onto', 'branch', 'original']);
+    const { kind, id, message, author, todo, onto, branch, original } = raw.picking;
+    need(['cherry-pick', 'revert', 'rebase'].includes(kind) && maybeId(id) && isText(message) && isText(author) && Array.isArray(todo) && todo.every(readId) && maybeId(onto) && maybeId(original) && (branch === null || isBranchName(branch)));
+  }
+  return {
+    ...raw, tags: readTags(raw.tags), remoteTags: readTags(raw.remoteTags),
+    stash: raw.stash.map(item => { shape(item, ['base', 'index', 'work', 'untracked', 'message']); readId(item.base); need(isText(item.message)); return { ...item, index: readTree(item.index), work: readTree(item.work), untracked: readTree(item.untracked) }; }),
   };
 }
 
@@ -178,7 +203,7 @@ function readState(raw, scenario, network, system) {
     });
   }
   for (const path of ['/', raw.cwd, ...[...nodes.keys()].map(parentOf)]) need(nodes.get(path)?.type === 'directory');
-  need((raw.git === null) === !scenario.git);
+  need(raw.git !== null || !scenario.git);
   shape(raw.network, ['provider', 'state']);
   need(raw.network.provider === network.id && network.validate(raw.network.state, scenario.network));
   need(Array.isArray(raw.observations));
@@ -242,7 +267,7 @@ export function deserialize(json, findScenario, network, system) {
     need(typeof raw.scenarioId === 'string' && isCount(raw.scenarioVersion) && isCount(raw.revision));
     const scenario = findScenario(raw.scenarioId, raw.scenarioVersion);
     if (!scenario) return { code: 'SCENARIO_MISMATCH' };
-    need(Boolean(scenario.system) === (raw.schemaVersion === SYSTEM_SCHEMA_VERSION));
+    need(raw.schemaVersion === SYSTEM_SCHEMA_VERSION ? Boolean(scenario.system || raw.state?.git?.extra) : !scenario.system && !raw.state?.git?.extra);
     const state = (raw.schemaVersion === 1 ? readV1State : readState)(raw.state, scenario, network, scenario.system && system);
     const session = { scenario, revision: raw.revision, state };
     need(withinLimits(state, serialize(session, network)));

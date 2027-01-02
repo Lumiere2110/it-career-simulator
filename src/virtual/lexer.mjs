@@ -44,6 +44,11 @@ export function parseLine(line) {
       if (double && char !== '>') return { error: char + char };
       if (double) i += 1;
       tokens.push({ operator: double ? '>>' : char });
+    } else if (char === '~' && word) push(char, false); // HEAD~1 のように語の途中にある ~ は、実シェルでもただの文字
+    else if (char === '{' && word?.at(-1).char === '@' && /^\{\d+\}/.test(chars.slice(i, i + 6).join(''))) {
+      const end = chars.indexOf('}', i); // stash@{0} も同じ
+      for (; i < end; i += 1) push(chars[i], false);
+      push('}', false);
     } else if (UNSUPPORTED.has(char)) return { error: char };
     else push(char, false);
   }
