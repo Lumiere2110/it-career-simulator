@@ -95,6 +95,7 @@ export async function runProductionOfficeContract({ navigate, evaluate, preload 
       assert.fail('Production title screen did not start a new game');
     }
     await openNewGame();
+    assert.equal(await evaluate('Boolean(document.querySelector("#office-canvas").getContext("webgl2"))'), true);
     await verifyOfficeDesktopRoundTrip(evaluate);
     await preload(`(() => {
       const getContext = HTMLCanvasElement.prototype.getContext;

@@ -52,19 +52,20 @@
       </div>
       <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
         <select class="select" id="office-cam-mode" aria-label="カメラ操作モード" style="padding:3px 7px; font-size:12px;">
-          <option value="free">自由移動</option>
-          <option value="fixed">固定視点（酔い軽減）</option>
+          <option value="free">一人称自由移動</option>
+          <option value="fixed">固定視点（補助）</option>
         </select>
         <label style="font-size:12px; display:inline-flex; align-items:center; gap:4px; white-space:nowrap;">
           <input type="checkbox" id="office-reduced-motion" /> 低モーション
         </label>
+        <button type="button" class="btn btn-secondary btn-xs" id="office-settings-btn">⚙ 3D設定</button>
         <button type="button" class="btn btn-subtle btn-xs" id="office-save-btn">保存</button>
         <button type="button" class="btn btn-primary btn-xs" id="office-open-pc">💻 PC画面へ (Alt+O)</button>
       </div>
     </header>
     <div class="office-stage">
       <canvas id="office-canvas"></canvas>
-      <div class="office-hint-pill">自由移動: WASD/矢印 | 視点: ドラッグ/Q・E | 施設補助移動: 下バー | 操作: クリック/F</div>
+      <div class="office-hint-pill">移動: WASD + Shift速歩き | 視点: クリックでPointer Lock (Esc解除) | 操作: E | 復帰: R | 施設移動: 下バー</div>
       <div id="office-interact-card" class="office-interact-card hidden">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
           <strong id="oi-title"></strong>

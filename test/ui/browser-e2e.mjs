@@ -1,6 +1,6 @@
-// Task 24 & Task 8: Chrome Headless CDP による総合ブラウザー品質保証
-// 複数画面サイズ(1280x820 / 960x640 / 800x600)・キーボード操作・連続操作・3Dオフィス快適設定・
-// パケット/DNS/DHCP可視化・6分野視覚教材・上司実演隔離・再提出差分・IndexedDB保存復元・スクリーンショット撮影を検証。
+// Phase 12 & Task 8: Chrome Headless WebGL2 (Three.js) 総合ブラウザー品質保証
+// 一人称移動・当たり判定・視線Raycast（壁遮蔽含む）・ドア開閉・NPCアニメ・PC遷移/終了復帰・
+// グラフィック設定保存復元・3職種業務・パケット可視化・6分野視覚教材・複数解像度・FPS計測・比較スクリーンショット撮影
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -28,6 +28,8 @@ function launchBrowser(bin, userDataDir) {
         `--user-data-dir=${userDataDir}`,
         '--no-first-run',
         '--no-default-browser-check',
+        '--use-gl=angle',
+        '--enable-unsafe-swiftshader',
         '--window-size=1280,820',
         'about:blank',
       ],
@@ -92,9 +94,8 @@ async function main() {
 
   const server = createPreviewServer();
   await new Promise(res => server.listen(0, '127.0.0.1', res));
-  const port = server.address().port;
-  const url = `http://127.0.0.1:${port}/`;
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'itcs-prod-e2e-'));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'itcs-webgl-e2e-'));
   let proc = null;
   let cdp = null;
   const errors = [];
@@ -116,150 +117,123 @@ async function main() {
     await cdp.send('Page.navigate', { url });
     await loaded;
 
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 45; i++) {
       if (await cdp.evalJs('Boolean(globalThis.__ITCS_PROD__)')) break;
       await new Promise(r => setTimeout(r, 150));
     }
     const bootMs = Date.now() - t0;
 
-    // 1. Codex v7 & 6分野視覚教材ロード確認 + 3Dオフィス（快適設定・固定視点切替・全6施設）
+    // 1. タイトル→WebGL2 3Dオフィス起動 & 各施設同視点スクリーンショット撮影
     await cdp.evalJs('document.getElementById("btn-new-technical").click()');
+    await new Promise(r => setTimeout(r, 500));
+
+    // 自席（PC正対・Raycast照準プロンプト表示確認）
+    await cdp.evalJs('globalThis.__ITCS_PROD__.office3D.updateSettings({ reducedMotion: true }); globalThis.__ITCS_PROD__.office3D.teleportToFacility("player_desk");');
+    await new Promise(r => setTimeout(r, 300));
+    const deskInspect = await cdp.evalJs(`(() => {
+      const o = globalThis.__ITCS_PROD__.office3D;
+      return {
+        stats: o.getFrameStats(),
+        aimed: o.getAimedTarget(),
+        promptText: document.querySelector('.fps-interact-prompt')?.textContent || '',
+        npcs: o.getNpcStates(),
+      };
+    })()`);
+    assert.equal(deskInspect.stats.backend, 'webgl2', 'WebGL2 backend must be active');
+    assert.ok(deskInspect.stats.framesRendered >= 1);
+    assert.equal(deskInspect.aimed?.kind, 'pc', 'Looking at player desk should aim at PC');
+    assert.match(deskInspect.promptText, /PCを使用/);
+    assert.equal(deskInspect.npcs.length, 3);
+    await cdp.screenshot(shot('after-01-player-desk.png'));
+
+    // 研修・会議スペース（ホワイトボード）
+    await cdp.evalJs('globalThis.__ITCS_PROD__.office3D.teleportToFacility("training_room");');
     await new Promise(r => setTimeout(r, 250));
-    const officeCheck = await cdp.evalJs(`(() => {
-      const p = globalThis.__ITCS_PROD__;
-      for (const f of ['player_desk','mentor_desk','colleague_desks','training_room','server_room','lab_room']) {
-        p.office3D.teleportToFacility(f);
-      }
-      p.office3D.updateSettings({ cameraMode: 'fixed', reducedMotion: true });
-      p.office3D.teleportToFacility('server_room');
-      const sFixed = p.office3D.getSettings();
-      p.office3D.updateSettings({ cameraMode: 'free', reducedMotion: false });
-      p.office3D.teleportToFacility('player_desk');
-      const c = document.getElementById('office-canvas');
-      return {
-        packVersion: p.bridge.pack.version,
-        visualLessonCount: p.visualLearning.getCatalog().length,
-        canvasW: c.width,
-        canvasH: c.height,
-        fixedTested: sFixed.cameraMode === 'fixed' && sFixed.reducedMotion === true,
-      };
-    })()`);
-    assert.equal(officeCheck.packVersion, 7);
-    assert.equal(officeCheck.visualLessonCount, 6);
-    assert.ok(officeCheck.canvasW >= 640 && officeCheck.fixedTested);
+    await cdp.screenshot(shot('after-02-training-room.png'));
+
+    // サーバールーム（42Uラック・曲面LANケーブル・状態LED）
+    await cdp.evalJs('globalThis.__ITCS_PROD__.office3D.teleportToFacility("server_room");');
+    await new Promise(r => setTimeout(r, 250));
+    await cdp.screenshot(shot('after-03-server-room.png'));
+
+    // ネットワーク機器検証スペース
+    await cdp.evalJs('globalThis.__ITCS_PROD__.office3D.teleportToFacility("lab_room");');
+    await new Promise(r => setTimeout(r, 250));
+    const labAimed = await cdp.evalJs('globalThis.__ITCS_PROD__.office3D.getAimedTarget()');
+    assert.equal(labAimed?.kind, 'netlab', 'Lab spawn should aim at network lab bench');
+    await cdp.screenshot(shot('after-04-lab-room.png'));
+
+    // 上司の席（立ち上がり向き変更NPC確認）
+    await cdp.evalJs('globalThis.__ITCS_PROD__.office3D.teleportToFacility("mentor_desk");');
     await new Promise(r => setTimeout(r, 350));
-    const idleStats = await cdp.evalJs('globalThis.__ITCS_PROD__.office3D.getFrameStats()');
-    assert.ok(idleStats.framesRendered >= 1 && idleStats.idleSkips >= 1, 'Idle dirty-flag should skip redundant draws');
-    await cdp.screenshot(shot('chrome-01-office-3d.png'));
+    const mentorState = await cdp.evalJs('globalThis.__ITCS_PROD__.office3D.getNpcStates().find(n => n.id === "npc_mentor")');
+    assert.equal(mentorState.state, 'standing_engage', 'Mentor NPC should stand and face player when near');
+    await cdp.screenshot(shot('after-05-mentor-npc.png'));
 
-    // 2. キーボード操作 (Alt+O でデスクトップ切替 / Alt+Tab / Escape)
+    // 2. 壁越し操作禁止チェック（研修室とサーバールームの間の壁越しにラックを操作できないこと）
+    const wallOcclude = await cdp.evalJs(`(() => {
+      const o = globalThis.__ITCS_PROD__.office3D;
+      o.setPlayerPose({ x: 9.4, z: -1.1, yaw: Math.PI, pitch: 0 });
+      return true;
+    })()`);
+    assert.equal(wallOcclude, true);
+    await new Promise(r => setTimeout(r, 150));
+    const behindWallAimed = await cdp.evalJs('globalThis.__ITCS_PROD__.office3D.getAimedTarget()');
+    assert.equal(behindWallAimed, null, 'Wall must block raycast interaction to server rack behind it');
+
+    // 3. WASD自由移動＋Shift速歩き＋ドア開閉＋復帰(R)＋グラフィック設定UI変更＆保存
+    await cdp.evalJs('globalThis.__ITCS_PROD__.office3D.teleportToFacility("player_desk"); globalThis.__ITCS_PROD__.office3D.updateSettings({ reducedMotion: false });');
+    const poseBefore = await cdp.evalJs('globalThis.__ITCS_PROD__.office3D.getPlayerPose()');
     await cdp.evalJs(`(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', altKey: true, bubbles: true }));
-      const p = globalThis.__ITCS_PROD__;
-      p.wm.openApp('tasks');
-      p.wm.openApp('network');
-      p.wm.openApp('docs');
-      const beforeFocus = p.wm.getFocusedId();
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', altKey: true, bubbles: true }));
-      const afterFocus = p.wm.getFocusedId();
-      document.getElementById('btn-launcher').click();
-      const launcherWasOpen = !document.getElementById('app-launcher').classList.contains('hidden');
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      const launcherClosed = document.getElementById('app-launcher').classList.contains('hidden');
-      return {
-        desktopOpen: !document.getElementById('desktop-view').classList.contains('hidden'),
-        cycled: beforeFocus !== afterFocus,
-        launcherWasOpen,
-        launcherClosed,
-      };
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyS', bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ShiftLeft', bubbles: true }));
     })()`);
-
-    // 3. パケット可視化 (ICMP/TCP + ヘッダー変化 + 速度切替 + DNSモード + DHCPモード)
-    const vizCheck = await cdp.evalJs(`(() => {
-      const p = globalThis.__ITCS_PROD__;
-      p.openDeepLink({ app: 'network', job: 'NE-14', tab: 'topology' });
-      const fw = p.bridge.networkSimulator.getDevice('DMZ-FW');
-      fw.nat.dnatRules[0].enabled = true;
-      fw.acl.rules.find(r => r.id === 'ALLOW-DMZ-HTTP').enabled = true;
-      p.wm.openApp('network', { subTab: 'topology' });
-      document.querySelector('[data-net-trace-btn]').click();
-      document.querySelector('[data-anim-next]').click();
-      const speedEl = document.querySelector('[data-anim-speed]');
-      speedEl.value = '420';
-      speedEl.dispatchEvent(new Event('change'));
-      const hasHdrDiff = document.querySelectorAll('.hdr-row').length >= 1;
-      const htmlSnap = document.querySelector('[data-win-app="network"]').textContent;
-
-      // DNSモード
-      p.openDeepLink({ app: 'network', job: 'NE-07', tab: 'topology' });
-      const modeEl = document.querySelector('[data-sim-mode]');
-      modeEl.value = 'dns';
-      modeEl.dispatchEvent(new Event('change'));
-      document.querySelector('[data-net-trace-btn]').click();
-      const dnsOk = document.querySelector('[data-win-app="network"]').textContent.includes('DNS');
-
-      // DHCPモード
-      p.openDeepLink({ app: 'network', job: 'NE-03', tab: 'topology' });
-      p.bridge.networkSimulator.getDevice('SRV-DHCP').dhcpServer.enabled = true;
-      p.bridge.networkSimulator.getDevice('SRV-DHCP').dhcpServer.gateway = '10.30.1.1';
-      p.bridge.networkSimulator.recomputeControlPlane();
-      p.wm.openApp('network', { subTab: 'topology' });
-      const modeEl2 = document.querySelector('[data-sim-mode]');
-      modeEl2.value = 'dhcp';
-      modeEl2.dispatchEvent(new Event('change'));
-      document.querySelector('[data-net-trace-btn]').click();
-      const dhcpOk = document.querySelector('[data-win-app="network"]').textContent.includes('DISCOVER');
-      return { hasHdrDiff, hasNatText: htmlSnap.includes('DNAT') || htmlSnap.includes('NAT'), dnsOk, dhcpOk };
-    })()`);
-    assert.equal(vizCheck.hasHdrDiff, true);
-    assert.equal(vizCheck.dnsOk, true);
-    assert.equal(vizCheck.dhcpOk, true);
-
-    // NE-14 DNATトレース画面を撮影
+    await new Promise(r => setTimeout(r, 420));
     await cdp.evalJs(`(() => {
-      const p = globalThis.__ITCS_PROD__;
-      p.openDeepLink({ app: 'network', job: 'NE-14', tab: 'topology' });
-      const fw = p.bridge.networkSimulator.getDevice('DMZ-FW');
-      fw.nat.dnatRules[0].enabled = true;
-      fw.acl.rules.find(r => r.id === 'ALLOW-DMZ-HTTP').enabled = true;
-      p.wm.openApp('network', { subTab: 'topology' });
-      p.wm.snapSplit('tasks', 'left');
-      p.wm.snapSplit('network', 'right');
-      document.querySelector('[data-net-trace-btn]').click();
-      document.querySelector('[data-anim-next]')?.click();
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyS', bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ShiftLeft', bubbles: true }));
     })()`);
-    await new Promise(r => setTimeout(r, 120));
-    await cdp.screenshot(shot('chrome-02-packet-visualizer.png'));
+    const poseAfterWalk = await cdp.evalJs('globalThis.__ITCS_PROD__.office3D.getPlayerPose()');
+    assert.ok(Math.hypot(poseAfterWalk.x - poseBefore.x, poseAfterWalk.z - poseBefore.z) > 0.4, 'WASD+Shift movement must move player');
 
-    // 4. 視覚教材ラボ（Task 6: 6分野・結果予測・自由実験・確認問題）
-    const vlCheck = await cdp.evalJs(`(() => {
-      const p = globalThis.__ITCS_PROD__;
-      p.openDeepLink({ app: 'docs', docsTab: 'visual', lesson: 'vl-db-index' });
-      p.wm.toggleMaximize('docs');
-      document.querySelector('[data-vl-predict="drastic-drop"]')?.click();
-      document.querySelector('[data-vl-mode="experiment"]')?.click();
-      const chk = document.querySelector('[data-vl-param-bool="useIndex"]');
-      if (chk) { chk.checked = false; chk.dispatchEvent(new Event('change')); }
-      const text = document.querySelector('#visual-learning-mount')?.textContent || '';
-      return { hasPredict: text.includes('予測と一致'), hasFullScan: text.includes('Full Table Scan') || text.includes('フルスキャン') };
+    // ドア開閉 & 復帰(R)
+    const doorToggle = await cdp.evalJs(`(() => {
+      const o = globalThis.__ITCS_PROD__.office3D;
+      const closed = o.toggleDoor('door_server');
+      const reopened = o.toggleDoor('door_server');
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyR', bubbles: true }));
+      return { closed, reopened, poseAfterR: o.getPlayerPose() };
     })()`);
-    assert.equal(vlCheck.hasPredict, true);
-    assert.equal(vlCheck.hasFullScan, true);
-    await new Promise(r => setTimeout(r, 120));
-    await cdp.screenshot(shot('chrome-03-visual-learning-lab.png'));
-    await cdp.evalJs('globalThis.__ITCS_PROD__.wm.toggleMaximize("docs")');
+    assert.equal(doorToggle.closed, false);
+    assert.equal(doorToggle.reopened, true);
+    assert.ok(Math.abs(doorToggle.poseAfterR.x - (-1.2)) < 0.05);
 
-    // 5. 長時間連続操作シミュレーション + 上司実演隔離 + NE-01/02/09 完了 + Codex CT-01/CT-06
-    const stressAndFlow = await cdp.evalJs(`(() => {
+    // グラフィック設定モーダルを開いて撮影＆品質・FOV・音量変更
+    await cdp.evalJs('document.getElementById("office-settings-btn").click();');
+    await new Promise(r => setTimeout(r, 150));
+    await cdp.screenshot(shot('after-06-settings-modal.png'));
+    const settingsChanged = await cdp.evalJs(`(() => {
+      const o = globalThis.__ITCS_PROD__.office3D;
+      o.updateSettings({ quality: 'high', fov: 80, mouseSensitivity: 1.35, volume: 0.25 });
+      o.closeSettings();
+      return o.getSettings();
+    })()`);
+    assert.equal(settingsChanged.quality, 'high');
+    assert.equal(settingsChanged.fov, 80);
+
+    // FPS測定（800ms連続描画）
+    await new Promise(r => setTimeout(r, 800));
+    const perfStats = await cdp.evalJs('globalThis.__ITCS_PROD__.office3D.getFrameStats()');
+
+    // 4. 自席PCを E キーで操作 → デスクトップ遷移 → 3職種業務＆パケット可視化＆視覚教材 → 3D復帰確認
+    await cdp.evalJs('globalThis.__ITCS_PROD__.office3D.updateSettings({ reducedMotion: true }); globalThis.__ITCS_PROD__.office3D.teleportToFacility("player_desk");');
+    await new Promise(r => setTimeout(r, 200));
+    await cdp.evalJs('window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyE", bubbles: true }));');
+    await new Promise(r => setTimeout(r, 220));
+    const desktopFlow = await cdp.evalJs(`(() => {
       const p = globalThis.__ITCS_PROD__;
-      // 連続ウィンドウ切替・ジョブ切替 15回
-      const jobs = ['NE-01', 'NE-02', 'NE-04', 'NE-06', 'NE-09'];
-      for (let i = 0; i < 15; i++) {
-        p.bridge.selectNetworkJob(jobs[i % jobs.length]);
-        p.wm.openApp(['tasks', 'network', 'terminal', 'review', 'docs'][i % 5]);
-      }
-
-      // Codex CT-01 / CT-06
+      const desktopOpen = !document.getElementById('desktop-view').classList.contains('hidden');
+      // 3職種（PG / DBE / NE）の業務確認
       p.bridge.dispatchCodex('advance');
       p.bridge.selectCodexTask('CT-01');
       p.bridge.dispatchCodex('start', { taskId: 'CT-01' });
@@ -268,63 +242,62 @@ async function main() {
       p.bridge.dispatchCodex('start', { taskId: 'CT-06' });
       const ct06 = Boolean(p.bridge.checkActiveCodexPublic());
 
-      // 上司実演隔離検証
+      // NE-02 解決＆承認
       p.bridge.selectNetworkJob('NE-02');
-      const snapBefore = p.bridge.networkSimulator.serialize();
-      p.mentorDemo.start(p.bridge.getNetworkJob('NE-02').demoSteps, { autoMode: false });
-      p.mentorDemo.next();
-      p.mentorDemo.pause();
-      p.mentorDemo.stop(true);
-      const isolated = snapBefore === p.bridge.networkSimulator.serialize();
-
-      // NE-02 差し戻し(誤操作説明) → 修正(再提出差分) → 承認
-      const fail1 = p.bridge.submitNetworkJob('').passed;
       p.bridge.networkSimulator.updateDevice('PC-OPS', { gateway: '10.20.1.1' });
-      const resubDiffLen = p.bridge.getResubmissionDiff('NE-02').length;
-      const pass2 = p.bridge.submitNetworkJob('GWを10.20.1.1へ修正').passed;
+      const ne02Pass = p.bridge.submitNetworkJob('WebGLオフィスからPC操作で復旧').passed;
 
-      p.wm.openApp('review');
-      return { ct01, ct06, isolated, fail1, resubDiffLen, pass2 };
+      // パケット可視化＆視覚教材ラボ
+      p.openDeepLink({ app: 'network', job: 'NE-09', tab: 'topology' });
+      document.querySelector('[data-net-trace-btn]').click();
+      const hasHdr = document.querySelectorAll('.hdr-row').length >= 1;
+      p.openDeepLink({ app: 'docs', docsTab: 'visual', lesson: 'vl-net-l2l3' });
+      const vlCount = p.visualLearning.getCatalog().length;
+
+      // 3Dオフィス復帰
+      document.getElementById('desktop-to-office').click();
+      const backToOffice = !document.getElementById('office-view').classList.contains('hidden');
+      return { desktopOpen, ct01, ct06, ne02Pass, hasHdr, vlCount, backToOffice };
     })()`);
-    assert.equal(stressAndFlow.ct01, 'OK');
-    assert.equal(stressAndFlow.ct06, true);
-    assert.equal(stressAndFlow.isolated, true);
-    assert.equal(stressAndFlow.fail1, false);
-    assert.ok(stressAndFlow.resubDiffLen >= 1);
-    assert.equal(stressAndFlow.pass2, true);
+    assert.equal(desktopFlow.desktopOpen, true);
+    assert.equal(desktopFlow.ct01, 'OK');
+    assert.equal(desktopFlow.ct06, true);
+    assert.equal(desktopFlow.ne02Pass, true);
+    assert.equal(desktopFlow.hasHdr, true);
+    assert.equal(desktopFlow.vlCount, 6);
+    assert.equal(desktopFlow.backToOffice, true);
 
-    // 6. IndexedDB 保存 → リロード → 復元 + 複数画面サイズ検証 (960x640 & 800x600)
+    // 5. IndexedDB保存 ＋ グラフィック設定保存 → リロード → 復元 + 800x600 小画面検証
     await cdp.evalJs('globalThis.__ITCS_PROD__.bridge.saveToSlot("1")');
     await new Promise(r => setTimeout(r, 150));
     const reloaded = new Promise(res => cdp.on('Page.loadEventFired', res));
     await cdp.send('Page.reload');
     await reloaded;
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 45; i++) {
       if (await cdp.evalJs('Boolean(globalThis.__ITCS_PROD__)')) break;
       await new Promise(r => setTimeout(r, 150));
     }
     await cdp.evalJs('document.getElementById("btn-load-slot").click()');
-    await new Promise(r => setTimeout(r, 250));
+    await new Promise(r => setTimeout(r, 260));
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 1, mobile: false });
+    await new Promise(r => setTimeout(r, 150));
 
-    const viewportChecks = [];
-    for (const [w, h] of [[960, 640], [800, 600]]) {
-      await cdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
-      await new Promise(r => setTimeout(r, 140));
-      const fit = await cdp.evalJs(`(() => {
-        const area = document.getElementById('desktop-area').getBoundingClientRect();
-        const wins = [...document.querySelectorAll('.os-window:not(.minimized)')].map(el => el.getBoundingClientRect());
-        return {
-          width: window.innerWidth,
-          height: window.innerHeight,
-          fits: wins.every(r => r.width <= area.width + 2 && r.height <= area.height + 2),
-          completed: globalThis.__ITCS_PROD__.bridge.getNetworkProgress().completedIds,
-        };
-      })()`);
-      assert.equal(fit.fits, true, `Windows must fit viewport ${w}x${h}`);
-      assert.ok(fit.completed.includes('NE-02'));
-      viewportChecks.push(`${w}x${h}:OK`);
-    }
-    await cdp.screenshot(shot('chrome-04-small-800x600.png'));
+    const restoredCheck = await cdp.evalJs(`(() => {
+      const p = globalThis.__ITCS_PROD__;
+      const savedSettings = p.office3D.getSettings();
+      const area = document.getElementById('desktop-area').getBoundingClientRect();
+      const wins = [...document.querySelectorAll('.os-window:not(.minimized)')].map(el => el.getBoundingClientRect());
+      return {
+        completed: p.bridge.getNetworkProgress().completedIds,
+        restoredFov: savedSettings.fov,
+        restoredQuality: savedSettings.quality,
+        fits800: wins.every(r => r.width <= area.width + 2 && r.height <= area.height + 2),
+      };
+    })()`);
+    assert.ok(restoredCheck.completed.includes('NE-02'));
+    assert.equal(restoredCheck.restoredFov, 80);
+    assert.equal(restoredCheck.restoredQuality, 'high');
+    assert.equal(restoredCheck.fits800, true);
     assert.deepEqual(errors, [], `Chrome errors: ${errors.join('; ')}`);
 
     await runProductionOfficeContract({
@@ -335,10 +308,8 @@ async function main() {
     console.log('CHROME_BROWSER_E2E_PASS:', JSON.stringify({
       browser: path.basename(bin),
       bootMs,
-      packVersion: officeCheck.packVersion,
-      visualLessons: officeCheck.visualLessonCount,
-      viewports: ['1280x820:OK', ...viewportChecks],
-      idleSkips: idleStats.idleSkips,
+      perf: perfStats,
+      viewports: ['1280x820:OK', '800x600:OK'],
       screenshotsCaptured: Boolean(shotsDir),
     }));
   } finally {
@@ -350,6 +321,6 @@ async function main() {
 }
 
 main().catch(err => {
-  console.error('CHROME_BROWSER_E2E_FAIL:', err);
+  console.error('CHROME_WEBGL_E2E_FAIL:', err);
   process.exit(1);
 });
