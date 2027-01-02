@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "id": "vl-net-acl-return",
+  "domain": "network",
+  "title": "ネットワーク：ACLルール順序・暗黙拒否とステートレス戻り通信",
+  "summary": "ステートレスACLで『往路だけ許可』すると、サーバーからの応答（復路）が末尾の暗黙拒否で破棄される仕組みを確認します。",
+  "initialState": {
+    "nodes": [
+      { "id": "pc", "label": "社内PC", "value": "10.0.10.10:50000", "x": 100, "y": 105, "active": true },
+      { "id": "rtr", "label": "ステートレスRTR", "value": "ACL評価 (既定:deny)", "x": 330, "y": 105 },
+      { "id": "web", "label": "DMZ Web", "value": "10.0.20.10:80", "x": 560, "y": 105 }
+    ],
+    "edges": [
+      { "from": "pc", "to": "rtr", "label": "社内LAN" },
+      { "from": "rtr", "to": "web", "label": "DMZ" }
+    ],
+    "variables": { "往路ルール": "permit dstPort=80", "復路ルール": "有効 (srcPort=80)", "暗黙ルール": "末尾 deny any" }
+  },
+  "interactiveTargets": [
+    { "id": "rtr", "label": "ステートレスルーター", "description": "セッション状態を記憶しないため、往路と復路の両方をルール表の上から順に照合します。" },
+    { "id": "web", "label": "DMZ Webサーバー", "description": "宛先ポート80で要求を受け、送信元ポート80から応答パケットを返します。" }
+  ],
+  "parameters": [
+    { "key": "returnRule", "label": "復路許可ルール (srcPort=80)", "type": "select", "default": "permit", "options": ["permit", "missing"] }
+  ],
+  "experimentRules": [
+    {
+      "paramKey": "returnRule",
+      "equals": "missing",
+      "statePatch": {
+        "nodes": [
+          { "id": "pc", "label": "社内PC (応答なし)", "value": "タイムアウト", "x": 100, "y": 105 },
+          { "id": "rtr", "label": "復路を暗黙拒否", "value": "srcPort=80 一致なし", "x": 330, "y": 105, "tone": "err" },
+          { "id": "web", "label": "DMZ Web", "value": "往路は到着・応答送出", "x": 560, "y": 105, "active": true }
+        ],
+        "variables": { "往路結果": "許可（到着済）", "復路結果": "暗黙拒否で破棄", "通信全体": "不成立" }
+      },
+      "outcomeNote": "往路はサーバーに届いても、ステートレスACLに復路許可がないため応答パケットが末尾の暗黙拒否で破棄されます。"
+    },
+    {
+      "paramKey": "returnRule",
+      "equals": "permit",
+      "statePatch": {
+        "nodes": [
+          { "id": "pc", "label": "社内PC 受信OK", "value": "HTTP応答受信", "x": 100, "y": 105, "tone": "ok" },
+          { "id": "rtr", "label": "往復とも許可", "value": "往路/復路ルール一致", "x": 330, "y": 105, "active": true },
+          { "id": "web", "label": "DMZ Web", "value": "200 OK 応答", "x": 560, "y": 105, "tone": "ok" }
+        ],
+        "variables": { "往路結果": "許可", "復路結果": "許可 (srcPort=80)", "通信全体": "往復成立" }
+      },
+      "outcomeNote": "往路（dstPort=80）と復路（srcPort=80）の両方を最小権限で許可することで往復通信が成立します。"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "title": "1. 往路：PC → Web (dstPort=80) は往路ルールで許可",
+      "caption": "ルール表を上から照合し、往路許可ルール（dstPort=80）に一致してDMZ Webへ通過します。",
+      "focusTargetId": "rtr",
+      "statePatch": {
+        "edges": [
+          { "from": "pc", "to": "rtr", "label": "TCP 50000→80", "active": true },
+          { "from": "rtr", "to": "web", "label": "往路許可", "active": true }
+        ],
+        "variables": { "評価方向": "往路 (PC→Web)", "一致ルール": "OUT-WEB-80 (permit)", "判定": "通過" }
+      }
+    },
+    {
+      "id": "s2",
+      "title": "2. 復路：Web → PC (srcPort=80) も独立して照合される",
+      "caption": "ステートレスACLは応答を自動許可しません。送信元ポート80の復路ルールが一致して初めてPCへ戻ります。",
+      "focusTargetId": "pc",
+      "statePatch": {
+        "nodes": [
+          { "id": "pc", "label": "社内PC 受信OK", "value": "往復完了", "x": 100, "y": 105, "tone": "ok" },
+          { "id": "rtr", "label": "ステートレスRTR", "value": "RET-WEB-80一致", "x": 330, "y": 105 },
+          { "id": "web", "label": "DMZ Web", "value": "応答送出済", "x": 560, "y": 105 }
+        ],
+        "edges": [
+          { "from": "pc", "to": "rtr", "label": "復路許可", "active": true },
+          { "from": "rtr", "to": "web", "label": "TCP 80→50000", "active": true }
+        ],
+        "variables": { "評価方向": "復路 (Web→PC)", "一致ルール": "RET-WEB-80 (permit)", "判定": "通過" }
+      }
+    }
+  ],
+  "prediction": {
+    "prompt": "ステートレスACLで PC → Web (TCP/80) の往路だけを許可し、復路ルールを入れ忘れるとどうなりますか？",
+    "options": [
+      { "id": "drop-return", "label": "往路はWebに届くが、Webからの応答が暗黙拒否で破棄され通信が成立しない" },
+      { "id": "auto-allow", "label": "往路が許可されていれば復路も必ず自動許可される" }
+    ],
+    "correctOptionId": "drop-return",
+    "explanation": "戻りを自動許可するのはステートフルFWの動作です。ステートレスACLは復路ルールも明示する必要があります。"
+  },
+  "checkQuestions": [
+    {
+      "id": "q1",
+      "prompt": "ACLの先頭に `deny TCP any 10.0.30.10/32 5432`、2番目に `permit TCP any any any` がある場合、10.0.30.10:5432 への通信はどう判定されますか？",
+      "options": [
+        { "id": "first-match", "label": "1番目のdenyが先に一致するため破棄される（First Match）" },
+        { "id": "last-match", "label": "2番目のpermitで上書きされて許可される" }
+      ],
+      "correctOptionId": "first-match",
+      "explanation": "ACLは上から順に評価され、最初に一致したルールで確定します（First Match）。"
+    }
+  ]
+}

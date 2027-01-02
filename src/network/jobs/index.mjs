@@ -20,6 +20,37 @@ export const ALL_NETWORK_CATALOG = [
 
 const OVERLAY_TEXT_FIELDS = ['title', 'summary', 'simplificationDisclosure'];
 const OVERLAY_ARRAY_FIELDS = ['hints', 'guidedSteps', 'demoSteps', 'techTags'];
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export function validateGeminiNetworkCurriculum(externalData) {
+  const errors = [];
+  const entries = Array.isArray(externalData)
+    ? externalData
+    : (externalData && typeof externalData === 'object' ? Object.entries(externalData).map(([id, v]) => ({ id, ...(v || {}) })) : null);
+  if (!entries) return { valid: false, errors: ['教材データは配列またはIDマップである必要があります'] };
+  const knownIds = new Set(ALL_NETWORK_CATALOG.map(j => j.id));
+  for (const item of entries) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      errors.push('各教材エントリはオブジェクトである必要があります');
+      continue;
+    }
+    if (typeof item.id !== 'string' || FORBIDDEN_KEYS.has(item.id) || !knownIds.has(item.id)) {
+      errors.push(`未知または不正な業務ID: ${String(item.id)}`);
+      continue;
+    }
+    for (const key of OVERLAY_TEXT_FIELDS) {
+      if (item[key] !== undefined && (typeof item[key] !== 'string' || !item[key].trim())) {
+        errors.push(`${item.id}.${key} は空でない文字列である必要があります`);
+      }
+    }
+    for (const key of OVERLAY_ARRAY_FIELDS) {
+      if (item[key] !== undefined && !Array.isArray(item[key])) {
+        errors.push(`${item.id}.${key} は配列である必要があります`);
+      }
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
 
 /**
  * Geminiの正式教材データ（配列またはIDマップ）を既存の業務ID・評価器を壊さず安全に適用する。
@@ -29,11 +60,11 @@ export function applyGeminiNetworkCurriculum(externalData, baseCatalog = ALL_NET
   const byId = new Map();
   if (Array.isArray(externalData)) {
     for (const item of externalData) {
-      if (item && typeof item === 'object' && typeof item.id === 'string') byId.set(item.id, item);
+      if (item && typeof item === 'object' && typeof item.id === 'string' && !FORBIDDEN_KEYS.has(item.id)) byId.set(item.id, item);
     }
   } else if (externalData && typeof externalData === 'object') {
     for (const [id, item] of Object.entries(externalData)) {
-      if (item && typeof item === 'object') byId.set(id, item);
+      if (item && typeof item === 'object' && !FORBIDDEN_KEYS.has(id)) byId.set(id, item);
     }
   }
   return baseCatalog.map(job => {
