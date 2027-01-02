@@ -1,4 +1,24 @@
 // Data-only exercises. The learner selects a finite operation with fixed input fixtures.
+function sendRequests(requests, retryable) {
+  let writes = 0;
+  let retries = 0;
+  for (const { statuses: [first, second] } of requests) {
+    const failed = first < 200 || first >= 300;
+    const retry = second !== undefined && (retryable ? retryable.includes(first) : failed);
+    if (retry) retries++;
+    const status = retry ? second : first;
+    if (status >= 200 && status < 300) writes++;
+  }
+  return { writes, retries };
+}
+
+// The stock check in the faulty rules compares with the stock that was read first.
+function sellStock(input, accepts) {
+  const accepted = input.updates.map(accepts);
+  const sold = input.updates.filter((_, index) => accepted[index]);
+  return { stock: sold.reduce((stock, change) => stock - change.quantity, input.stock), version: input.version + sold.length, accepted };
+}
+
 const operations = {
   'check-dev-setup': input => Object.keys(input.required)
     .filter(name => input.installed[name] !== input.required[name]).sort(),
@@ -73,6 +93,57 @@ const operations = {
       const entry = entries.get(request.key);
       if (entry && request.time < entry.expiresAt) hits++;
       else entries.set(request.key, { expiresAt: request.time + input.ttl });
+    }
+    return { hits, misses: input.requests.length - hits };
+  },
+  // よくある誤った直し方。公開ケースには合うものもあるが、仕様のどこかを満たさない。
+  'list-missing-tools': input => Object.keys(input.required).filter(name => !Object.hasOwn(input.installed, name)).sort(),
+  'check-major-version': input => Object.keys(input.required)
+    .filter(name => input.installed[name]?.split('.')[0] !== input.required[name].split('.')[0]).sort(),
+  'find-loose-mismatches': input => input.cases.filter(test => String(test.actual) !== String(test.expected)).map(test => test.id),
+  'find-falsy-results': input => input.cases.filter(test => !test.actual).map(test => test.id),
+  'validate-csv-quantity-only': input => input.rows.flatMap(({ quantity }, index) =>
+    /^\d+$/.test(quantity) && Number(quantity) > 0 ? [] : [index + 2]),
+  'validate-csv-loose-number': input => input.rows.flatMap(({ sku, quantity }, index) =>
+    sku.trim() && Number(quantity) > 0 ? [] : [index + 2]),
+  'utc-date': input => input.iso.slice(0, 10),
+  'business-date-hours': input => {
+    const timestamp = Date.parse(input.iso);
+    return Number.isFinite(timestamp)
+      ? new Date(timestamp + Math.trunc(input.offsetMinutes / 60) * 3600000).toISOString().slice(0, 10)
+      : null;
+  },
+  'prefer-ours': input => ({ merged: { ...input.ours }, conflicts: [] }),
+  'prefer-theirs': input => ({ merged: { ...input.theirs }, conflicts: [] }),
+  'retry-without-key': input => sendRequests(input.requests, [429, 503]),
+  'retry-all-errors': input => sendRequests(input.requests.filter((request, index, all) =>
+    request.key && all.findIndex(item => item.key === request.key) === index), null),
+  'lookup-per-order': input => ({ queries: 1 + input.orders.length,
+    names: input.orders.map(order => input.customers.find(customer => customer.id === order.customerId)?.name ?? null) }),
+  'inner-join-orders': input => ({ queries: input.orders.length ? 2 : 1,
+    names: input.orders.flatMap(order => input.customers.filter(customer => customer.id === order.customerId).map(customer => customer.name)) }),
+  'check-stock-only': input => sellStock(input, change => change.quantity > 0 && change.quantity <= input.stock),
+  'overwrite-stock': input => sellStock(input, () => true),
+  'trust-decoded-claims': input => input.expiresAt <= input.now ? 401 : input.scopes.includes(input.requiredScope) ? 200 : 403,
+  'authenticate-only': input => !input.signatureVerified || input.issuer !== input.expectedIssuer ||
+    input.audience !== input.expectedAudience || input.expiresAt <= input.now ? 401 : 200,
+  'refactor-all-lines': input => input.lines.reduce((total, line) => total + line.quantity * line.unitPrice, 0),
+  'refactor-unit-prices': input => input.lines.reduce((total, line) => total + (line.cancelled ? 0 : line.unitPrice), 0),
+  'diagnose-highest-only': input => {
+    const highest = Math.max(...input.samples.map(sample => sample.usedMiB));
+    return input.samples.filter(sample => sample.usedMiB === highest).map(sample => sample.worker);
+  },
+  'diagnose-over-limit': input => input.samples.filter(sample => sample.usedMiB > input.limitMiB).map(sample => sample.worker),
+  'cache-forever': input => {
+    const hits = input.requests.length - new Set(input.requests.map(request => request.key)).size;
+    return { hits, misses: input.requests.length - hits };
+  },
+  'cache-extend-on-hit': input => {
+    const entries = new Map();
+    let hits = 0;
+    for (const request of input.requests) {
+      if (request.time < entries.get(request.key)) hits++;
+      entries.set(request.key, request.time + input.ttl);
     }
     return { hits, misses: input.requests.length - hits };
   },
