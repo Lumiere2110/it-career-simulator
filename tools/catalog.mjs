@@ -2,6 +2,7 @@
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { buildCatalog } from '../test/support/catalog.mjs';
+import { withOrders } from '../src/core/continuous.mjs';
 import { createGame, missingPrerequisites } from '../src/core/game.mjs';
 import { stageOf } from '../src/core/practical-curriculum.mjs';
 
@@ -20,11 +21,14 @@ export async function catalogText() {
   const catalog = await buildCatalog();
   const pack = catalog.practical;
   const state = createGame({ mode: 'player', pack: catalog });
-  const rows = pack.tasks.filter(task => !task.id.startsWith('TR-')).map(task => {
-    const [status, tool, product, check] = kind(task, pack);
+  // 継続業務は、番号 1 の業務で代表する。前の版の継続業務は、前のセーブでだけ使うので載せない。
+  const orders = pack.continuous.templates.map(({ id }) => pack.continuous.find(id, 1));
+  const all = withOrders(pack, orders);
+  const rows = all.tasks.filter(task => !/^TR-|-NEXT-|^GEN-/.test(task.id)).map(task => ({ ...task, id: task.continuous ?? task.id, key: task.id })).map(({ key, ...task }) => {
+    const [status, tool, product, check] = kind({ id: key }, all);
     const from = missingPrerequisites(state, task).filter(id => !id.startsWith('TR-'));
     return { id: task.id, state: status, cells: [task.id, task.title, ROLES[task.role] ?? '共通', task.phase === 'common' ? '共通研修' : task.phase === 'specialty' ? '専門研修' : stageOf(task.id) ?? (task.projectId ? '連携' : '継続'),
-      from.join('、') || '—', tool, product, check, pack.practice.has(task.id) ? '実演あり' : pack.study.has(task.id) ? '導入あり' : 'ヒントのみ', status] };
+      task.continuous ? '基本業務 15 件' : from.join('、') || '—', tool, product, check, pack.practice.has(task.id) ? '実演あり' : all.study.has(key) ? '導入あり' : 'ヒントのみ', status] };
   });
   const count = (pattern, state) => rows.filter(row => pattern.test(row.id) && row.state.startsWith(state)).length;
   const line = (name, pattern, all) => `| ${name} | ${all} | ${count(pattern, '実操作')} | ${count(pattern, '選択式')} | ${count(pattern, '簡易')} | ${Math.max(0, all - rows.filter(row => pattern.test(row.id)).length)} |`;

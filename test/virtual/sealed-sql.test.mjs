@@ -31,7 +31,7 @@ test('終わらない SQL、膨らむ値、外への操作、決めていない�
     ['WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT max(x) FROM n', 'FORBIDDEN_SQL'],
     ['WITH n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT max(x) FROM n', 'FORBIDDEN_SQL'],
     ["ATTACH 'x' AS y", 'FORBIDDEN_SQL'], ['PRAGMA writable_schema = ON', 'FORBIDDEN_SQL'], ['PRAGMA max_page_count = 999999', 'FORBIDDEN_SQL'],
-    ["SELECT load_extension('x')", 'FORBIDDEN_SQL'], ['SELECT randomblob(9)', 'FORBIDDEN_SQL'], ["SELECT printf('%9999d', 1)", 'LIMIT_EXCEEDED', 'MEMORY_LIMIT'], ['SELECT hex(1)', 'FORBIDDEN_SQL'], ["SELECT sqlite_rename_table('a','b','c','d','e','f',1)", 'FORBIDDEN_SQL', 'SQL_ERROR', 'UNKNOWN_FUNCTION'], ["SELECT 'a' GLOB '[a-z]'", 'SQL_ERROR', 'FORBIDDEN_SQL'],
+    ["SELECT load_extension('x')", 'FORBIDDEN_SQL'], ['SELECT randomblob(9)', 'FORBIDDEN_SQL'], ["SELECT printf('%9999d', 1)", 'LIMIT_EXCEEDED', 'MEMORY_LIMIT'], ['SELECT hex(1)', 'FORBIDDEN_SQL'], ["SELECT sqlite_rename_table('a','b','c','d','e','f',1)", 'FORBIDDEN_SQL', 'SQL_ERROR', 'UNKNOWN_FUNCTION'], ["SELECT 'a' GLOB zeroblob(9)", 'SQL_ERROR', 'FORBIDDEN_SQL'],
     ['SELECT * FROM pragma_table_info(\'t\')', 'FORBIDDEN_SQL'], ['SELECT value FROM json_each(\'[1]\')', 'FORBIDDEN_SQL', 'UNKNOWN_TABLE'],
     [`SELECT ${big} || ${big} || ${big}`, 'LIMIT_EXCEEDED'],
     ['INSERT INTO t (name) SELECT a.name FROM ' + Array.from('abcdefghijklmnop', x => 't ' + x).join(', '), 'TIME_LIMIT', 'LIMIT_EXCEEDED'],
@@ -78,8 +78,8 @@ test('LIKE と GLOB は、標準と同じ結果になる', () => {
     const [pattern, value] = [word('aAb%_%あ'), word('aAbBあ_')];
     assert.equal(likeMatch(pattern, value), plain.execute('SELECT ? LIKE ?', [value, pattern]).results[0].rows[0][0], `${value} LIKE ${pattern}`);
   }
-  for (let i = 0; i < 1000; i += 1) {
-    const [pattern, value] = [word('aAb*?*あ'), word('aAbBあ')];
+  for (let i = 0; i < 6000; i += 1) {
+    const [pattern, value] = i < 1000 ? [word('aAb*?*あ'), word('aAbBあ')] : [word('ac*[]^-[]あ'), word('abcd]^-あ')];
     assert.equal(globMatch(pattern, value), plain.execute('SELECT ? GLOB ?', [value, pattern]).results[0].rows[0][0], `${value} GLOB ${pattern}`);
   }
   assert.equal(likeMatch(null, 'a'), null);

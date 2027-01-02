@@ -1,4 +1,4 @@
-// 使い方: node src/virtual/tools/browser-check/game.mjs "<ブラウザーの実行ファイル>" [all | start | database | programmer | network]
+// 使い方: node src/virtual/tools/browser-check/game.mjs "<ブラウザーの実行ファイル>" [all | start | database | programmer | network | saves]
 // 部分を分けると、同時に動かせる。start 以外は、共通研修を終えた保存データから始める。
 // ゲーム本体の画面で、新規ゲームから CT-01〜08 を順番に合格まで進める。操作は game-screen.mjs にある。
 // 配信は本物の serve.mjs を使い、配信の許可リストと CSP もそのまま確かめる。足すのは、操作用のスクリプトと結果の受け取りだけ。

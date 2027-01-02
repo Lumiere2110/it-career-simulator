@@ -425,6 +425,28 @@ const joint = (suffix, slot, work) => ['PJ-01', 'PJ-02', 'PJ-03'].flatMap(projec
   await says('社内メール', /業務仕様書.*営業/);
   await save();
 }], ...work(`${project}-${suffix}`)]);
+// 継続業務。番号を書いて受け、差し戻し、直し、承認、片付けまで進める。
+const ordered = (template, slot, work) => {
+  const id = `${template}@37`;
+  return [[`${id}: 継続業務を、番号を指定して受ける`, async () => {
+    await load(slot);
+    const scope = await app('業務管理');
+    type('業務の番号（空欄なら自動）', '37', scope);
+    await press(`${template} ${answers.titles[template]}`, scope);
+    await until(() => /番号 37/.test(status()), () => '受けられません: ' + status());
+    expectText(document.querySelector('#desktop-task-badge').textContent, id);
+    await save();
+  }], ...work(id)];
+};
+const closed = (template, slot) => [`${template}@37: 承認された継続業務を片付けると、一覧から消える`, async () => {
+  await load(slot);
+  const scope = await app('業務管理');
+  reach(scope.querySelector('.orders summary'), '片付ける').click();
+  await press(`${template}@37・承認済み を片付ける`, scope);
+  await press(`${template}@37・承認済み の作業の記録と提出物を消す`, scope);
+  await until(() => !scope.innerText.includes(`${template}@37`), () => '片付きません');
+  await save();
+}];
 const graduation = [...programmed('CT-09'), ...reported('CT-10')];
 const career = [
   ['配属: DB エンジニアを選び、専門研修に合格して、実務へ進む', async () => {
@@ -449,6 +471,8 @@ const career = [
   }],
   ...DBE.flatMap(id => queried(id)),
   ...joint('DB', '1', id => queried(id)),
+  ...['06', '07', '13'].flatMap(number => ordered(`CONT-DBE-${number}`, '1', id => queried(id))),
+  closed('CONT-DBE-06', '1'),
 ];
 
 // 自主練習。業務の記録と保存データには、何も残らない。
@@ -738,14 +762,68 @@ const START = [
   ...teamwork('技術検証モード', '2', () => newGame('技術検証を開始', '2')),
   ...graduation,
 ];
-const PROGRAMMER = other('programmer', 'プログラマー', [...reported('PG-D01', '2'), ...programmed('PG-S01', '2')], id => programmed(id, '2'), 'PG', 'PG');
-const NETWORK = other('network', 'ネットワークエンジニア', [...reported('NE-D01', '2'), ...reported('NE-S01', '2')], id => networked(id, '2'), 'NE', 'NET');
+const PROGRAMMER = [...other('programmer', 'プログラマー', [...reported('PG-D01', '2'), ...programmed('PG-S01', '2')], id => programmed(id, '2'), 'PG', 'PG'), ...['03', '09', '13'].flatMap(number => ordered(`CONT-PG-${number}`, '2', id => programmed(id, '2'))), closed('CONT-PG-03', '2')];
+const NETWORK = [...other('network', 'ネットワークエンジニア', [...reported('NE-D01', '2'), ...reported('NE-S01', '2')], id => networked(id, '2'), 'NE', 'NET'), ...['05', '09', '15'].flatMap(number => ordered(`CONT-NE-${number}`, '2', id => networked(id, '2'))), closed('CONT-NE-05', '2')];
+// 保存の置き場所を直接書き換える。壊れた保存と、前の版の保存を作るためだけに使う。
+const stored = (mode, work) => new Promise((resolve, reject) => {
+  const open = indexedDB.open('it-career-simulator', 1);
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const transaction = open.result.transaction('slots', mode);
+    const request = work(transaction.objectStore('slots'));
+    transaction.oncomplete = () => { open.result.close(); resolve(request.result); };
+    transaction.onerror = () => reject(transaction.error);
+  };
+});
+const SAVES = [
+  ['準備: 前の公開版のセーブを、スロット1に置く', () => stored('readwrite', slots => slots.put(seeded, '1'))],
+  ['前の版のセーブを開き、新しい教材に切り替えて、業務を続けられる', async () => {
+    await load('1');
+    const scope = await app('業務管理');
+    await openTask('DBE-01', '承認済み');
+    await openTask('DBE-03', '要修正');
+    await press('新しい教材に切り替える', scope);
+    await until(() => /切り替えました/.test(status()), () => '切り替わりません: ' + status());
+    await openTask('DBE-01', '承認済み');
+    await openTask('DBE-03', '未着手');
+    await press('開始', windowOf('業務管理'));
+    await writeSql('DBE-03', answers.sql['DBE-03'].right);
+    await save();
+  }],
+  ['切り替え前の控えを読み込むと、元の教材と途中の作業に戻る', async () => {
+    if (await stored('readonly', slots => slots.get('before:1')) === undefined) throw new Error('控えがありません');
+    await load('1');
+    const scope = await app('業務管理');
+    reach([...scope.querySelectorAll('summary')].find(item => item.textContent === 'ほかの保存と読み込み'), 'ほかの保存').click();
+    await press('スロット 1 の、切り替え前の控えを読み込む', scope);
+    await until(() => /切り替え前の控えを読み込みました/.test(status()), () => '読み込めません: ' + status());
+    await openTask('DBE-03', '要修正');
+    await until(() => named('新しい教材に切り替える', windowOf('業務管理')).length, () => '元の教材に戻りません');
+  }],
+  ['壊れた保存は、消さずに知らせ、1つ前の保存から戻せる', async () => {
+    await load('1');
+    await save();
+    const good = await stored('readonly', slots => slots.get('1'));
+    await stored('readwrite', slots => slots.put(good, 'previous:1'));
+    const broken = good.slice(0, 500);
+    await stored('readwrite', slots => slots.put(broken, '1'));
+    const scope = await app('業務管理');
+    await press('読み込む', scope);
+    await until(() => /壊れているか/.test(status()), () => '知らせが出ません: ' + status());
+    if (await stored('readonly', slots => slots.get('1')) !== broken) throw new Error('元のデータが変わりました');
+    reach([...scope.querySelectorAll('summary')].find(item => item.textContent === 'ほかの保存と読み込み'), 'ほかの保存').click();
+    await press('スロット 1 の、1つ前の保存を読み込む', scope);
+    await until(() => /1つ前の保存を読み込みました/.test(status()), () => '戻せません: ' + status());
+    await openTask('DBE-01', '承認済み');
+  }],
+];
 const STAGES = {
   all: [...START, ...career, ...practiceStages, ...PROGRAMMER, ...NETWORK],
   start: START,
   database: [seed('1'), ['準備: 技術検証のセーブを作る', async () => { await newGame('技術検証を開始', '2'); await save(); }], ...career, ...practiceStages],
   programmer: [seed('3'), ...PROGRAMMER],
   network: [seed('3'), ...NETWORK],
+  saves: SAVES,
 }[part];
 
 const [name, stage] = STAGES[progress.at];

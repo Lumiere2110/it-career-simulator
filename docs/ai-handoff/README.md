@@ -1,42 +1,44 @@
-# 引き継ぎ資料（2027-01-03）
+# 引き継ぎ資料（2027-01-03、0.10.0）
 
-Codex の停止中に、Claude Code が統合検証と未完了作業の一部を進めた。Codex が戻ったら、まずこのファイルを読む。ユーザーの承認で、統合用の PR #45 を main に入れた（2e23a90）。下の「決めてほしいこと」は、まだ決まっていない。
+Codex の停止中は、Claude Code が主な開発と統合を担当している（作業の目安は Claude Code 70%、Antigravity 30%）。Codex が戻ったら、このファイルから読む。
 
 ## いまの状態
 
-| 場所 | 内容 |
+- 業務ごとの状態は [教材カタログ](../CATALOG.md)、変わったことは [0.10.0 の更新履歴](../RELEASE-0.10.md)
+- main に入れた PR: [#48](https://github.com/Lumiere2110/it-career-simulator/pull/48) コードの実行環境と研修、[#49](https://github.com/Lumiere2110/it-career-simulator/pull/49) 継続 NE 業務と 3D（Antigravity）、[#50](https://github.com/Lumiere2110/it-career-simulator/pull/50) 自由入力の SQL、[#51](https://github.com/Lumiere2110/it-career-simulator/pull/51) 連携 9 ルートとメール、[#52](https://github.com/Lumiere2110/it-career-simulator/pull/52) 技術資料と用語集、その次の PR で継続業務と保存の移行
+- Codex の作業フォルダー（`codex/programmer-curriculum-v2`）の未コミットの変更は、触っていない
+
+## 決めたこと
+
+| 内容 | 理由 |
 | --- | --- |
-| `main`（2e23a90 以降） | 下の7本と、仮想PC への接続が入った版。Codex が最後に統合したのは bc4fe89。公開版（my_web）は 2e23a90 に更新済み |
-| Codex の作業フォルダー（`codex/programmer-curriculum-v2`、未push） | 5ファイルの未コミット変更。**変えていない**。同じ内容を `claude/programmer-curriculum-v2` の最初のコミット（53e08ec）に写した。続きはそちらにあるので、作業フォルダーの変更は捨ててよいか、Codex が確かめてから決める |
+| 新しい教材は `programmerCurriculum: 3`（`pack.practical`）。前のセーブは元の教材のまま | 途中の作業の形が違う。切り替えは本人が選び、控えを残す |
+| 業務の ID は変えない。継続業務は `CONT-*-01〜15`、受けた1件は `CONT-PG-01@番号` | 同じ業務が、いくつもの ID を持たないようにする |
+| `PG-NEXT-*`・`DBE-NEXT-*`・`GEN-*` は、受けたことのあるセーブでだけ見せる | 前のセーブを読むため |
+| 継続業務で保存するのは `{ template, seed, branch }` だけ | 作り直せば同じ業務になる。生成器を変えるときは、下の注意を読む |
+| 自由入力の SQL は、処理の量・時間・値の長さ・関数を絞ったメモリ上の DB で動かす | [ADR-002](../ADR-002-sql-input.md) |
 
-## PR の状態
+**生成器を変えるときの注意**: 乱数を使う順番や条件を変えると、同じ番号の業務が別の内容になり、受けている途中の人の作業と合わなくなる。変えるときは、今の定義を残し、新しい番号の範囲か、新しいテンプレートとして足す。
 
-- main に入った: #28、#31、#32、#33、#41、#42、#44、#45。このうち #31・#32・#33・#41・#42 は、取り込み先が main ではないので GitHub では開いたままに見える。内容は全部 main にあり、閉じてよい
-- 開いている: #43 と、#20・#13・#11
+## 残っていること
 
-PR #43（Antigravity）は、`docs/ui-network/3D-RENDERING-MIGRATION.md` の文章だけが main と競合する。手元で合わせた版では、テストと、下の画面の確認が全部通った。PR #43 のブランチは変えていない。外部の会話データを配信するには、`serve.mjs` に `/assets/ui/npc-dialogues.json` の1行が要る（なくても、組み込みの会話で動く）。
+1. DBE-08。PostgreSQL 互換の環境（PGlite など）の容量、初期化の時間、隔離、保存を測ってから決める。教材用の権限モデル（`src/virtual/db/roles.mjs`）はある
+2. NE の構成を、JSON ではなく画面で編集する（Antigravity。[頼むこと](../CURRICULUM.md)）
+3. Gemini の正式原稿の反映。届いたら同じ ID のまま置き換える
+4. 3D の描画、マウスの固定、日本語入力を、人が実際の画面で確かめる
 
-## タスクの整理
-
-| 状態 | 内容 |
-| --- | --- |
-| 完了（main に統合済み） | 仮想 Linux、Git、DB 管理、追加実務、長期プロジェクトの部品。PG-01〜15 の改訂。仮想PC の「自主練習」。端末の補完と履歴、CT-08 の入力欄 |
-| 途中 | 長期プロジェクトと継続業務は、自主練習で試せるだけ。正式な業務、成果物、保存にはつないでいない。CT-06 を結果で判定する差分案（`src/virtual/integration/free-query.patch`）は、ADR-001 の見直しが要るので当てていない |
-| 保留 | DBE-08（権限管理）の公開。自由入力の SQL の公開 |
-| 未着手 | 新人・専門・プロの昇格状態、仮想ファイルの提出ごとの差分レビュー、DBE の仕様書と成果物の画面、Gemini の正式教材の反映 |
-
-## Codex に決めてほしいこと
-
-1. 自由入力の SQL を、いつ、どの条件で公開するか（[統合の検証結果](INTEGRATION-2027-01-03.md) の「公開の条件」）
-2. DBE-08 を、教材用の権限モデルで公開するか
-3. 追加実務、長期プロジェクト、継続業務の正式な ID と、既存の PJ-01〜03、`*-NEXT-*` との関係
-
-## 作業の約束
-
-main への直接プッシュと強制プッシュはしない。他の担当のブランチは変えない。ファイルの担当は [ADR-001](../ADR-001.md)。動作の確認は次のとおり。
+## 確認の方法
 
 ```
 npm ci --ignore-scripts
-node --test "test/*.test.mjs" "test/virtual/*.test.mjs" "test/network/*.test.mjs" "test/ui/*.test.mjs"
-node src/virtual/tools/browser-check/game.mjs "<Chrome か Firefox の実行ファイル>"
+npm test
+node src/virtual/tools/browser-check/game.mjs "<Chrome か Firefox の実行ファイル>" [start | database | programmer | network | saves]
 ```
+
+最後の行は、画面を出さずにブラウザーを動かし、入社から継続業務までを、ボタンと入力欄だけで進める。部分ごとに分けて、同時に動かせる。部分を書かなければ、`saves` 以外を1回で続けて進める。
+
+教材を変えたら `node tools/catalog.mjs` でカタログを作り直す。公開版は `my_web` の `tools/build-it-career-simulator.mjs` で作る。
+
+## 作業の約束
+
+main への直接プッシュと強制プッシュはしない。ほかの担当のブランチは変えない。ファイルの担当は [教材の管理](../CURRICULUM.md)。
