@@ -7,13 +7,14 @@
   <link rel="stylesheet" href="/assets/ui/desktop-ui.css">
   <link rel="stylesheet" href="/assets/ui/career-office.css">
   <link rel="stylesheet" href="/assets/ui/visual-learning.css">
+  <link rel="stylesheet" href="/assets/ui/workbench.css">
 </head>
 <body>
   <section id="title-view">
     <div class="title-card">
       <header class="title-head">
         <h1>IT Career Simulator</h1>
-        <p>試験版 0.8.2</p>
+        <p>試験版 0.9.0</p>
       </header>
       <div id="title-game"></div>
     </div>
@@ -27,6 +28,7 @@
         <button type="button" class="btn btn-primary" id="office-open-pc">PC画面へ</button>
       </div>
     </header>
+    <div class="office-guide hidden" id="office-guide"></div>
     <p class="hidden" id="office-fallback" role="status">3Dオフィスを表示できません。PC画面から研修と業務を続けられます。</p>
     <div class="office-stage" id="office-stage">
       <canvas id="office-canvas" tabindex="0" aria-label="3Dオフィス。下の施設ボタンでも移動できます。"></canvas>

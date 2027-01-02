@@ -1,0 +1,112 @@
+// 新しいゲームで使う教材（programmerCurriculum: 3）。業務の ID は変えず、中身だけを実際に操作する形にする。
+// 前の版（1・2）のセーブは、そのときの教材のまま続けられる。
+import { CODE_LESSONS } from '../programmer/code/lessons.mjs';
+import { createCodeWorkspace } from '../programmer/code/workspace.mjs';
+import { STUDY, TOUR } from '../content/study.mjs';
+import { createReportForm } from './report-form.mjs';
+import { createCodePractice, createStepPractice } from './step-practice.mjs';
+
+const careerOnly = { tracks: ['career'] };
+const hints = list => list.map((text, i) => ({ mode: i === list.length - 1 ? 'independent' : 'pair', text }));
+
+// 前からある研修（lesson.mjs）の実演を、全部の場面として取り出す。
+export function withFrames(lesson) {
+  if (lesson.frames) return lesson;
+  return {
+    ...lesson,
+    async frames() {
+      const frames = [];
+      let state = lesson.create();
+      while (lesson.view(state).stage === 'demo') {
+        const result = await lesson.act(state, { type: 'next' });
+        if (result.code !== 'OK') break;
+        const shown = result.events.find(event => event.type === 'demo');
+        frames.push({ text: result.events[0].text, command: shown?.line ?? null, output: shown ? shown.output : null, file: shown?.operate ?? null });
+        state = result.state;
+      }
+      return frames;
+    },
+  };
+}
+
+function networkEnvironment(pack, id) {
+  const job = pack.networkJobs.get(id);
+  const start = pack.tasks.find(task => task.id === id).starter;
+  return {
+    start,
+    set(text, changes) {
+      const config = JSON.parse(text);
+      for (const [device, change] of Object.entries(changes)) {
+        const target = config.devices[device];
+        if (change.rule) target.acl.rules.find(rule => rule.id === change.rule).enabled = change.enabled;
+        else Object.assign(target, change);
+      }
+      return JSON.stringify(config);
+    },
+    command(text, line) {
+      const result = job.command(text, line);
+      return result.stdout ?? (result.code === 'OK' ? '' : `このコマンドは、ここでは使えません（${result.code}）。使えるコマンドは help で見られます。`);
+    },
+  };
+}
+
+export function addPracticalCurriculum(pack) {
+  const from = pack.programmerRevision ?? pack;
+  const workspace = new Map(from.workspace);
+  const practice = new Map([...from.practice].map(([id, lesson]) => [id, withFrames(lesson)]));
+  const study = new Map();
+  const forms = new Map();
+  const code = new Map();
+  const cases = { ...from.cases };
+  const changed = new Map();
+  for (const lesson of CODE_LESSONS) {
+    const app = createCodeWorkspace(lesson);
+    workspace.set(lesson.id, app);
+    practice.set(lesson.id, createCodePractice(lesson));
+    code.set(lesson.id, { spec: lesson, app });
+    delete cases[lesson.id];
+    changed.set(lesson.id, {
+      title: lesson.title, instructions: lesson.instructions, starter: '', evaluator: 'programmer.code', allowedOperations: undefined,
+      guidance: hints(lesson.hints), dialogue: [],
+    });
+  }
+  const tasks = [];
+  for (const task of from.tasks) {
+    const change = changed.get(task.id);
+    const lesson = STUDY[task.id];
+    let next = change ? { ...task, ...change } : task;
+    if (lesson?.form) {
+      forms.set(task.id, createReportForm({ fields: lesson.form }));
+      delete cases[task.id];
+      next = { ...task, title: lesson.title ?? task.title, instructions: lesson.instructions, starter: '{}', evaluator: 'report.form', allowedOperations: undefined, guidance: hints(lesson.guidance), dialogue: [] };
+    }
+    // 部門別研修は、専門研修の前に置く。
+    if (/^(PG|NE|DBE)-S01$/.test(task.id)) {
+      const id = task.id.replace('S01', 'D01');
+      const first = STUDY[id];
+      forms.set(id, createReportForm({ fields: first.form }));
+      tasks.push({ id, title: first.title, role: first.role, phase: 'specialty', ...careerOnly, prerequisites: [], instructions: first.instructions, starter: '{}', evaluator: 'report.form', guidance: hints(first.guidance), dialogue: [] });
+      next = { ...next, prerequisites: [id] };
+    }
+    tasks.push(next);
+  }
+  // 基本業務は番号の順に並べる。ほかの業務の位置は変えない。
+  for (const pattern of [/^CT-\d\d$/, /^(?:PG|NE|DBE)-\d\d$/]) {
+    const numbered = tasks.filter(task => pattern.test(task.id)).sort((a, b) => a.id < b.id ? -1 : 1);
+    tasks.forEach((task, i) => { if (pattern.test(task.id)) tasks[i] = numbered.shift(); });
+  }
+  for (const task of tasks) if (task.title.startsWith(task.id)) tasks[tasks.indexOf(task)] = { ...task, title: task.title.slice(task.id.length).replace(/^[：:\s]+/, '') };
+  for (const task of tasks) {
+    const lesson = STUDY[task.id] ?? {};
+    const spec = code.get(task.id)?.spec;
+    const terms = lesson.terms ?? spec?.terms ?? [];
+    const pages = [...(lesson.background ?? []).map(text => ({ kind: 'background', text })), ...terms.map(([term, text]) => ({ kind: 'term', term, text }))];
+    if (pages.length || lesson.reflection) study.set(task.id, { pages, reflection: lesson.reflection ?? null, approved: lesson.approved ?? spec?.approved ?? null });
+    if (lesson.demo) practice.set(task.id, createStepPractice(lesson, from.networkJobs?.has(task.id) ? networkEnvironment(from, task.id) : null));
+  }
+  return { ...pack, practical: { ...from, programmerRevision: undefined, tasks, cases, workspace, practice, study, forms, code, tour: TOUR } };
+}
+
+// 承認された業務の数だけで決まる、今の段階。経験値や能力値ではない。
+export const STAGES = [['新人業務', 1, 5], ['専門業務', 6, 10], ['プロ業務', 11, 15]];
+export const stageOf = id => { const number = Number(/^(?:PG|NE|DBE)-(\d\d)$/.exec(id)?.[1]); return STAGES.find(([, from, to]) => number >= from && number <= to)?.[0] ?? null; };

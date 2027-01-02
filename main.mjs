@@ -1,34 +1,45 @@
-import { completeLine, createHistory } from './src/virtual/completion.mjs';
 import { addAdvancedDbe, advancedDbeIds } from './src/core/advanced-dbe.mjs';
+import { addPracticalCurriculum, stageOf, withFrames } from './src/core/practical-curriculum.mjs';
 import { addProgrammerRevision, addTrialCurriculum } from './src/core/trial-curriculum.mjs';
 import { createOfficeShell } from './src/ui/career-shell.mjs';
+import { loadNpcDialogueCatalog } from './src/ui/office3d/config.mjs';
 import { addNetworkCareer } from './src/core/network-career.mjs';
 import { createWasmEngine } from './src/virtual/db/engine-wasm.mjs';
 import { dbeIds, planFields, plannedSql } from './src/core/dbe-plans.mjs';
 import { createIntegratedPack, integratedIds } from './src/core/virtual-pack.mjs';
 import { createSqlJsEngine } from './src/virtual/db/engine-sqljs.mjs';
 import { unifiedDiff } from './src/virtual/textdiff.mjs';
+import { adviceFor } from './src/virtual/training/advice.mjs';
 import { available, checkWorkspace, createGame, curriculumFor, dispatch, missingPrerequisites, phaseProgress, restore, scopedTasks, serialize } from './src/core/game.mjs';
+import { createEditor } from './src/core/code-editor.mjs';
+import { createSaveStore } from './src/core/save-store.mjs';
+import { createStudyView } from './src/core/study-view.mjs';
+import { createWorkbench } from './src/core/workbench.mjs';
 
 const root = document.querySelector('#app');
 const status = document.querySelector('#status');
+const guide = document.querySelector('#office-guide');
 const stages = { onboarding: '入社', common: '共通研修', placement: '配属', specialty: '専門研修', work: '実務' };
+const SLOTS = ['1', '2', '3'];
+const AUTOSAVE = 3000;
 let catalog;
 let pack;
 let state;
 let selectedTask;
-let practiceFeedback;
 let lab;
 let freeSqlOffered = false; // サーバーが許しているか
 let freeSql = false;        // 注意に同意したか
 // 練習用ファイルの、まだ書き込んでいない入力。{ taskId, state, text }。別のゲームの入力が残らないよう、state で照合する。
 let practiceDraft;
 let selectedSlot = '1';
+let slotInfo = new Map();
+const talk = { catalog: null }; // 3D オフィスの会話の文
 const shell = createOfficeShell({
   root, getContext: () => ({
-    task: pack?.tasks.find(task => task.id === selectedTask), phase: stages[state?.phase],
+    task: pack?.tasks.find(task => task.id === selectedTask), phase: stages[state?.phase], dialogues: talk.catalog,
   }),
 });
+const store = createSaveStore();
 
 function panel(parent, id) {
   const container = node(parent, 'section');
@@ -39,6 +50,14 @@ function panel(parent, id) {
 const statusNames = {
   working: '作業中', paused: '中断', submitted: '提出済み', revision: '要修正', approved: '承認済み',
 };
+const problems = {
+  PROJECT_INPUT_REQUIRED: 'メールを開き、ほかの職種の担当者から成果物を受け取ってください。',
+  SAVE_LIMIT: '作業の量が保存できる大きさを超えるため、この操作はできません。大きなファイルや、要らないスナップショットを減らしてください。',
+  LIMIT_EXCEEDED: '回数か数の上限に達しました。',
+  INVALID_TOPOLOGY: 'ネットワークの構成として読み取れません。括弧、カンマ、" の閉じ忘れや、機器・ポートの名前を確かめてください。',
+  INVALID_WORKSPACE: '入力が長すぎるか、読み取れない文字があります。',
+  TASK_LOCKED: '先に取り組む業務があります。', PHASE_LOCKED: 'この段階に、まだ承認されていない研修があります。',
+};
 
 function node(parent, tag, text) {
   const result = document.createElement(tag);
@@ -47,7 +66,6 @@ function node(parent, tag, text) {
   return result;
 }
 
-// 模擬 PR の操作が断られたときに、次にすることを伝える。
 const pullMessages = {
   REVIEW_REQUIRED: 'まだ統合できません。先にレビューを依頼し、承認を受けてください。承認の後に push した変更も、もう一度レビューが必要です。',
   MERGE_CONFLICT: 'main と同じ行を変えているため、統合できません。main を自分のブランチに取り込み、競合を直して push してください。',
@@ -60,6 +78,7 @@ const pullMessages = {
 
 function button(parent, text, handler) {
   const control = node(parent, 'button', text);
+  control.type = 'button';
   control.addEventListener('click', handler);
   return control;
 }
@@ -67,13 +86,18 @@ function button(parent, text, handler) {
 function update(type, extra = {}, redraw = true) {
   const result = dispatch(state, { type, expectedRevision: state.revision, ...extra }, pack);
   if (practiceDraft?.state === state) practiceDraft.state = result.state;
+  if (result.state !== state) autosaveLater();
   state = result.state;
-  status.textContent = result.code === 'OK' ? '' : {
-    PROJECT_INPUT_REQUIRED: 'メールを開き、ほかの職種の担当者から成果物を受け取ってください。',
-  }[result.code] ?? result.code;
+  status.textContent = result.code === 'OK' ? '' : problems[result.code] ?? pullMessages[result.code] ?? `${adviceFor(result.code)}（${result.code}）`;
   if (redraw) render();
   return result;
 }
+
+const study = createStudyView({ node, button, redraw: () => render(), say: text => { status.textContent = text; } });
+const workbench = createWorkbench({
+  node, button, panel, dispatch: update, attemptOf: id => state.attempts[id],
+  reveal: id => shell.reveal(id), say: text => { status.textContent = text; },
+});
 
 // 自主練習は、開いたときだけ読み込む。読み込めなくても、業務は続けられる。
 async function openLab() {
@@ -98,145 +122,239 @@ function closeLab() {
   freeSql = false;
 }
 
-const store = new Promise((resolve, reject) => {
-  const request = indexedDB.open('it-career-simulator', 1);
-  request.onupgradeneeded = () => request.result.createObjectStore('slots');
-  request.onsuccess = () => resolve(request.result);
-  request.onerror = () => reject(request.error);
+// --- 保存。手動の3つと、自動保存。どちらも同じ形で、ほかのスロットには触らない。
+const describe = () => ({
+  at: new Date().toISOString(), phase: stages[state.phase], role: pack.roles.find(item => item.id === state.role)?.name ?? null,
+  approved: Object.values(state.attempts).filter(item => item.status === 'approved').length, mode: state.mode,
 });
+let autosaveTimer = 0;
+function autosaveLater() {
+  clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(autosave, AUTOSAVE);
+}
+async function autosave() {
+  clearTimeout(autosaveTimer);
+  if (!state || !state.revision) return;
+  try {
+    await store.save('auto', serialize(state), shell.layout(), describe());
+    slotInfo.set('auto', { used: true, info: describe() });
+  } catch (error) { status.textContent = '自動保存ができませんでした。手動で保存するか、ファイルに書き出してください。' + error.message; }
+}
+addEventListener('pagehide', () => { workbench.flush(); autosave(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) autosave(); });
+const withSave = operation => async () => {
+  try { await operation(); } catch (error) { status.textContent = '保存操作に失敗しました。' + error.message; }
+};
+const SAVE_ERRORS = { INVALID_SAVE: 'このセーブは壊れているか、この版では読めません。元のデータは消していません。「1つ前の保存」か「自動保存」を試してください。', PACK_MISMATCH: 'このセーブは、別の版の教材で作られています。元のデータは消していません。', UNSUPPORTED_SAVE_VERSION: 'このセーブは、新しい版のゲームで作られています。ページを読み込み直して、最新の版で開いてください。' };
+function begin(next) {
+  workbench.release();
+  workbench.forget();
+  closeLab();
+  study.stop();
+  study.forget(selectedTask);
+  state = next;
+  pack = curriculumFor(state, catalog);
+  selectedTask = undefined;
+}
+async function open(key, name) {
+  const { data, layout } = await store.load(key);
+  if (data === undefined) { status.textContent = '空のスロットです。'; return; }
+  let loaded;
+  try { loaded = restore(data, catalog); } catch (error) { status.textContent = SAVE_ERRORS[error.message] ?? error.message; return; }
+  if (SLOTS.includes(key) && JSON.parse(data).packVersion !== catalog.version) await store.keepBefore(key, data);
+  begin(loaded);
+  shell.load(layout);
+  status.textContent = name ? `${name}を読み込みました。` : '読み込みました。';
+  render();
+}
+const refreshSlots = async () => { slotInfo = await store.list([...SLOTS, 'auto']); };
+const when = info => info ? `${info.phase}${info.role ? '・' + info.role : ''}・承認 ${info.approved} 件・${new Date(info.at).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' })}` : '保存あり';
 
-const histories = new Map();
-
-async function slot(mode, value) {
-  const db = await store;
-  const key = selectedSlot;
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction('slots', mode);
-    const records = transaction.objectStore('slots');
-    const layoutKey = 'career-layout:' + key;
-    const read = mode === 'readonly';
-    const request = read ? records.get(key) : records.put(value, key);
-    const metadata = read ? records.get(layoutKey) : records.put(shell.layout(), layoutKey);
-    transaction.oncomplete = () => resolve(read ? { data: request.result, layout: metadata.result } : undefined);
-    transaction.onerror = () => reject(transaction.error);
-    transaction.onabort = () => reject(transaction.error);
+function renderSaves() {
+  const saves = node(root, 'section');
+  const label = node(saves, 'label', 'セーブスロット ');
+  const slots = node(label, 'select');
+  for (const id of SLOTS) { const item = slotInfo.get(id); node(slots, 'option', `${id}（${item?.used ? when(item.info) : '空き'}）`).value = id; }
+  slots.value = selectedSlot;
+  slots.onchange = () => { selectedSlot = slots.value; render(); };
+  const start = mode => () => {
+    begin(createGame({ mode, pack: catalog }));
+    shell.start();
+    render();
+  };
+  if (!state) {
+    button(saves, '新規ゲーム', start('player')).className = 'study-main';
+    button(saves, '技術検証を開始', start('technical'));
+  }
+  button(saves, '読み込む', withSave(() => open(selectedSlot)));
+  const auto = slotInfo.get('auto');
+  if (auto?.used && !state) button(saves, `続きから（自動保存: ${when(auto.info)}）`, withSave(() => open('auto', '自動保存')));
+  if (state) {
+    button(saves, '保存する', withSave(async () => {
+      workbench.flush();
+      await store.save(selectedSlot, serialize(state), shell.layout(), describe());
+      await refreshSlots();
+      render();
+      status.textContent = '保存しました。';
+    }));
+  }
+  const more = node(saves, 'details');
+  node(more, 'summary', 'ほかの保存と読み込み');
+  const here = slotInfo.get(selectedSlot);
+  if (state) { button(more, '新規ゲーム', start('player')); button(more, '技術検証を開始', start('technical')); }
+  if (auto?.used && state) button(more, `自動保存を読み込む（${when(auto.info)}）`, withSave(() => open('auto', '自動保存')));
+  if (here?.previous) button(more, `スロット ${selectedSlot} の、1つ前の保存を読み込む`, withSave(() => open('previous:' + selectedSlot, '1つ前の保存')));
+  if (here?.before) button(more, `スロット ${selectedSlot} の、切り替え前の控えを読み込む`, withSave(() => open('before:' + selectedSlot, '切り替え前の控え')));
+  if (state) button(more, 'ファイルに書き出す', () => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([serialize(state)], { type: 'application/json' }));
+    link.download = 'it-career-save.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  });
+  const file = node(node(more, 'label', '書き出したファイルを読み込む '), 'input');
+  file.type = 'file';
+  file.accept = 'application/json,.json';
+  file.onchange = withSave(async () => {
+    const chosen = file.files[0];
+    if (!chosen) return;
+    if (chosen.size > 4 * 1024 * 1024) { status.textContent = 'ファイルが大きすぎます。'; return; }
+    let loaded;
+    try { loaded = restore(await chosen.text(), catalog); } catch (error) { status.textContent = 'このファイルは読み込めません。' + (SAVE_ERRORS[error.message] ?? error.message); return; }
+    begin(loaded);
+    shell.load();
+    status.textContent = 'ファイルから読み込みました。残すには「保存する」を押してください。';
+    render();
   });
 }
 
-function withSave(operation) {
-  return async () => {
-    try { await operation(); } catch (error) { status.textContent = '保存操作に失敗しました。' + error.message; }
-  };
+// --- 研修の画面に渡す操作
+function table(parent, { columns, rows }) {
+  const grid = node(parent, 'table');
+  const head = node(grid, 'tr');
+  for (const column of columns) node(head, 'th', column);
+  for (const row of rows) { const line = node(grid, 'tr'); for (const value of row) node(line, 'td', value === null ? 'NULL' : String(value)); }
 }
-
-function renderPractice(area, task, attempt) {
-  const lesson = pack.practice.get(task.id);
-  if (!lesson) return;
-  const section = node(area, 'section');
-  const rehearsal = attempt.practice ?? lesson.create();
-  const view = lesson.view(rehearsal);
-  const title = { demo: '実演', guided: '誘導練習', solo: '自主作業' }[view.stage] ?? view.stage;
-  node(section, 'h3', title + (view.steps ? ' ' + view.step + '/' + view.steps : ''));
-  if (practiceFeedback?.taskId === task.id && practiceFeedback.state === state) {
-    for (const event of practiceFeedback.events) {
-      if (event.type === 'say') node(section, 'p', event.text);
-      if (event.type === 'demo') node(section, 'pre', [event.line, event.shown && JSON.stringify(event.shown),
-        typeof event.output === 'string' ? event.output : JSON.stringify(event.output)].filter(Boolean).join('\n'));
-    }
-    if (practiceFeedback.output) node(section, 'pre', practiceFeedback.output);
-  }
-  if (view.stage === 'solo') {
-    node(section, 'p', 'この下の作業領域で課題を解き、提出してください。');
-    return;
-  }
-  if (view.prompt) node(section, 'p', view.prompt);
-  const apply = async action => {
+function studyActions(task, lesson) {
+  const practise = async (action, quiet = false) => {
     const before = state;
     const current = selectedTask;
+    const rehearsal = state.attempts[task.id].practice ?? lesson.create();
     const result = await lesson.act(rehearsal, action);
     if (state !== before || selectedTask !== current) return;
-    if (result.state !== rehearsal) {
-      const updated = update('updatePractice', { taskId: task.id, practice: result.state }, false);
-      if (updated.code !== 'OK') return;
-    }
+    if (result.state !== rehearsal && update('updatePractice', { taskId: task.id, practice: result.state }, false).code !== 'OK') return;
+    if (quiet) return;
     // 書き込んだ後と、練習を最初に戻した後は、ファイルの内容を出し直す。
-    if (result.code === 'OK' && (['skip', 'restart'].includes(action.type) || action.name === 'writeFile')) practiceDraft = undefined;
-    practiceFeedback = { taskId: task.id, state, events: result.events ?? [],
-      output: (result.data?.stdout ?? '').slice(0, 4096) };
-    status.textContent = result.code === 'OK' ? '' : result.code;
+    if (result.code === 'OK' && (['skip', 'restart', 'replay'].includes(action.type) || action.name === 'writeFile')) practiceDraft = undefined;
+    study.heard(task.id, result);
+    status.textContent = result.code === 'OK' ? '' : adviceFor(result.code);
     render();
   };
-  button(section, 'この段階をスキップ', () => apply({ type: 'skip' }));
-  if (view.stage === 'demo') {
-    button(section, '次の実演', () => apply({ type: 'next' }));
-    return;
-  }
-  button(section, '誘導ヒント', () => apply({ type: 'hint' }));
-  button(section, '練習を初期化', () => apply({ type: 'restart' }));
-  const operate = (name, ...args) => apply({ type: 'operate', name, args });
-  const choices = lesson.options(rehearsal);
-  if (choices.length) {
-    for (const choice of choices) {
-      button(section, choice, () => operate('answer', lesson.stepId(rehearsal), choice));
-    }
-    return;
-  }
+  return {
+    table, practise,
+    study: page => update('study', { taskId: task.id, page }),
+    reflect: answer => update('reflect', { taskId: task.id, answer }),
+    editor: (parent, options) => createEditor(parent, { node, button, tools: false, ...options }),
+    terminal(parent, _, rehearsal) { renderPracticeTools(parent, task, lesson, rehearsal, practise); },
+  };
+}
+function renderPracticeTools(section, task, lesson, rehearsal, practise) {
+  const operate = (name, ...args) => practise({ type: 'operate', name, args });
   const form = node(section, 'form');
   const input = node(node(form, 'label', '練習用仮想端末 '), 'input');
+  input.autocomplete = 'off';
+  input.spellcheck = false;
   node(form, 'button', '練習コマンドを実行').type = 'submit';
   form.onsubmit = event => { event.preventDefault(); operate('command', input.value); };
   if (task.id === 'CT-08') {
     const text = node(node(section, 'label', '練習用 menu.txt '), 'textarea');
     const draft = () => practiceDraft?.taskId === task.id && practiceDraft.state === state;
     // 中身を読むだけなので、act が返す状態は使わない。練習は進まない。
-    const open = async () => {
+    const read = async () => {
       const result = await lesson.act(rehearsal, { type: 'operate', name: 'command', args: ['cat menu.txt'] });
       if (!text.isConnected || draft()) return;
       text.value = result.code === 'OK' ? result.data.stdout : '';
       text.placeholder = result.code === 'OK' ? '' : '今いる場所に menu.txt がありません。';
     };
     text.oninput = () => { practiceDraft = { taskId: task.id, state, text: text.value }; };
-    if (draft()) text.value = practiceDraft.text; else open();
-    button(section, '今の内容を開く', () => { practiceDraft = undefined; open(); });
+    if (draft()) text.value = practiceDraft.text; else read();
+    button(section, '今の内容を開く', () => { practiceDraft = undefined; read(); });
     button(section, '練習ファイルへ書き込む', () => operate('writeFile', 'menu.txt', text.value));
     button(section, '練習 PR を作成', () => operate('openPull', { title: '夕食メニュー', source: 'feature/dinner', target: 'main' }));
   }
 }
 
 function render() {
+  workbench.flush();
+  workbench.release();
   shell.beforeRender();
   try { renderWorkspace(); } finally { shell.afterRender(); }
+  renderGuide();
+}
+
+// --- 3D オフィスの案内。入社の日に、希望の職種を聞き、施設を順に回る。
+const roomName = () => document.querySelector('#office-room-badge').textContent;
+function renderGuide() {
+  guide.replaceChildren();
+  const show = (text, ...actions) => {
+    guide.classList.remove('hidden');
+    node(guide, 'p', text).setAttribute('role', 'status');
+    for (const [name, run] of actions) button(guide, name, run).className = 'btn btn-secondary';
+  };
+  guide.classList.add('hidden');
+  if (!state || lab) return;
+  const toDesk = () => document.querySelector('#office-open-pc').click();
+  if (state.phase === 'onboarding' && pack.tour) {
+    const begun = () => { selectedTask = 'CT-01'; update('advance'); shell.reveal('chat'); };
+    if (!state.goal) {
+      show('上司の佐藤「入社おめでとう。今日から一緒に働く佐藤です。まず、興味のある職種を教えて。共通研修の後に、もう一度選び直せるよ。」',
+        ...pack.roles.map(role => [role.name, () => update('setGoal', { role: role.id })]));
+      return;
+    }
+    const seen = state.tour ?? [];
+    const last = pack.tour.find(item => item.id === seen.at(-1));
+    const next = pack.tour.find(item => !seen.includes(item.id));
+    if (next) {
+      show(`${last ? `${last.title}: ${last.text}　` : '佐藤「まず、オフィスを案内しよう。歩いて回っても、ボタンで移動してもいいよ。」　'}次は「${next.title}」です（${seen.length + 1}/${pack.tour.length}）。`,
+        [`${next.title}へ移動`, () => { document.querySelector(`[data-go-fac="${next.id}"]`)?.click(); if (!state.tour?.includes(next.id)) update('tour', { place: next.id }); }],
+        ['案内を終えて研修を始める', begun]);
+      return;
+    }
+    show(`${last.title}: ${last.text}　佐藤「案内はこれで終わり。席に戻って、PC で最初の研修を始めよう。」`, ['自席の PC で研修を始める', begun]);
+    return;
+  }
+  const task = pack.tasks.find(item => item.id === selectedTask);
+  const progress = phaseProgress(state, pack);
+  show(task ? `今の業務: ${task.title}（${statusNames[state.attempts[task.id]?.status] ?? '未着手'}）` : state.phase === 'work' ? '業務管理で、次の依頼を確かめましょう。' : `${stages[state.phase]}: 残り ${progress.pending.length} 件`, ['PC で続ける', toDesk]);
+}
+// 歩いて着いたときも、案内を進める。
+function visit() {
+  const next = state?.phase === 'onboarding' && state.goal && pack.tour?.find(item => !state.tour?.includes(item.id));
+  if (!next) return;
+  const pill = document.querySelector(`[data-go-fac="${next.id}"]`);
+  if (pill && pill.textContent === roomName()) update('tour', { place: next.id });
+}
+new MutationObserver(() => visit()).observe(document.querySelector('#office-room-badge'), { childList: true, characterData: true, subtree: true });
+
+// 次に何をすればよいかを、いつも1つだけ大きく出す。
+function nextAction(task, attempt) {
+  if (!attempt) return ['業務の説明を読み、「開始」を押してください。', '業務の説明を読む', () => shell.reveal('docs')];
+  const lesson = pack.practice.get(task.id);
+  const at = study.stepOf(attempt, pack.study?.get(task.id), lesson && withFrames(lesson));
+  if (attempt.status === 'paused') return ['中断しています。「再開」を押すと、続きから始められます。'];
+  if (at < 4) return [['上司の説明を読みましょう。', '使う言葉を確かめましょう。', '上司の実演を見ましょう。', 'いっしょに練習しましょう。'][at], '社内チャットを開く', () => shell.reveal('chat')];
+  if (at === 6) return ['提出しました。レビューの結果を受け取りましょう。', '提出・レビューを開く', () => shell.reveal('review')];
+  if (at === 7) return ['承認されました。上司と振り返りをしましょう。', '社内チャットを開く', () => shell.reveal('chat')];
+  if (attempt.status === 'revision') return ['差し戻されました。指摘を読んで直し、もう一度提出しましょう。', '指摘を読む', () => shell.reveal('review')];
+  const [app, name] = pack.code?.has(task.id) ? ['editor', 'コードエディター'] : pack.forms?.has(task.id) ? ['editor', '報告書']
+    : pack.networkJobs.has(task.id) ? ['network', 'ネットワーク管理'] : pack.sql.has(task.id) ? ['sql', 'SQL管理'] : pack.workspace.has(task.id) || task.terminalConditions || task.networkConditions ? ['terminal', 'ターミナル'] : ['editor', 'コードエディター'];
+  return [`自分の作業環境で進めましょう。終わったら「提出・レビュー」で確かめて提出します。`, `${name}を開く`, () => shell.reveal(app)];
 }
 
 function renderWorkspace() {
   root.replaceChildren();
-  const saves = node(root, 'section');
-  const label = node(saves, 'label', 'セーブスロット ');
-  const slots = node(label, 'select');
-  for (const id of ['1', '2', '3']) node(slots, 'option', id).value = id;
-  slots.value = selectedSlot;
-  slots.onchange = () => { selectedSlot = slots.value; };
-  button(saves, '新規ゲーム', () => {
-    closeLab(); state = createGame({ mode: 'player', pack: catalog }); pack = curriculumFor(state, catalog); selectedTask = undefined; shell.start(); render();
-  });
-  button(saves, '技術検証を開始', () => {
-    closeLab(); state = createGame({ mode: 'technical', pack: catalog }); pack = curriculumFor(state, catalog); selectedTask = undefined; shell.start(); render();
-  });
-  button(saves, '読み込む', withSave(async () => {
-    const { data, layout } = await slot('readonly');
-    if (data === undefined) { status.textContent = '空のスロットです。'; return; }
-    state = restore(data, catalog);
-    closeLab();
-    pack = curriculumFor(state, catalog);
-    shell.load(layout);
-    selectedTask = undefined;
-    status.textContent = '読み込みました。';
-    render();
-  }));
+  renderSaves();
   if (!state) return;
-  button(saves, '保存する', withSave(async () => {
-    await slot('readwrite', serialize(state)); status.textContent = '保存しました。';
-  }));
   if (lab) {
     const area = node(root, 'section');
     button(area, '業務に戻る', () => { closeLab(); status.textContent = ''; render(); });
@@ -253,69 +371,144 @@ function renderWorkspace() {
   if (state.mode === 'technical') {
     node(flow, 'p', '技術検証モード。個別業務の前提条件を省略できます。段階を進むには研修の承認が必要です。');
   }
+  if (state.programmerCurriculum !== 3 && catalog.practical && state.trainingTrack === 'career') {
+    node(flow, 'p', 'このセーブは、前の版の教材を使っています。実際に操作する新しい教材に切り替えられます。承認済みの業務は残り、作業中のプログラミングの業務だけが最初からになります。切り替える前のデータは、控えとして残します。');
+    button(flow, '新しい教材に切り替える', withSave(async () => {
+      await store.keepBefore(selectedSlot, serialize(state));
+      const result = update('upgradeCurriculum', { practical: catalog.practical }, false);
+      if (result.code === 'OK') { pack = curriculumFor(state, catalog); selectedTask = undefined; await refreshSlots(); }
+      render();
+      if (result.code === 'OK') status.textContent = '新しい教材に切り替えました。';
+    }));
+  }
   const progress = phaseProgress(state, pack);
   if (state.phase === 'onboarding') {
-    node(flow, 'p', '上司「ようこそ。まず共通研修へ進みましょう。最初のファイル整理は、実演を見ながら進めます。」');
+    node(flow, 'p', '上司「ようこそ。オフィスの案内は 3D オフィスで続けられるよ。先に研修へ進んでもいい。」');
   }
   if (state.phase === 'placement') {
-    node(flow, 'p', '専門研修と実務で担当する職種を選んでください。');
+    node(flow, 'p', '共通研修、お疲れさまでした。専門研修と実務で担当する職種を選んでください。');
+    if (state.goal) node(flow, 'p', `入社のときの希望: ${pack.roles.find(role => role.id === state.goal)?.name}。変えてもかまいません。`);
     for (const role of pack.roles) {
       const choice = button(flow, role.name, () => update('selectRole', { role: role.id }));
       choice.setAttribute('aria-pressed', String(state.role === role.id));
     }
   }
   const roleName = pack.roles.find(role => role.id === state.role)?.name;
+  const tasks = scopedTasks(state, pack);
+  const openNext = next => button(flow, '次に取り組む業務を開く', () => { selectedTask = next.id; render(); });
   if (roleName) node(flow, 'p', roleName);
   if (state.phase !== 'work') {
     if (progress.total) {
       node(flow, 'p', '承認済み ' + (progress.total - progress.pending.length) + ' / ' + progress.total);
       const next = progress.pending.find(item => available(state, item, pack));
-      if (next && next.id !== selectedTask) {
-        button(flow, '次に取り組む業務を開く', () => { selectedTask = next.id; render(); });
-      }
+      if (next && next.id !== selectedTask) openNext(next);
     }
     const advance = button(flow, '次の段階へ', () => {
       selectedTask = undefined; update('advance');
     });
     advance.disabled = !progress.canAdvance;
+    if (progress.canAdvance) advance.className = 'study-main';
+  } else {
+    // 段階は、承認された業務だけで決まる。経験値や点数はない。
+    const graded = tasks.filter(task => stageOf(task.id));
+    const done = graded.filter(task => state.attempts[task.id]?.status === 'approved');
+    const next = graded.find(task => state.attempts[task.id]?.status !== 'approved' && available(state, task, pack));
+    node(flow, 'p', next ? `今の段階: ${stageOf(next.id)}（承認済み ${done.length} / ${graded.length}）` : 'すべての基本業務が承認されました。プロとして、連携プロジェクトと継続業務を担当します。');
+    if (next && next.id !== selectedTask) openNext(next);
   }
-  const tasks = scopedTasks(state, pack);
   if (tasks.length) {
     const list = node(root, 'section');
     node(list, 'h2', '業務一覧');
+    let heading;
     for (const task of tasks) {
+      const group = state.phase === 'work' ? stageOf(task.id) ?? (task.projectId ? '職種間連携' : '継続業務') : undefined;
+      if (group !== heading) { node(list, 'h3', group); heading = group; }
       const stateLabel = statusNames[state.attempts[task.id]?.status] ?? '未着手';
       button(list, task.id + ' ' + task.title + '・' + (available(state, task, pack) ? stateLabel : '未解放'), () => {
         selectedTask = task.id; render();
-      });
+      }).setAttribute('aria-current', String(task.id === selectedTask));
     }
   } else if (state.phase === 'work') {
     node(flow, 'p', 'この職種の実務教材は未収録です。');
   }
-  if (state.phase === 'work') {
-    const mailbox = panel(root, 'mail');
-    for (const project of pack.projects) {
-      const projectArea = node(mailbox, 'section');
-      node(projectArea, 'h2', project.id + ' ' + project.title);
-      for (const deliverable of project.deliverables) {
-        const id = project.id + ':' + deliverable.id;
-        const artifact = state.artifacts.find(item => item.id === id);
-        if (artifact) {
-          node(projectArea, 'h3', deliverable.title);
-          node(projectArea, 'pre', artifact.data);
-        } else if (deliverable.role !== state.role) {
-          button(projectArea, deliverable.title + 'を受け取る', () => update('requestNpcArtifact', {
-            projectId: project.id, deliverableId: deliverable.id,
-          }));
-        }
+  if (state.phase === 'work') renderMail(panel(root, 'mail'));
+  const task = tasks.find(item => item.id === selectedTask);
+  if (!task) return;
+  renderTask(task);
+}
+
+function renderMail(mailbox) {
+  for (const project of pack.projects) {
+    const projectArea = node(mailbox, 'section');
+    node(projectArea, 'h2', project.id + ' ' + project.title);
+    for (const deliverable of project.deliverables) {
+      const id = project.id + ':' + deliverable.id;
+      const artifact = state.artifacts.find(item => item.id === id);
+      if (artifact) {
+        node(projectArea, 'h3', deliverable.title);
+        node(projectArea, 'pre', artifact.data);
+      } else if (deliverable.role !== state.role) {
+        button(projectArea, deliverable.title + 'を受け取る', () => update('requestNpcArtifact', {
+          projectId: project.id, deliverableId: deliverable.id,
+        }));
       }
     }
   }
-  const task = tasks.find(item => item.id === selectedTask);
-  if (!task) return;
+}
+
+function renderReport(review, task, attempt) {
+  if (!attempt.report) return;
+  node(review, 'p', '評価 ' + (attempt.report.passed ? '合格' : '要修正')).className = attempt.report.passed ? 'result-ok' : 'result-ng';
+  for (const comment of new Set(attempt.report.comments)) node(review, 'p', comment);
+  if (attempt.report.passed) return;
+  const publicFailures = (attempt.report.cases ?? []).filter(item => !item.passed);
+  if (publicFailures.length) node(review, 'p', '不合格の項目 ' + publicFailures.map(item => item.label ?? item.id).join('、'));
+  for (const [code, text] of [['UNSUPPORTED_QUERY_FORM', 'この書き方の SQL は、この版ではまだ確かめられません（UNSUPPORTED_QUERY_FORM）。SQL として間違いとは限りません。実演や練習に出てきた書き方に直してください。']]) {
+    if (attempt.report.code === code) node(review, 'p', text);
+  }
+  if (attempt.report.code === 'INVALID_JSON') {
+    node(review, 'p', 'JSONの括弧・二重引用符・区切りを確認してから、公開テストを再実行してください。');
+  } else if (attempt.report.code === 'INVALID_RULE') {
+    node(review, 'p', '業務仕様書にある規則の種類と設定項目を確認し、公開テストで動作を確かめてください。');
+  } else if (attempt.report.hiddenFailures > 0) {
+    node(review, 'p', '非公開ケースにも不合格があります。仕様書の境界条件を確認し、公開例以外の入力も想定してください。');
+  }
+}
+
+function renderForm(area, task, attempt) {
+  const form = pack.forms.get(task.id);
+  const sheet = panel(area, 'editor');
+  node(sheet, 'h3', '報告書・確認書');
+  node(sheet, 'p', task.instructions).className = 'report-brief';
+  const value = form.read(attempt.workspace) ?? {};
+  for (const field of form.fields) {
+    const box = node(sheet, 'fieldset');
+    box.className = 'report-field';
+    node(box, 'legend', field.label + (field.type === 'many' ? '（いくつでも）' : '（1つ）'));
+    for (const [option, text] of field.options) {
+      const label = node(box, 'label');
+      const input = node(label, 'input');
+      input.type = field.type === 'many' ? 'checkbox' : 'radio';
+      input.name = `${task.id}-${field.id}`;
+      input.value = option;
+      input.checked = field.type === 'many' ? value[field.id]?.includes(option) ?? false : value[field.id] === option;
+      label.append(' ' + text);
+      input.onchange = () => {
+        const chosen = [...box.querySelectorAll('input:checked')].map(item => item.value);
+        const next = { ...(form.read(state.attempts[task.id].workspace) ?? {}) };
+        if (chosen.length) next[field.id] = field.type === 'many' ? chosen : chosen[0]; else delete next[field.id];
+        update('edit', { taskId: task.id, text: JSON.stringify(next) }, false);
+      };
+    }
+  }
+}
+
+function renderTask(task) {
   const area = node(root, 'section');
   node(area, 'h2', task.title);
-  node(panel(area, 'docs'), 'p', task.instructions);
+  const docs = panel(area, 'docs');
+  node(docs, 'h3', '業務の説明');
+  node(docs, 'p', task.instructions).className = 'report-brief';
   const act = (type, extra) => update(type, { taskId: task.id, ...extra });
   const attempt = state.attempts[task.id];
   if (!available(state, task, pack)) {
@@ -326,32 +519,23 @@ function renderWorkspace() {
     node(area, 'p', '先に「' + names.join('」「') + '」の承認を受けてください。');
     return;
   }
+  const [hint, label, go] = nextAction(task, attempt);
+  const guideCard = node(area, 'section');
+  guideCard.className = 'next-action';
+  node(guideCard, 'strong', '次にすること');
+  node(guideCard, 'p', hint);
+  if (label) button(guideCard, label, go).className = 'study-main';
   if (!attempt) {
-    if (task.id === 'CT-01' && pack.practice.get(task.id)) {
-      node(area, 'p', '上司「実演でコマンドと結果を確認し、誘導練習を終えたら、自分の作業領域で提出用のファイルを整理しましょう。」');
-    }
-    button(area, '開始', () => act('start'));
+    node(area, 'p', task.instructions).className = 'report-brief';
+    button(area, '開始', () => { act('start'); shell.reveal('chat'); }).className = 'study-main';
     return;
   }
   const review = panel(area, 'review');
-  if (attempt.report) {
-    node(review, 'p', '評価 ' + (attempt.report.passed ? '合格' : '要修正') + '・' + attempt.report.code);
-    for (const comment of attempt.report.comments ?? []) node(review, 'p', comment);
-    if (!attempt.report.passed) {
-      const publicFailures = (attempt.report.cases ?? []).filter(item => !item.passed);
-      if (publicFailures.length) {
-        node(review, 'p', '公開テストの不合格ケース ' + publicFailures.map(item => item.id).join('、'));
-      }
-      if (attempt.report.code === 'INVALID_JSON') {
-        node(review, 'p', 'JSONの括弧・二重引用符・区切りを確認してから、公開テストを再実行してください。');
-      } else if (attempt.report.code === 'INVALID_RULE') {
-        node(review, 'p', '業務仕様書にある規則の種類と設定項目を確認し、公開テストで動作を確かめてください。');
-      } else if (attempt.report.hiddenFailures > 0) {
-        node(review, 'p', '非公開ケースにも不合格があります。仕様書の境界条件を確認し、公開例以外の入力も想定してください。');
-      }
-    }
-  }
-  if (attempt.submissions && !pack.workspace.get(task.id)) {
+  renderReport(review, task, attempt);
+  const practice = pack.practice.get(task.id);
+  const lesson = practice && withFrames(practice);
+  const lessonData = pack.study?.get(task.id) ?? null;
+  if (attempt.submissions && !pack.workspace.get(task.id) && !pack.forms?.has(task.id)) {
     button(review, '提出時との差分を表示', () => {
       const current = state.attempts[task.id];
       const submitted = number => state.artifacts.find(artifact => artifact.id === task.id + '-' + number)?.data;
@@ -365,57 +549,22 @@ function renderWorkspace() {
     output.setAttribute('aria-live', 'polite');
   }
   if (attempt.status === 'paused') { button(area, '再開', () => act('resume')); return; }
-  if (attempt.status === 'submitted') { button(review, '上司のレビューを受ける', () => act('review')); return; }
-  if (attempt.status === 'approved') return;
   const chat = panel(area, 'chat');
-  renderPractice(chat, task, attempt);
+  study.render(chat, { task, attempt, study: lessonData, practice: lesson, actions: studyActions(task, lesson) });
+  if (attempt.status === 'submitted') { button(review, '上司のレビューを受ける', () => act('review')).className = 'study-main'; return; }
+  if (attempt.status === 'approved') return;
   if (task.allowedOperations) {
-    const guide = node(chat, 'details');
-    node(guide, 'summary', '公開ケースを見る');
+    const details = node(chat, 'details');
+    node(details, 'summary', '公開ケースを見る');
     const examples = (pack.cases[task.id] ?? []).filter(item => item.public);
-    node(guide, 'pre', JSON.stringify(examples.map(({ input, expected }) => ({ input, expected })), null, 2));
+    node(details, 'pre', JSON.stringify(examples.map(({ input, expected }) => ({ input, expected })), null, 2));
   }
   const workspace = pack.workspace.get(task.id);
   if (workspace) {
-    const files = panel(area, 'files');
-    const path = node(node(files, 'label', '仮想ファイルのパス '), 'input');
-    const text = node(panel(area, 'editor'), 'textarea');
-    text.setAttribute('aria-label', '仮想ファイルの内容');
-    button(files, 'ファイルを開く', () => {
-      const result = workspace.readFile(state.attempts[task.id].virtualState, path.value);
-      if (result.code === 'OK') text.value = result.data.text;
-      status.textContent = result.code;
-    });
-    button(text.parentElement, 'ファイルへ書き込む', () => update('writeVirtualFile', {
-      taskId: task.id, path: path.value, text: text.value,
-    }, false));
-    button(files, 'コードエディターで開く', () => shell.reveal('editor'));
-    const pulls = panel(area, 'git');
-    button(pulls, '作業ツリーを確認', () => {
-      const result = update('command', { taskId: task.id, line: 'git status', }, false);
-      gitStatus.textContent = result.data?.stdout ?? result.code;
-    });
-    const gitStatus = node(pulls, 'pre');
-    if (task.id === 'CT-08') {
-      node(pulls, 'h3', '模擬 Pull Request');
-      const number = node(node(pulls, 'label', 'PR 番号 '), 'input');
-      number.type = 'number';
-      number.value = '1';
-      const results = node(pulls, 'pre');
-      results.setAttribute('aria-live', 'polite');
-      const pull = (type, extra) => {
-        const result = update(type, { taskId: task.id, ...extra }, false);
-        const message = pullMessages[result.code];
-        if (message) status.textContent = message;
-        results.textContent = result.data ? JSON.stringify(result.data, null, 2) : message ? message + '（' + result.code + '）' : result.code;
-      };
-      button(pulls, '模擬 PR を作成', () => pull('openVirtualPull', {
-        pull: { source: 'feature/color', target: 'main', title: 'サイトの色を変更' },
-      }));
-      button(pulls, '模擬レビューを依頼', () => pull('requestVirtualReview', { number: Number(number.value) }));
-      button(pulls, '模擬 PR を統合', () => pull('mergeVirtualPull', { number: Number(number.value) }));
-    }
+    workbench.render({ area, task, workspace, code: pack.code?.get(task.id) ?? null, chat });
+    if (task.id === 'CT-08') renderPulls(panelOf(area, 'git'), task);
   }
+  if (pack.forms?.has(task.id)) renderForm(area, task, attempt);
   const fields = planFields(task.planId ?? task.id, pack.variants);
   if (fields.length) {
     const sqlPanel = panel(area, 'sql');
@@ -473,8 +622,7 @@ function renderWorkspace() {
         if (result.code === 'OK') display(text);
       };
     }
-  }
-  const networkJob = pack.networkJobs.get(task.id);
+  }  const networkJob = pack.networkJobs.get(task.id);
   if (networkJob) {
     const networkPanel = panel(area, 'network');
     const label = node(networkPanel, 'label', '仮想ネットワーク構成（JSON）');
@@ -483,7 +631,7 @@ function renderWorkspace() {
     const output = node(networkPanel, 'pre');
     output.setAttribute('aria-live', 'polite');
     const display = result => {
-      output.textContent = result.stdout ?? (result.data ? JSON.stringify(result.data, null, 2) : result.code);
+      output.textContent = result.stdout ?? (result.data ? JSON.stringify(result.data, null, 2) : problems[result.code] ?? result.code);
     };
     button(networkPanel, '構成を適用', () => display(update('edit', { taskId: task.id, text: config.value }, false)));
     {
@@ -526,76 +674,75 @@ function renderWorkspace() {
       const result = update('command', { taskId: task.id, line: input.value }, false);
       display(result.data ?? result);
     };
-  }
-  if (!networkJob && !fields.length && !task.networkConditions && !workspace) {
+  }  if (!networkJob && !fields.length && !task.networkConditions && !workspace && !pack.forms?.has(task.id)) {
     const editor = node(panel(area, task.id === 'CT-06' ? 'sql' : 'editor'), 'textarea');
     editor.setAttribute('aria-label', '作業領域');
     editor.value = attempt.workspace;
     editor.oninput = () => update('edit', { taskId: task.id, text: editor.value }, false);
   }
-  if (workspace || task.terminalConditions || task.networkConditions || task.role === 'programmer') {
+  if (!workspace && !pack.forms?.has(task.id) && (task.terminalConditions || task.networkConditions || task.role === 'programmer')) {
     const terminal = panel(area, 'terminal');
     const form = node(terminal, 'form');
-    const label = node(form, 'label', '仮想端末 ');
-    const input = node(label, 'input');
+    const input = node(node(form, 'label', '仮想端末 '), 'input');
     input.autocomplete = 'off';
     input.maxLength = 256;
     input.placeholder = task.networkConditions ? 'resolve web.lab.test' : 'pwd';
     node(form, 'button', '実行').type = 'submit';
     const output = node(terminal, 'pre');
     output.setAttribute('aria-live', 'polite');
-    if (workspace) {
-      // 履歴は画面を開いている間だけ持つ。保存データの形は変えない。
-      if (!histories.has(task.id)) histories.set(task.id, createHistory());
-      const history = histories.get(task.id);
-      input.maxLength = 1024;
-      input.title = 'Tab で補完、↑ と ↓ で履歴。Tab で次の欄へ移るときは、先に Esc を押します。';
-      let leave = false;
-      input.addEventListener('keydown', event => {
-        if (event.isComposing) return;
-        if (event.key === 'Escape') { leave = true; return; }
-        if (event.key === 'Tab' && !event.shiftKey && !leave && input.value) {
-          event.preventDefault();
-          const view = workspace.inspect(state.attempts[task.id].terminal ?? workspace.create());
-          const done = completeLine(input.value, view, input.selectionStart);
-          input.value = done.line;
-          input.setSelectionRange(done.cursor, done.cursor);
-          if (done.candidates.length > 1) output.textContent = done.candidates.map(item => item.text).join('  ');
-        } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-          event.preventDefault();
-          input.value = event.key === 'ArrowUp' ? history.previous(input.value) : history.next(input.value);
-        }
-        if (event.key !== 'Shift') leave = false;
-      });
-    }
     form.addEventListener('submit', event => {
       event.preventDefault();
       const result = update('command', { taskId: task.id, line: input.value }, false);
-      if (workspace) histories.get(task.id).add(input.value);
-      output.textContent = workspace && result.data ? '$ ' + input.value + '\n' + [result.data.stdout, result.data.stderr].filter(Boolean).join('\n')
-        : result.data ? JSON.stringify(result.data, null, 2) : result.code;
-      if (workspace) input.value = '';
-      else input.select();
+      output.textContent = result.data ? JSON.stringify(result.data, null, 2) : result.code;
+      input.select();
     });
   }
+  const help = node(chat, 'section');
   for (const choice of task.dialogue) {
-    button(chat, choice.label, () => act('talk', { choice: choice.id }));
-    if (attempt.dialogue.includes(choice.id)) node(chat, 'p', choice.reply);
+    button(help, choice.label, () => act('talk', { choice: choice.id }));
+    if (attempt.dialogue.includes(choice.id)) node(help, 'p', choice.reply);
   }
-  for (const item of task.guidance.slice(0, attempt.guidance)) node(chat, 'p', item.text);
-  button(chat, '指導を受ける', () => act('hint'));
-  button(review, '公開テスト', () => {
+  for (const item of task.guidance.slice(0, attempt.guidance)) node(help, 'p', 'ヒント: ' + item.text);
+  if (attempt.guidance < task.guidance.length) button(help, attempt.guidance ? `次のヒントをもらう（${attempt.guidance} / ${task.guidance.length}）` : 'ヒントをもらう', () => act('hint'));
+  if (!pack.forms?.has(task.id)) button(review, '提出の前に確かめる（公開テスト）', () => {
+    workbench.flush();
     const report = checkWorkspace(task, state.attempts[task.id], pack, true);
-    status.textContent = '公開テスト ' + (report.passed ? '合格' : '要修正') + '・' + report.code;
-    if (!report.passed && report.cases.length) {
-      status.textContent += '・' + report.cases.filter(item => !item.passed).map(item => item.id).join(', ');
-    }
+    check.replaceChildren();
+    node(check, 'p', report.passed ? '公開テストは合格です。仕様書の条件も、もう一度見直しましょう。' : '公開テスト 要修正').className = report.passed ? 'result-ok' : 'result-ng';
+    for (const item of report.cases ?? []) node(check, 'p', `${item.passed ? '✓' : '✗'} ${item.label ?? item.id}`);
+    for (const comment of report.passed ? [] : report.comments ?? []) node(check, 'p', comment);
   });
-  if (!task.networkConditions) button(area, 'スナップショット', () => act('snapshot'));
-  attempt.snapshots.forEach((_, index) => button(area, '復元 ' + (index + 1), () => act('restoreSnapshot', { index })));
-  button(area, '初期化', () => act('reset'));
-  button(area, '中断', () => act('pause'));
-  button(review, attempt.submissions ? '再提出' : '提出', () => act('submit'));
+  const check = node(review, 'div');
+  check.setAttribute('aria-live', 'polite');
+  button(review, attempt.submissions ? '再提出' : '提出', () => { workbench.flush(); act('submit'); }).className = 'study-main';
+  const more = node(area, 'details');
+  node(more, 'summary', '作業の控えと、やり直し');
+  if (!task.networkConditions) button(more, 'スナップショット', () => act('snapshot'));
+  attempt.snapshots.forEach((_, index) => button(more, '復元 ' + (index + 1), () => act('restoreSnapshot', { index })));
+  button(more, '初期化', () => { workbench.release(); workbench.forget(task.id); act('reset'); });
+  button(more, '中断', () => act('pause'));
+}
+const panelOf = (area, id) => area.querySelector(`[data-work-app="${id}"]`);
+
+function renderPulls(pulls, task) {
+  node(pulls, 'h3', '模擬 Pull Request');
+  const number = node(node(pulls, 'label', 'PR 番号 '), 'input');
+  number.type = 'number';
+  number.value = '1';
+  const results = node(pulls, 'pre');
+  results.setAttribute('aria-live', 'polite');
+  const pull = (type, extra) => {
+    workbench.flush();
+    const result = update(type, { taskId: task.id, ...extra }, false);
+    const message = pullMessages[result.code];
+    if (message) status.textContent = message;
+    results.textContent = result.data ? JSON.stringify(result.data, null, 2) : message ? message + '（' + result.code + '）' : result.code;
+  };
+  button(pulls, '模擬 PR を作成', () => pull('openVirtualPull', {
+    pull: { source: 'feature/color', target: 'main', title: 'サイトの色を変更' },
+  }));
+  button(pulls, '模擬レビューを依頼', () => pull('requestVirtualReview', { number: Number(number.value) }));
+  button(pulls, '模擬 PR を統合', () => pull('mergeVirtualPull', { number: Number(number.value) }));
 }
 
 try {
@@ -631,8 +778,10 @@ try {
     dbeEngine,
     variants,
   }));
-  catalog = addProgrammerRevision(addAdvancedDbe(addTrialCurriculum(integrated, trial, dbeEngine), records, dbeEngine), programmer);
+  catalog = addPracticalCurriculum(addProgrammerRevision(addAdvancedDbe(addTrialCurriculum(integrated, trial, dbeEngine), records, dbeEngine), programmer));
   pack = catalog;
+  await refreshSlots().catch(() => { status.textContent = 'このブラウザーでは保存できません（プライベートウィンドウなど）。進行は、ファイルに書き出して残せます。'; });
+  loadNpcDialogueCatalog().then(found => { talk.catalog = found; });
   render();
 } catch (error) {
   status.textContent = error.message;
