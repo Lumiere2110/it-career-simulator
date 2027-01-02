@@ -45,7 +45,9 @@ revert --no-edit HEAD|revert other --no-edit; git revert --abort|revert other --
 reset --soft other|reset --mixed other|reset --hard other|reset --merge other|reset f|restore --staged f|restore --worktree f|restore --source other f
 echo 3 > f; git stash push -m x; git stash show; git stash apply --index; git stash drop|echo 3 > n; git stash -u; git stash pop|stash clear|stash list|tag -a v1 -m x|tag v1; git tag -d v1|tag -l|tag -n
 fetch --all --prune --tags|pull --rebase|pull --no-rebase|pull --ff-only|pull --no-edit|push -u origin main|push --tags|push origin --delete main|push --force|push --force-with-lease|remote -v|reflog
-rm --cached f|rm -r -f -q f|mv f g|clean -n -d -x|clean -f|ls-files|rev-parse --short HEAD|rev-parse --abbrev-ref HEAD|rev-parse --show-toplevel`.split(/[|\n]/);
+rm --cached f|rm -r -f -q f|mv f g|clean -n -d -x|clean -f|ls-files|rev-parse --short HEAD|rev-parse --abbrev-ref HEAD|rev-parse --show-toplevel
+status --porcelain -b|status -sb|status -s -uall|diff --check|branch -v|branch -vv|branch --show-current|switch other; git switch -|switch other; git checkout -|blame f|blame other f
+merge clash; git checkout --ours f|merge clash; git checkout --theirs f|merge clash; git restore --ours f|merge clash; git restore --theirs f`.split(/[|\n]/);
 
 test('Git の対応表のコマンドとオプションは、どれも実際に動く', () => {
   const failed = EXAMPLES.flatMap(line => { const text = show(`${line.startsWith('echo') ? '' : 'git '}${line}; echo "exit=$?"`, /^(init|clone)/.test(line) ? 'empty' : 's'); return text.trim().endsWith('exit=0') ? [] : [`${line} → ${text}`]; });

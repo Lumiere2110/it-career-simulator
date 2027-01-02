@@ -13,7 +13,7 @@
 // }
 import { allows, childrenOf, descendantsOf, fail, isWithin, makeDirectory, movePath, ok, parentOf, resolvePath, stamp } from './fs.mjs';
 import { matchGlob } from './pattern.mjs';
-import { mergeText, toLines, unifiedDiff } from './textdiff.mjs';
+import { matchLines, mergeText, toLines, unifiedDiff } from './textdiff.mjs';
 
 const BRANCH = /^(?!.*(\.\.|\/\/|\/$|\.$|\.lock$))[A-Za-z0-9_][A-Za-z0-9_./-]*$/;
 export const isBranchName = name => typeof name === 'string' && name !== 'HEAD' && BRANCH.test(name);
@@ -137,6 +137,51 @@ export function status(state) {
     if (entry.conflicted || entry.indexChange !== 'none' || entry.workTreeChange !== 'none') entries.push(entry);
   }
   return entries;
+}
+
+// 競合の種類（git status -s の2文字）。どちらの側で、追加・変更・削除されたか。
+// しまった変更（stash）や --squash の競合は、相手側を記録していないので、手元の索引だけで決める。
+function conflictSides(git) {
+  const picking = git.extra?.picking;
+  const ours = headTree(git);
+  if (git.merge) return { base: baseTree(git, headId(git), git.merge.id), ours, theirs: treeOf(git, git.merge.id) };
+  if (!picking?.id) return null;
+  const { parents, tree } = git.commits.get(picking.id);
+  const before = treeOf(git, parents[0]);
+  return picking.kind === 'revert' ? { base: tree, ours, theirs: before } : { base: before, ours, theirs: tree };
+}
+function conflictMark(git, path, sides) {
+  if (!sides) return git.index.has(path) ? 'UU' : 'DU';
+  const [base, ours, theirs] = [sides.base, sides.ours, sides.theirs].map(tree => tree.has(path));
+  return !ours ? 'DU' : !theirs ? 'UD' : base ? 'UU' : 'AA';
+}
+const CONFLICTS = { UU: 'both modified', AA: 'both added', DU: 'deleted by us', UD: 'deleted by them' };
+const conflictLine = (git, path) => {
+  const mark = conflictMark(git, path, conflictSides(git));
+  return `CONFLICT (${{ UU: 'content', AA: 'add/add', DU: 'modify/delete', UD: 'modify/delete' }[mark]}): ${{ DU: `${relative(git, path)} deleted in HEAD`, UD: `${relative(git, path)} deleted in the other side` }[mark] ?? `Merge conflict in ${relative(git, path)}`}\n`;
+};
+
+// 名前の変更を見つける。Git と同じく、行の重なりが大きいほうの 50% 以上なら同じファイルとみなす。
+function similarity(before, after) {
+  if (before === after) return 100;
+  const bytes = text => new TextEncoder().encode(text).length;
+  const counts = new Map();
+  for (const line of toLines(before)) counts.set(line, (counts.get(line) ?? 0) + 1);
+  let kept = 0;
+  for (const line of toLines(after)) if (counts.get(line)) { counts.set(line, counts.get(line) - 1); kept += bytes(line); }
+  return Math.floor(kept * 100 / Math.max(bytes(before), bytes(after), 1));
+}
+// 戻り値は Map(新しい名前 → { from, score })。組み合わせが多すぎるときは、同じ内容だけを見る。
+function renamesOf(before, after) {
+  const gone = [...before.keys()].filter(path => !after.has(path) && before.get(path) !== '');
+  const added = [...after.keys()].filter(path => !before.has(path) && after.get(path) !== '');
+  const loose = gone.length * added.length <= 400;
+  const pairs = added.flatMap(to => gone.map(from => ({ from, to, score: loose || before.get(from) === after.get(to) ? similarity(before.get(from), after.get(to)) : 0 })))
+    .filter(pair => pair.score >= 50).sort((a, b) => b.score - a.score || byName(a.to, b.to) || byName(a.from, b.from));
+  const found = new Map();
+  const used = new Set();
+  for (const { from, to, score } of pairs) if (!found.has(to) && !used.has(from)) { found.set(to, { from, score }); used.add(from); }
+  return found;
 }
 
 const changedPaths = (before, after) =>
@@ -269,6 +314,7 @@ function remember(git) {
 }
 
 const short = id => id.slice(0, 7);
+const PROJECT_URL = 'https://git.example.test/team/project.git';
 const relative = (git, path) => path.slice(git.root === '/' ? 1 : git.root.length + 1);
 const where = git => git.head.branch ?? 'HEAD detached at ' + short(git.head.detached);
 
@@ -304,7 +350,7 @@ function markConflicts(git, conflicts, ours) {
   return [...conflicts.keys()].sort();
 }
 
-function startMerge(state, theirs, label, { fastForward = true, only = false, squash = false, message: given } = {}) {
+function startMerge(state, theirs, label, { fastForward = true, only = false, squash = false, message: given, source } = {}) {
   const { git } = state;
   const ours = headId(git);
   if (git.merge) return fail('MERGE_IN_PROGRESS');
@@ -327,31 +373,40 @@ function startMerge(state, theirs, label, { fastForward = true, only = false, sq
   const applied = applyTree(state, headTree(git), tree);
   if (applied.code !== 'OK') return applied;
   if (conflicts.size) {
-    if (!squash) git.merge = { id: theirs, label };
+    if (!squash) git.merge = { id: theirs, label: source ? `${label} ${source}` : label };
     const names = markConflicts(git, conflicts, headTree(git));
     return ok({
-      stdout: names.map(path => `CONFLICT: ${relative(git, path)}\n`).join('')
+      stdout: names.map(path => conflictLine(git, path)).join('')
         + 'Automatic merge failed; fix conflicts and then commit the result.\n',
       exitCode: 1, data: { result: 'conflict', conflicts: names },
     });
   }
   if (squash) return ok({ stdout: 'Squash commit -- not updating HEAD\n', data: { result: 'squashed' } });
-  const message = given ?? `Merge ${label.startsWith('origin/') ? 'remote-tracking branch' : git.extra?.tags.has(label) ? 'tag' : 'branch'} '${label}'${intoOf(git)}`;
+  const message = given ?? `Merge ${source ? source + intoOf(git) : `${label.startsWith('origin/') ? 'remote-tracking branch' : git.extra?.tags.has(label) ? 'tag' : 'branch'} '${label}'${intoOf(git)}`}`;
   const id = createCommit(git, { parents: [ours, theirs], author: state.user, message, tree });
   moveHead(git, id, `merge ${label}`);
   git.commitNumber += 1;
   return ok({ stdout: `Merge made. ${short(id)}\n`, data: { result: 'merged', id } });
 }
 
-function fetchRemote(git) {
+// 枝を1つだけ指定したときは、その枝の記録だけを新しくする（Git と同じ）。
+function fetchRemote(git, only) {
   const before = [...git.remote.tracking].map(String).sort().join();
-  git.remote.tracking = new Map(git.remote.branches);
+  if (only === undefined) git.remote.tracking = new Map(git.remote.branches);
+  else git.remote.tracking.set(only, git.remote.branches.get(only));
   for (const [name, tag] of git.extra?.remoteTags ?? []) if (!git.extra.tags.has(name)) git.extra.tags.set(name, tag);
   return before !== [...git.remote.tracking].map(String).sort().join();
 }
 
+const previousPlace = git => (git.extra?.reflog ?? []).map(item => /^checkout: moving from (\S+) to/.exec(item.action)?.[1]).filter(Boolean).at(-1);
+
 function checkout(state, name, { create = false, from, detach = false }) {
   const { git } = state;
+  if (name === '-' && !create) {
+    name = previousPlace(git);
+    if (!name) return fail('REVISION_NOT_FOUND', '-');
+    detach ||= !git.branches.has(name);
+  }
   if (git.merge) return fail('MERGE_IN_PROGRESS');
   if (git.extra?.picking?.id || git.extra?.picking?.kind === 'rebase') return fail('PICK_IN_PROGRESS');
   if (git.conflicts.size) return fail('UNMERGED_PATHS', [...git.conflicts][0]);
@@ -377,9 +432,12 @@ function checkout(state, name, { create = false, from, detach = false }) {
   }
   const applied = applyTree(state, headTree(git), treeOf(git, id));
   if (applied.code !== 'OK') return applied;
+  const left = git.head.branch ?? git.head.detached;
+  const start = headId(git);
   if (head.branch && id) git.branches.set(head.branch, id);
   git.head = head;
-  if (git.extra?.reflog.length && id) git.extra.reflog.push({ id, action: `checkout: moving to ${name}` });
+  // どこから移ったかを残す（switch - で戻れる）。
+  if (id) { const { reflog } = extraOf(git); if (!reflog.length && start) reflog.push({ id: start, action: 'HEAD' }); reflog.push({ id, action: `checkout: moving from ${left} to ${name}` }); }
   return ok({ stdout: `Switched to ${head.branch ? `branch '${name}'` : short(id)}\n`, data: { head } });
 }
 
@@ -399,6 +457,20 @@ function restore(state, inputs, staged, from = null) {
     } else if (source.has(path)) git.index.set(path, source.get(path));
     else git.index.delete(path);
   }
+  return ok({ data: { paths: selected.paths } });
+}
+
+// 競合したファイルを、どちらか一方の内容にする。競合の解消には、このあと git add が要る。
+function takeSide(state, side, inputs) {
+  const { git } = state;
+  const sides = conflictSides(git);
+  if (!inputs.length || inputs[0].startsWith('-')) return fail('INVALID_ARGUMENT', inputs[0] ?? '--' + side);
+  if (!sides) return fail('NO_MERGE');
+  const selected = selectPaths(state, inputs, [...git.conflicts]);
+  if (selected.code !== 'OK') return selected;
+  const missing = selected.paths.find(path => !sides[side].has(path));
+  if (missing) return fail('NO_VERSION', relative(git, missing));
+  selected.paths.forEach(path => setWorkFile(state, path, sides[side].get(path)));
   return ok({ data: { paths: selected.paths } });
 }
 
@@ -425,7 +497,13 @@ function decorate(git, id) {
 
 function renderDiff(git, paths, before, after, kind) {
   if (kind === '--name-only') return paths.map(path => relative(git, path) + '\n').join('');
-  if (kind === '--name-status') return paths.map(path => `${{ added: 'A', deleted: 'D', modified: 'M' }[compare(before.get(path), after.get(path))]}\t${relative(git, path)}\n`).join('');
+  if (kind === '--name-status') {
+    const pick = tree => new Map(paths.filter(path => tree.has(path)).map(path => [path, tree.get(path)]));
+    const renames = renamesOf(pick(before), pick(after));
+    const moved = new Set([...renames.values()].map(item => item.from));
+    return paths.filter(path => !moved.has(path)).map(path => renames.has(path) ? `R${String(renames.get(path).score).padStart(3, '0')}\t${relative(git, renames.get(path).from)}\t${relative(git, path)}\n`
+      : `${{ added: 'A', deleted: 'D', modified: 'M' }[compare(before.get(path), after.get(path))]}\t${relative(git, path)}\n`).join('');
+  }
   if (kind !== '--stat') return paths.map(path => unifiedDiff(relative(git, path), before.get(path), after.get(path))).join('');
   let [added, removed] = [0, 0];
   const rows = paths.map(path => {
@@ -549,7 +627,7 @@ function runPicks(state) {
     if (done.code !== 'OK') return done;
     picking.todo = picking.todo.slice(1);
     if (done.result === 'conflict') {
-      return ok({ stdout: stdout + done.conflicts.map(path => `CONFLICT: ${relative(git, path)}\n`).join('') + `error: could not apply ${short(id)}... ${subject(git.commits.get(id))}\nResolve the conflicts, then run "git ${picking.kind} --continue".\n`, exitCode: 1, data: { result: 'conflict', conflicts: done.conflicts } });
+      return ok({ stdout: stdout + done.conflicts.map(path => conflictLine(git, path)).join('') + `error: could not apply ${short(id)}... ${subject(git.commits.get(id))}\nResolve the conflicts, then run "git ${picking.kind} --continue".\n`, exitCode: 1, data: { result: 'conflict', conflicts: done.conflicts } });
     }
     if (done.result === 'empty') {
       if (picking.kind === 'rebase') { stdout += `dropping ${short(id)} -- patch contents already upstream\n`; picking.id = null; continue; }
@@ -679,7 +757,7 @@ function applyStash(state, entry, withIndex) {
   for (const [path, text] of entry.untracked) setWorkFile(state, path, text);
   if (conflicts.size) {
     const names = markConflicts(git, conflicts, ours);
-    return ok({ stdout: names.map(path => `CONFLICT: ${relative(git, path)}\n`).join('') + 'The stash entry is kept in case you need it again.\n', exitCode: 1, data: { result: 'conflict', conflicts: names } });
+    return ok({ stdout: names.map(path => conflictLine(git, path)).join('') + 'The stash entry is kept in case you need it again.\n', exitCode: 1, data: { result: 'conflict', conflicts: names } });
   }
   // 新しいファイルだけは、追加した状態のままにする。
   git.index = staged ?? new Map([...ours, ...[...tree].filter(([path]) => !ours.has(path))]);
@@ -739,37 +817,69 @@ function pushTags(git, names) {
   return ok({ stdout: fresh.length ? fresh.map(name => ` * [new tag]  ${name}\n`).join('') : 'Everything up-to-date\n', data: { tags: fresh } });
 }
 
+// 2つの版が、それぞれ相手にないコミットをいくつ持つか。
+function apart(git, ours, theirs) {
+  const [mine, other] = [ancestorsOf(git, ours), ancestorsOf(git, theirs)];
+  return [[...mine].filter(id => !other.has(id)).length, [...other].filter(id => !mine.has(id)).length];
+}
+
 const subcommands = {
   status(state, args) {
-    const short = ['-s', '--short'].includes(args[0]);
-    if (args.length > Number(short)) return fail('INVALID_ARGUMENT', args[Number(short)]);
+    const words = args.flatMap(arg => /^-[sb]{2,}$/.test(arg) ? [...arg.slice(1)].map(char => '-' + char) : [arg]);
+    const odd = words.find(arg => !['-s', '--short', '--porcelain', '-b', '--branch', '-uall', '--untracked-files=all', '-u'].includes(arg));
+    if (odd !== undefined) return fail('INVALID_ARGUMENT', odd);
+    const brief = words.some(arg => ['-s', '--short', '--porcelain'].includes(arg));
+    const every = words.some(arg => ['-uall', '--untracked-files=all', '-u'].includes(arg));
     const { git } = state;
     const entries = status(state);
-    const name = entry => relative(git, entry.path);
-    if (short) {
+    const renames = renamesOf(headTree(git), git.index);
+    const moved = new Set([...renames.values()].map(item => item.from));
+    const name = entry => (entry.indexChange === 'added' && renames.has(entry.path) ? relative(git, renames.get(entry.path).from) + ' -> ' : '') + relative(git, entry.path);
+    // 中のファイルが1つも管理されていないフォルダーは、Git と同じく、名前だけを出す。
+    const tracked = [...git.index.keys(), ...headTree(git).keys(), ...git.conflicts];
+    const folded = entry => {
+      if (every) return relative(git, entry.path);
+      for (let dir = parentOf(entry.path), top = null; ; dir = parentOf(dir)) {
+        if (dir === git.root || tracked.some(path => isWithin(dir, path))) return top ? relative(git, top) + '/' : relative(git, entry.path);
+        top = dir;
+      }
+    };
+    const loose = [...new Set(entries.filter(entry => entry.workTreeChange === 'untracked').map(folded))].sort();
+    const upstream = git.head.branch && git.remote?.tracking.get(git.head.branch);
+    const [ahead, behind] = upstream && headId(git) ? apart(git, headId(git), upstream) : [0, 0];
+    const sides = git.conflicts.size ? conflictSides(git) : null;
+    if (brief) {
       const mark = { none: ' ', added: 'A', modified: 'M', deleted: 'D' };
-      const line = entry => `${entry.conflicted ? 'UU' : entry.workTreeChange === 'untracked' ? '??' : mark[entry.indexChange] + mark[entry.workTreeChange]} ${name(entry)}\n`;
-      const untracked = entry => entry.workTreeChange === 'untracked';
-      return ok({ stdout: [...entries.filter(entry => !untracked(entry)), ...entries.filter(untracked)].map(line).join(''), data: { entries } });
+      const line = entry => `${entry.conflicted ? conflictMark(git, entry.path, sides) : (entry.indexChange === 'added' && renames.has(entry.path) ? 'R' : mark[entry.indexChange]) + mark[entry.workTreeChange]} ${name(entry)}\n`;
+      // 改名した元のファイルは、新しい名前の行にまとめる。同じ名前で作り直したものは、管理外として出す。
+      const shown = entries.filter(entry => entry.workTreeChange !== 'untracked' && !moved.has(entry.path));
+      const again = entries.filter(entry => entry.indexChange === 'deleted' && entry.workTreeChange === 'added' && !entry.conflicted);
+      const gap = [ahead && `ahead ${ahead}`, behind && `behind ${behind}`].filter(Boolean).join(', ');
+      const heading = words.some(arg => ['-b', '--branch'].includes(arg)) ? `## ${!headId(git) ? 'No commits yet on ' : ''}${git.head.branch ?? 'HEAD (no branch)'}${upstream ? `...origin/${git.head.branch}${gap && ` [${gap}]`}` : ''}\n` : '';
+      const plain = entry => again.includes(entry) ? { ...entry, workTreeChange: 'none' } : entry;
+      return ok({ stdout: heading + shown.map(plain).map(line).join('') + [...new Set([...loose, ...again.map(entry => relative(git, entry.path))])].sort().map(path => `?? ${path}\n`).join(''), data: { entries } });
     }
     const section = (title, rows) => rows.length ? title + ':\n' + rows.map(row => '  ' + row + '\n').join('') : '';
     const calm = entries.filter(entry => !entry.conflicted);
+    const many = count => `${count} commit${count === 1 ? '' : 's'}`;
     const stdout = `On ${git.head.branch ? 'branch ' : ''}${where(git)}\n`
+      + (!upstream || !headId(git) ? '' : ahead && behind ? `Your branch and 'origin/${git.head.branch}' have diverged,\nand have ${ahead} and ${behind} different commits each, respectively.\n`
+        : ahead ? `Your branch is ahead of 'origin/${git.head.branch}' by ${many(ahead)}.\n` : behind ? `Your branch is behind 'origin/${git.head.branch}' by ${many(behind)}, and can be fast-forwarded.\n` : `Your branch is up to date with 'origin/${git.head.branch}'.\n`)
       + (git.merge ? 'You are in the middle of a merge.\n' : '')
       + (git.extra?.picking ? `You are in the middle of a ${git.extra.picking.kind}. (git ${git.extra.picking.kind} --continue / --skip / --abort)\n` : '')
-      + section('Unmerged paths', entries.filter(entry => entry.conflicted).map(name))
-      + section('Changes to be committed', calm.filter(entry => entry.indexChange !== 'none')
-        .map(entry => `${entry.indexChange}: ${name(entry)}`))
+      + section('Unmerged paths', entries.filter(entry => entry.conflicted).map(entry => `${CONFLICTS[conflictMark(git, entry.path, sides)]}: ${relative(git, entry.path)}`))
+      + section('Changes to be committed', calm.filter(entry => entry.indexChange !== 'none' && !moved.has(entry.path))
+        .map(entry => `${entry.indexChange === 'added' && renames.has(entry.path) ? 'renamed' : entry.indexChange}: ${name(entry)}`))
       + section('Changes not staged for commit', calm.filter(entry => !['none', 'untracked'].includes(entry.workTreeChange))
         .map(entry => `${entry.workTreeChange}: ${name(entry)}`))
-      + section('Untracked files', calm.filter(entry => entry.workTreeChange === 'untracked').map(name))
+      + section('Untracked files', loose)
       + (entries.length ? '' : 'nothing to commit, working tree clean\n');
     return ok({ stdout, data: { entries } });
   },
 
   diff(state, args) {
     const { git } = state;
-    const flags = args.filter(arg => ['--name-only', '--stat', '--name-status'].includes(arg));
+    const flags = args.filter(arg => ['--name-only', '--stat', '--name-status', '--check'].includes(arg));
     const list = args.filter(arg => !flags.includes(arg) && !['--staged', '--cached'].includes(arg));
     const staged = list.length + flags.length < args.length;
     // 先頭から、版として読める引数を最大2つまで版とみなす。-- より後ろはパス。
@@ -794,6 +904,16 @@ const subcommands = {
     const selected = inputs.length ? selectPaths(state, inputs, known) : ok({ paths: known.sort() });
     if (selected.code !== 'OK') return selected;
     const paths = selected.paths.filter(path => before.get(path) !== after.get(path));
+    if (flags.includes('--check')) {
+      // 消し忘れた競合の印と、行末の空白。増えた行だけを見る。
+      const found = paths.filter(path => after.has(path)).flatMap(path => {
+        const [old, now] = [toLines(before.get(path) ?? ''), toLines(after.get(path))];
+        const kept = new Set(matchLines(old, now).map(pair => pair[1]));
+        return now.flatMap((line, n) => kept.has(n) ? [] : /^(<{7} |={7}$|>{7} )/m.test(line.trimEnd() + ' ') || /^={7}\s*$/.test(line) ? [`${relative(git, path)}:${n + 1}: leftover conflict marker\n`]
+          : /[ \t\r]\n?$/.test(line) ? [`${relative(git, path)}:${n + 1}: trailing whitespace.\n+${line.replace(/\n?$/, '\n')}`] : []);
+      });
+      return ok({ stdout: found.join(''), data: { paths }, ...(found.length && { exitCode: 2 }) });
+    }
     return ok({
       stdout: renderDiff(git, paths, before, after, flags[0]), data: { paths },
     });
@@ -836,15 +956,17 @@ const subcommands = {
       const work = workTree(state);
       tree = new Map(headTree(git));
       for (const path of chosen.paths) for (const target of [tree, git.index]) if (work.has(path)) target.set(path, work.get(path)); else target.delete(path);
+      chosen.paths.forEach(path => git.conflicts.delete(path));
     }
     if (option.all) { const added = subcommands.add(state, ['-u']); if (added.code !== 'OK') return added; }
-    if (git.conflicts.size) return fail('UNMERGED_PATHS', [...git.conflicts][0]);
+    // 場所を指定したときは、ほかのファイルの競合（stash を戻したときなど）が残っていても記録できる。
+    if (git.conflicts.size && !option.paths) return fail('UNMERGED_PATHS', [...git.conflicts][0]);
     const last = option.amend ? git.commits.get(headId(git)) : null;
     if (option.amend && !last) return fail('NO_COMMITS');
     const compared = last ? treeOf(git, last.parents[0]) : headTree(git);
     if (!git.merge && !option.empty && (last?.parents.length ?? 0) < 2 && changedPaths(compared, tree ?? git.index).length === 0) return fail('NOTHING_STAGED');
     const parents = last ? last.parents : [headId(git), git.merge?.id].filter(Boolean);
-    const message = option.message ?? last?.message ?? picking?.message ?? `Merge ${git.merge.label.startsWith('origin/') ? 'remote-tracking branch' : 'branch'} '${git.merge.label}'${intoOf(git)}`;
+    const message = option.message ?? last?.message ?? picking?.message ?? `Merge ${/^\S+ branch '/.test(git.merge.label) ? git.merge.label.slice(git.merge.label.indexOf(' ') + 1) + intoOf(git) : `${git.merge.label.startsWith('origin/') ? 'remote-tracking branch' : 'branch'} '${git.merge.label}'${intoOf(git)}`}`;
     if (last) remember(git);
     const id = createCommit(git, { parents, author: last?.author ?? picking?.author ?? state.user, message, tree: tree ?? new Map(git.index) });
     moveHead(git, id, last ? 'commit (amend)' : 'commit');
@@ -921,6 +1043,18 @@ const subcommands = {
 
   branch(state, args) {
     const { git } = state;
+    if (args.length === 1 && args[0] === '--show-current') return ok({ stdout: git.head.branch ? git.head.branch + '\n' : '' });
+    if (args.length === 1 && ['-v', '-vv'].includes(args[0])) {
+      const rows = [...(git.head.branch ? [] : [[`(HEAD detached at ${short(git.head.detached)})`, git.head.detached]]), ...[...git.branches].sort((a, b) => byName(a[0], b[0]))];
+      const width = Math.max(0, ...rows.map(([name]) => name.length));
+      return ok({ stdout: rows.map(([name, id]) => {
+        const upstream = git.branches.has(name) ? git.remote?.tracking.get(name) : undefined;
+        const [ahead, behind] = upstream ? apart(git, id, upstream) : [0, 0];
+        const gap = [ahead && `ahead ${ahead}`, behind && `behind ${behind}`].filter(Boolean).join(', ');
+        const note = !upstream ? '' : args[0] === '-vv' ? ` [origin/${name}${gap && ': ' + gap}]` : gap && ` [${gap}]`;
+        return `${name === git.head.branch || id === git.head.detached ? '*' : ' '} ${name.padEnd(width)} ${short(id)}${note} ${subject(git.commits.get(id))}\n`;
+      }).join(''), data: { branches: [...git.branches.keys()].sort() } });
+    }
     if (args[0] === '-m' || args[0] === '-M') {
       const [from, to] = args.length === 2 ? [git.head.branch, args[1]] : args.slice(1);
       if (args.length < 2 || args.length > 3 || !isBranchName(to)) return fail('INVALID_ARGUMENT', to ?? args[0]);
@@ -975,6 +1109,7 @@ const subcommands = {
   checkout(state, args) {
     const { git } = state;
     if (args[0] === '--') return args.length > 1 ? restore(state, args.slice(1), false) : fail('INVALID_ARGUMENT', '--');
+    if (['--ours', '--theirs'].includes(args[0])) return takeSide(state, args[0].slice(2), args.slice(1).filter(arg => arg !== '--'));
     const divide = args.indexOf('--');
     const from = divide === 1 ? findCommit(git, args[0]) : null;
     if (divide === 1) return !from ? fail('REVISION_NOT_FOUND', args[0]) : args.length > 2 ? restoreFrom(state, from, args.slice(2), { staged: true, work: true, overlay: true }) : fail('INVALID_ARGUMENT', '--');
@@ -985,6 +1120,7 @@ const subcommands = {
   },
 
   restore(state, args) {
+    if (['--ours', '--theirs'].includes(args[0])) return takeSide(state, args[0].slice(2), args.slice(1).filter(arg => arg !== '--'));
     const at = args.findIndex(arg => arg === '-s' || arg === '--source');
     const source = at >= 0 ? args[at + 1] : args.find(arg => arg.startsWith('--source='))?.slice(9);
     const inputs = args.filter((arg, n) => !['--staged', '-S', '--worktree', '-W', '--'].includes(arg) && !arg.startsWith('--source=') && (at < 0 || (n !== at && n !== at + 1)));
@@ -1016,9 +1152,10 @@ const subcommands = {
 
   fetch(state, args) {
     const rest = args.filter(arg => !['--prune', '-p', '--tags', '--all'].includes(arg));
-    if (rest.length > 1 || (rest.length && rest[0] !== 'origin')) return fail('INVALID_ARGUMENT', rest[0]);
+    if (rest.length > 2 || rest[1]?.startsWith('-') || (rest.length && rest[0] !== 'origin')) return fail('INVALID_ARGUMENT', rest[0]);
     if (!state.git.remote) return fail('NO_REMOTE');
-    return ok({ data: { updated: fetchRemote(state.git) } });
+    if (rest[1] && !state.git.remote.branches.has(rest[1])) return fail('REVISION_NOT_FOUND', 'origin/' + rest[1]);
+    return ok({ data: { updated: fetchRemote(state.git, rest[1]) } });
   },
 
   pull(state, args) {
@@ -1032,8 +1169,8 @@ const subcommands = {
     if (!name) return fail('BRANCH_EXPECTED');
     if (git.merge) return fail('MERGE_IN_PROGRESS');
     if (!git.remote.branches.has(name)) return fail('REVISION_NOT_FOUND', 'origin/' + name);
-    fetchRemote(git);
-    return rebase ? startRebase(state, git.remote.tracking.get(name)) : startMerge(state, git.remote.tracking.get(name), 'origin/' + name, { only });
+    fetchRemote(git, rest[1]);
+    return rebase ? startRebase(state, git.remote.tracking.get(name)) : startMerge(state, git.remote.tracking.get(name), 'origin/' + name, { only, source: `branch '${name}' of ${git.extra?.url ?? PROJECT_URL}` });
   },
 
   push(state, args) {
@@ -1054,7 +1191,7 @@ const subcommands = {
       git.remote.tracking.delete(rest[1]);
       return ok({ stdout: ` - [deleted]  ${rest[1]}\n`, data: { branch: rest[1] } });
     }
-    const name = rest[1] ?? git.head.branch;
+    const name = rest[1] === 'HEAD' ? git.head.branch : rest[1] ?? git.head.branch;
     if (!name) return fail('BRANCH_EXPECTED');
     const id = git.branches.get(name);
     if (!id) return fail('REVISION_NOT_FOUND', name);
@@ -1163,6 +1300,35 @@ const subcommands = {
     return ok({ stdout: (tag?.message ? `tag ${name}\n\n${tag.message}\n\n` : '') + `commit ${id}${decorate(git, id)}\nAuthor: ${author}\n\n${message.split('\n').map(line => '    ' + line + '\n').join('')}\n` + (parents.length > 1 ? '' : renderDiff(git, changedPaths(before, tree), before, tree, kind)), data: { id } });
   },
 
+  // どの行を、どのコミットが最後に変えたか。
+  blame(state, args) {
+    const { git } = state;
+    const words = args.filter(arg => arg !== '--');
+    if (!words.length || words.length > 2 || words.some(word => word.startsWith('-'))) return fail('INVALID_ARGUMENT', words.find(word => word.startsWith('-')) ?? 'blame');
+    const start = findCommit(git, words.length === 2 ? words[0] : 'HEAD');
+    if (!start) return words.length === 2 ? fail('REVISION_NOT_FOUND', words[0]) : fail('NO_COMMITS');
+    const selected = selectPaths(state, [words.at(-1)], [...treeOf(git, start).keys()]);
+    if (selected.code !== 'OK') return selected;
+    const [path] = selected.paths;
+    if (selected.paths.length !== 1 || !treeOf(git, start).has(path)) return fail('NOT_FOUND', words.at(-1));
+    const lines = toLines(treeOf(git, start).get(path));
+    const owners = Array(lines.length).fill(null);
+    // コミット → まだ持ち主の決まらない行 [表示の行, そのコミットでの行]
+    const open = new Map([[start, lines.map((_, n) => [n, n])]]);
+    for (const { id, parents, tree } of historyOf(git, [start])) {
+      let rest = open.get(id) ?? [];
+      for (const parent of parents) {
+        if (!rest.length || !treeOf(git, parent).has(path)) continue;
+        const back = new Map(matchLines(toLines(treeOf(git, parent).get(path)), toLines(tree.get(path))).map(([from, to]) => [to, from]));
+        open.set(parent, [...(open.get(parent) ?? []), ...rest.filter(([, at]) => back.has(at)).map(([shown, at]) => [shown, back.get(at)])]);
+        rest = rest.filter(([, at]) => !back.has(at));
+      }
+      for (const [shown] of rest) owners[shown] = id;
+    }
+    const width = Math.max(0, ...owners.map(id => git.commits.get(id).author.length));
+    return ok({ stdout: lines.map((line, n) => `${short(owners[n])} (${git.commits.get(owners[n]).author.padEnd(width)} ${String(n + 1).padStart(String(lines.length).length)}) ${line.replace(/\n$/, '')}\n`).join(''), data: { lines: owners.map((id, n) => ({ line: n + 1, id, author: git.commits.get(id).author })) } });
+  },
+
   reflog(state, args) {
     if (args.length && args[0] !== 'show') return fail('INVALID_ARGUMENT', args[0]);
     const list = reflogOf(state.git);
@@ -1232,7 +1398,7 @@ const subcommands = {
 
   remote(state, args, { remotes = {} } = {}) {
     const { git } = state;
-    const url = git.extra?.url ?? 'https://git.example.test/team/project.git';
+    const url = git.extra?.url ?? PROJECT_URL;
     if (!args.length || args[0] === '-v') return ok({ stdout: !git.remote ? '' : args.length ? `origin\t${url} (fetch)\norigin\t${url} (push)\n` : 'origin\n' });
     if (args[0] !== 'add' || args.length !== 3) return fail('INVALID_ARGUMENT', args[0]);
     if (args[1] !== 'origin') return fail('INVALID_ARGUMENT', args[1]);
@@ -1336,7 +1502,7 @@ export function teamAction(state, action) {
   else if (action.tag) extraOf(git).remoteTags.set(action.tag.name, { id: git.remote.branches.get(action.tag.branch), message: null });
 }
 
-const NOTES = { init: '新しく始める', clone: '複製する', status: '今の状態', add: '次のコミットに入れる', commit: '記録する', log: '履歴', show: 'コミットの中身', diff: '違い', branch: '枝の一覧・作成・削除・改名', switch: '枝を移る', checkout: '枝を移る・戻す', merge: '統合する', rebase: '枝の根元を付け替える',
+const NOTES = { init: '新しく始める', clone: '複製する', status: '今の状態', add: '次のコミットに入れる', commit: '記録する', log: '履歴', show: 'コミットの中身', blame: '行ごとに、最後に変えた人とコミット', diff: '違い', branch: '枝の一覧・作成・削除・改名', switch: '枝を移る', checkout: '枝を移る・戻す', merge: '統合する', rebase: '枝の根元を付け替える',
   'cherry-pick': '選んだコミットだけ取り込む', revert: 'コミットを打ち消すコミットを作る', reset: '枝の先頭や索引を戻す', restore: 'ファイルを戻す', stash: '作業を一時しまう', tag: '版に名前を付ける', fetch: 'リモートの変更を受け取る', pull: '受け取って統合する', push: 'リモートへ送る', remote: 'リモートの設定', reflog: '先頭が動いた記録', rm: '管理から外して消す', mv: '名前を変える', clean: '管理外のファイルを消す', 'ls-files': '管理中のファイル', 'rev-parse': 'コミットの番号を調べる' };
 export const GIT_COMMANDS = NOTES;
 

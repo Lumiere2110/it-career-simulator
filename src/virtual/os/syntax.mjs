@@ -81,18 +81,25 @@ export function parseScript(source) {
       if (!name) unsupported('この形の ${...}');
       i += name.length;
       if (s[i] === '}') { i += 1; return { t: 'param', name, length, q }; }
-      const op = [':-', ':=', ':+', ':?', '%%', '##', '%', '#', '-', '+', '='].find(item => s.startsWith(item, i));
+      const op = [':-', ':=', ':+', ':?', '%%', '##', '%', '#', '-', '+', '=', '//', '/', '^^', '^', ',,', ',', ':'].find(item => s.startsWith(item, i));
       if (!op || length) unsupported('この形の ${...}');
       i += op.length;
-      const arg = word(x => x === '}', q && !'%#'.includes(op[0]));
+      // 使えない形（一致の場所の指定、変換する文字の指定など）は、別の意味で動かさずに断る。
+      if (op === '/' && '#%'.includes(s[i])) unsupported('${変数/#...} と ${変数/%...}');
+      if ('^,'.includes(op[0]) && s[i] !== '}') unsupported('${変数^文字}');
+      const split = op === ':' ? ':' : op[0] === '/' ? '/' : null;
+      const arg = word(x => x === '}' || x === split, q && !'%#/'.includes(op[0]));
+      let other;
+      if (split && s[i] === split) { i += 1; other = word(x => x === '}', q) ?? []; }
       if (s[i] !== '}') fault('');
+      if ((op === ':' || op[0] === '/') && !arg) unsupported('この形の ${...}');
       i += 1;
-      return { t: 'param', name, op, arg, q };
+      return { t: 'param', name, op, arg, q, ...(other && { other }) };
     }
     const name = (NAME.exec(s.slice(i, i + 256)) ?? /^[0-9@*#?$!]/.exec(s.slice(i, i + 1)))?.[0];
     if (!name) return { t: 'text', v: '$', q };
     i += name.length;
-    return { t: 'param', name, q };
+    return { t: 'param', name, q, bare: true };
   }
 
   // " " の中、または $(( )) とヒアドキュメントの中身。

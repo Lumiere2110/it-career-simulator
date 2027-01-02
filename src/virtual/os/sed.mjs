@@ -27,7 +27,8 @@ function parse(source, extended) {
     i += 1;
     return text;
   };
-  const pattern = (text, ignoreCase) => compile(text, { extended, ignoreCase }) ?? bad('正規表現の書き方に誤りがあるか、対応していない書き方です');
+  // 改行コードを直す命令（s/\r$//）で使う。\r は sed では CR、grep ではただの r。
+  const pattern = (text, ignoreCase) => compile(text.replace(/\\([^])/g, (all, char) => char === 'r' ? '\r' : all), { extended, ignoreCase }) ?? bad('正規表現の書き方に誤りがあるか、対応していない書き方です');
   const address = () => {
     const number = /^\d+/.exec(source.slice(i));
     if (number) { i += number[0].length; if (source[i] === '~') { const step = /^~(\d+)/.exec(source.slice(i)); i += step[0].length; return { first: Number(number[0]), step: Number(step[1]) }; } return { line: Number(number[0]) }; }
@@ -87,7 +88,7 @@ function parse(source, extended) {
   return block(false);
 }
 
-const fill = (template, groups) => template.replace(/\\(.)|&/gs, (all, c) => all === '&' ? groups[0] : /\d/.test(c) ? groups[Number(c)] ?? '' : c === 'n' ? '\n' : c === 't' ? '\t' : c);
+const fill = (template, groups) => template.replace(/\\(.)|&/gs, (all, c) => all === '&' ? groups[0] : /\d/.test(c) ? groups[Number(c)] ?? '' : c === 'n' ? '\n' : c === 't' ? '\t' : c === 'r' ? '\r' : c);
 
 export function runSed(program, text, { quiet = false, budget = { steps: 0 } } = {}) {
   const lines = text.match(/[^\n]*\n|[^\n]+$/g) ?? [];

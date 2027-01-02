@@ -6,21 +6,22 @@
 | --- | --- |
 | `git init` | `-b`、`-q`、場所 |
 | `git clone` | 場所。教材が用意した仮想の URL だけ |
-| `git status` | `-s`、`--short` |
+| `git status` | `-s`、`--short`、`--porcelain`、`-b`（`-sb`）、`-uall`。改名は `R`、競合は `UU` `AA` `DU` `UD` |
 | `git add` | パス、`-A`、`--all`、`-u` |
 | `git commit` | `-m`、`-a`、`-am`、`--amend`、`--no-edit`、`--allow-empty`、`-q`、パスの指定 |
 | `git log` | `--oneline`、`--graph`、`--all`、`--decorate`、`--stat`、`--name-only`、`-p`、`-n`、`-3`、`--author=`、`--grep=`、`--merges`、`--no-merges`、`--first-parent`、`--reverse`、`--format=`（`%H %h %s %an %n %P %p %%`）、`a..b`、`-- パス` |
 | `git show` | コミット、`コミット:パス`、`--stat`、`--name-only`、`--name-status` |
-| `git diff` | `--staged`、`--cached`、`--stat`、`--name-only`、`--name-status`、`a b`、`a..b`、`a...b`、パス |
-| `git branch` | 一覧、作成、`-d`、`-D`、`-m`、`-M`、`-a`、`-r`、`--merged`、`--no-merged` |
-| `git switch` | `-c`、`--detach` |
-| `git checkout` | `-b`、`-- パス` |
+| `git blame` | `[版] ファイル`。日時は出ない |
+| `git diff` | `--staged`、`--cached`、`--stat`、`--name-only`、`--name-status`、`--check`（消し忘れた競合の印と行末の空白）、`a b`、`a..b`、`a...b`、パス |
+| `git branch` | 一覧、作成、`-d`、`-D`、`-m`、`-M`、`-a`、`-r`、`--merged`、`--no-merged`、`-v`、`-vv`、`--show-current` |
+| `git switch` | `-c`、`--detach`、`-`（直前の枝） |
+| `git checkout` | `-b`、`-- パス`、`-`、`--ours`、`--theirs` |
 | `git merge` | `--no-ff`、`--ff-only`、`--squash`、`-m`、`--no-edit`、`--continue`、`--abort` |
 | `git rebase` | 枝、`--onto`、`--continue`、`--skip`、`--abort` |
 | `git cherry-pick` | 1件以上、`--continue`、`--skip`、`--abort` |
 | `git revert` | 1件以上、`--no-edit`、`--continue`、`--skip`、`--abort` |
 | `git reset` | `--soft`、`--mixed`、`--hard`、`--merge`、パス |
-| `git restore` | パス、`--staged`、`--worktree`、`--source` |
+| `git restore` | パス、`--staged`、`--worktree`、`--source`、`--ours`、`--theirs` |
 | `git stash` | `push`、`-m`、`-u`、`list`、`show`、`apply`、`pop`、`drop`、`clear`、`--index` |
 | `git tag` | 一覧、作成、`-a`、`-m`、`-d`、`-l`、`-n` |
 | `git fetch` | `--all`、`--prune`、`--tags` |

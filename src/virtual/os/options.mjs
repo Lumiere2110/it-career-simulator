@@ -65,7 +65,9 @@ export const splitLines = text => { const lines = text.split('\n'); if (lines.at
 export const joinLines = lines => lines.map(line => line + '\n').join('');
 
 const ESCAPES = { n: '\n', t: '\t', r: '\r', '\\': '\\', a: '\x07', b: '\b', f: '\f', v: '\v' };
-export const unescape = text => text.replace(/\\(0[0-7]{1,3}|[0-7]{1,3}|.)/g, (all, c) => /^[0-7]/.test(c) ? String.fromCharCode(parseInt(c, 8)) : ESCAPES[c] ?? all);
+// \xe3\x81\x82 や \343\201\202 のように続いたバイトは、まとめて UTF-8 として読む。
+export const unescape = text => text.replace(/(?:\\(?:0[0-7]{1,3}|[0-7]{1,3}|x[0-9A-Fa-f]{1,2}))+|\\./g, all => /^\\([0-7]|x[0-9A-Fa-f])/.test(all)
+  ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(Uint8Array.from([...all.matchAll(/\\(?:x([0-9A-Fa-f]{1,2})|([0-7]+))/g)].map(([, hex, octal]) => parseInt(hex ?? octal, hex ? 16 : 8)))) : ESCAPES[all[1]] ?? all);
 
 // printf の書式。引数が余れば、書式を繰り返す。
 export function formatText(format, args, { repeat = true } = {}) {

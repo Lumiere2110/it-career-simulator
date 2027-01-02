@@ -10,19 +10,21 @@
 | --- | --- | --- |
 | コミットの番号 | 内容から作る 16 桁。暗号としての強さはない | SHA-1 の 40 桁（または SHA-256） |
 | 日時 | 記録しない。`--since` などは使えない | 作成日時とコミット日時を記録する |
-| 名前の変更 | 削除と追加として扱う | `status`、`diff`、`merge` で改名を見つける |
+| 名前の変更 | `status` と `--name-status` では見つける。`merge` と差分の本文では、削除と追加として扱う | どれでも見つける |
+| `pull` が失敗したとき | 受け取った分も元に戻る。`fetch` からやり直せる | 受け取った分（`origin/枝`）は残る |
+| 統合を含む履歴の `rebase` | 日時がないので、積み直す順番が違うことがある | 日時の順 |
+| 送り先の枝がないときの `push` | 同じ名前の枝を作る（`push.autoSetupRemote` と同じ） | 最初だけ `-u origin 枝` が要る |
 | `stash pop` が失敗したとき | 何も変えない | 管理外のファイルだけ先に戻ることがある |
 | 共通の祖先が複数ある統合 | 1つを選んで使う | 祖先どうしを仮に統合してから使う |
 | とても大きい差分 | 行の対応付けが 400 万通りを超えると、全体の置き換えとして扱う | 行ごとに対応付ける |
-| `status` の管理外のフォルダー | 中のファイルを1つずつ出す | フォルダー名だけを出す |
-| `status -s` の競合 | いつも `UU` | `UU` `AA` `DU` などに分かれる |
+| `stash pop` と `merge --squash` の競合の種類 | `UU` か `DU`。相手側を記録していないため。`--ours`、`--theirs` も使えない | `AA` `UD` などに分かれる |
 | `.git` ディレクトリ | 見えない | 実際のファイルがある |
 | 実行権限、シンボリックリンク | 記録しない | 記録する |
 | 表示 | 一部を日本語にし、簡略にしている。`diff` に `index` の行はない | 英語 |
 
 ## 使えないもの（エラーになる）
 
-`config`、`blame`、`bisect`、`describe`、`worktree`、`submodule`、`gc`、`archive`、`apply`、`format-patch`、`add -p`、`rebase -i`、`log -S`、`log --since`、`branch -vv`、`switch -`、`status -b`、`clean -X`、`remote remove`、`cherry-pick -x`、`diff --word-diff`、hooks、LFS、署名。
+`config`、`bisect`、`describe`、`worktree`、`submodule`、`gc`、`archive`、`apply`、`format-patch`、`add -p`、`rebase -i`、`log -S`、`log --since`、`clean -X`、`remote remove`、`cherry-pick -x`、`diff --word-diff`、hooks、LFS、署名。
 
 1つの環境で使えるリポジトリは1つ、リモートは `origin` だけ。`push` と `pull` の相手は、同じ名前の枝になる。
 
