@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-const [browser, vendor] = process.argv.slice(2);
+const [browser, vendor, mode] = process.argv.slice(2);
 if (!browser || !vendor) throw new Error('Usage: node dbe08-audit-run.mjs browser-executable pglite-dist-directory');
 const local = name => new URL(name, import.meta.url);
 const types = { js: 'text/javascript', wasm: 'application/wasm', data: 'application/octet-stream' };
@@ -27,6 +27,7 @@ const listen = server => new Promise(resolve => server.listen(0, '127.0.0.1', re
 await listen(other);
 let finish;
 const result = new Promise(resolve => { finish = resolve; });
+let activateFirefoxCover;
 const server = createServer(async (req, res) => {
   res.setHeader('Content-Security-Policy', policy);
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -43,7 +44,12 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (req.method !== 'GET') return res.writeHead(405).end();
-    if (req.url === '/') return send('text/html', '<meta charset="utf-8"><script type="module" src="/page.mjs"></script>');
+    if (req.url === '/' || req.url === '/?background') return send('text/html', '<meta charset="utf-8"><script type="module" src="/page.mjs"></script>');
+    if (req.url === '/background-ready' && activateFirefoxCover) {
+      await activateFirefoxCover();
+      return res.writeHead(204).end();
+    }
+    if (req.url === '/cover') return send('text/html', '<title>Background audit cover</title>');
     if (req.url === '/favicon.ico') return res.writeHead(204).end();
     if (req.url === '/page.mjs') return send('text/javascript', await readFile(local('./dbe08-audit-page.mjs')));
     if (req.url === '/worker.mjs') return send('text/javascript', await readFile(local('./dbe08-audit-worker.mjs')));
@@ -54,13 +60,50 @@ const server = createServer(async (req, res) => {
   } catch { res.writeHead(500).end(); }
 });
 await listen(server);
-auditUrl = 'http://127.0.0.1:' + server.address().port + '/';
+auditUrl = 'http://127.0.0.1:' + server.address().port + '/' + (mode === 'background' ? '?background' : '');
 const url = 'http://127.0.0.1:' + other.address().port + '/game';
 const profile = await mkdtemp(join(tmpdir(), 'pglite-audit-'));
 const firefox = /firefox/i.test(browser);
+const useBiDi = firefox && mode === 'background';
 const args = firefox ? ['--headless', '--no-remote', '--profile', profile, url]
-  : ['--headless', '--no-first-run', '--disable-background-networking', '--user-data-dir=' + profile, url];
-const processHandle = spawn(browser, args, { windowsHide: true, stdio: 'ignore' });
+  : ['--headless', '--no-first-run', '--disable-background-networking', '--disable-popup-blocking', '--user-data-dir=' + profile, url];
+if (useBiDi) args.unshift('--remote-debugging-port=0');
+const processHandle = spawn(browser, args, { windowsHide: true, stdio: useBiDi ? ['ignore', 'pipe', 'pipe'] : 'ignore' });
+if (useBiDi) {
+  let endpointResolve;
+  const endpoint = new Promise(resolve => { endpointResolve = resolve; });
+  const readEndpoint = chunk => {
+    const address = String(chunk).match(/WebDriver BiDi listening on (ws:\/\/[^\s]+)/)?.[1];
+    if (address) endpointResolve(address);
+  };
+  processHandle.stdout.on('data', readEndpoint);
+  processHandle.stderr.on('data', readEndpoint);
+  activateFirefoxCover = async () => {
+    const socket = new WebSocket((await endpoint) + '/session');
+    try {
+      await new Promise((resolve, reject) => {
+        socket.addEventListener('open', resolve, { once: true });
+        socket.addEventListener('error', reject, { once: true });
+      });
+      let id = 0;
+      const send = (method, params) => new Promise((resolve, reject) => {
+        const requestId = ++id;
+        const receive = event => {
+          const message = JSON.parse(event.data);
+          if (message.id !== requestId) return;
+          socket.removeEventListener('message', receive);
+          if (message.type === 'error') reject(new Error(message.message));
+          else resolve(message.result);
+        };
+        socket.addEventListener('message', receive);
+        socket.send(JSON.stringify({ id: requestId, method, params }));
+      });
+      await send('session.new', { capabilities: {} });
+      const { context } = await send('browsingContext.create', { type: 'tab' });
+      await send('browsingContext.activate', { context });
+    } finally { socket.close(); }
+  };
+}
 processHandle.once('error', error => finish({ error: error.message }));
 processHandle.once('exit', code => finish({ error: 'Browser exited before reporting (' + code + ')' }));
 const timer = setTimeout(() => finish({ error: 'No browser report within 45 seconds' }), 45000);
